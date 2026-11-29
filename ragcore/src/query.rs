@@ -459,6 +459,7 @@ mod tests {
                 timeout_secs: 60.0,
                 api_key: None,
                 api_key_name: None,
+                encoding_format: None,
             },
         }
     }

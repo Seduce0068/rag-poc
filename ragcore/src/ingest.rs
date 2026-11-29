@@ -251,8 +251,37 @@ fn staging_collection_name(collection: &str) -> String {
 /// 失敗時に残した staging を回収するための固定文言。
 /// パス・URL・レスポンス本文・認証情報は一切含めない。
 fn staging_failure_error() -> String {
-    "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging を保持しています）"
+    "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging が残っている可能性があります）"
         .to_string()
+}
+
+/// 昇格処理の段階名（固定列挙）。HTTP の値・URL・本文は一切含めない。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PromoteStage {
+    PromoteUpsert,
+    PruneObsolete,
+    VerifyRemaining,
+    CleanupStaging,
+}
+
+impl PromoteStage {
+    /// ログに出す固定の段階名。
+    fn name(self) -> &'static str {
+        match self {
+            Self::PromoteUpsert => "promote_upsert",
+            Self::PruneObsolete => "prune_obsolete",
+            Self::VerifyRemaining => "verify_remaining",
+            Self::CleanupStaging => "cleanup_staging",
+        }
+    }
+}
+
+/// 昇格途中失敗を段階名付きでログに出し、既存の固定文言エラーを返す。
+/// エラー文言は変更せず、値・URL・レスポンス本文は出力しない。
+fn promote_failure(stage: PromoteStage) -> String {
+    eprintln!("[ingest] promote stage failed: {}", stage.name());
+    eprintln!("[ingest] staging が残っている可能性があるので再実行で回復できる場合があります");
+    staging_failure_error()
 }
 
 /// 元コレクションを削除してよい判定（純粋関数・HTTP 不要）。
@@ -929,10 +958,10 @@ pub fn run_with_checkpoint(
     // 前回失敗の残骸を消してから作り直す（元コレクションには触れない）。
     staging
         .delete_collection()
-        .map_err(|_| staging_failure_error())?;
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
     staging
         .create_collection(vector_size)
-        .map_err(|_| staging_failure_error())?;
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
 
     let mut staging_upserted = true;
     for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
@@ -942,12 +971,12 @@ pub fn run_with_checkpoint(
         }
     }
     if !staging_upserted {
-        return Err(staging_failure_error());
+        return Err(promote_failure(PromoteStage::PromoteUpsert));
     }
 
     let scrolled = staging
         .scroll_all_with_vector(true)
-        .map_err(|_| staging_failure_error())?;
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
     // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
     let scroll_complete = !scrolled.truncated;
     // Qdrant に保存されたベクトルの次元・有限性・メモリ上のベクトルとの一致を検証する。
@@ -957,17 +986,24 @@ pub fn run_with_checkpoint(
     let vectors_matched = promoted.is_some() && stored_vectors_ok;
     // 3 条件が揃ったときだけ元への昇格を実行する（純粋判定をゲートに使う）。
     if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
-        return Err(staging_failure_error());
+        return Err(promote_failure(PromoteStage::PromoteUpsert));
     }
-    let promoted = promoted.ok_or_else(staging_failure_error)?;
+    let promoted = promoted.ok_or_else(|| promote_failure(PromoteStage::PromoteUpsert))?;
 
     // 元は削除せず上書きする。DELETE 後の create/upsert 失敗で旧データが
     // 完全に失われる経路を無くす（部分更新には留まるが復旧可能）。
-    if !original.collection_exists()? {
-        original.create_collection(vector_size)?;
+    if !original
+        .collection_exists()
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?
+    {
+        original
+            .create_collection(vector_size)
+            .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
     }
     for batch in promoted.chunks(UPSERT_BATCH_SIZE) {
-        original.upsert(batch)?;
+        original
+            .upsert(batch)
+            .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
     }
     // 昇格に含まれない元コレクションの古い point（幽霊ヒット）を削除する。
     // 元コレクション全体の DELETE は行わず、staging は回収可能に保つ。
@@ -975,11 +1011,13 @@ pub fn run_with_checkpoint(
         .iter()
         .filter_map(|point| point.get("id").and_then(Value::as_u64))
         .collect();
-    let original_scrolled = original.scroll_all().map_err(|_| staging_failure_error())?;
+    let original_scrolled = original
+        .scroll_all()
+        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
     // 元コレクションの列挙が打ち切られていると古い point を取り残すため、
     // 削除を実行せず staging を残して失敗させる（安全側に倒す）。
     if original_scrolled.truncated {
-        return Err(staging_failure_error());
+        return Err(promote_failure(PromoteStage::PruneObsolete));
     }
     let original_ids: Vec<u64> = original_scrolled
         .points
@@ -989,18 +1027,22 @@ pub fn run_with_checkpoint(
     let to_delete = ids_to_delete(&original_ids, &promoted_ids);
     original
         .delete_points(&to_delete)
-        .map_err(|_| staging_failure_error())?;
+        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
     // 削除後に元コレクションを再度 scroll し、全件取得できたことと
     // 残存 ID が昇格済み ID のサブセットであることを検証する。
     // 1 件でも昇格に含まれない ID が残ったら staging を残して Err にする。
-    let after_delete = original.scroll_all().map_err(|_| staging_failure_error())?;
+    let after_delete = original
+        .scroll_all()
+        .map_err(|_| promote_failure(PromoteStage::VerifyRemaining))?;
     // 数値 ID だけでなく文字列 ID も検証対象にするため Value のまま渡す。
     let remaining_ids: Vec<&Value> = after_delete.points.iter().collect();
     if after_delete.truncated || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids) {
-        return Err(staging_failure_error());
+        return Err(promote_failure(PromoteStage::VerifyRemaining));
     }
     // 昇格が完了した後にのみ staging を片付ける。
-    staging.delete_collection()?;
+    staging
+        .delete_collection()
+        .map_err(|_| promote_failure(PromoteStage::CleanupStaging))?;
 
     if checkpoint_enabled {
         let path = checkpoint_path.expect("checkpoint path is required when enabled");
@@ -1046,6 +1088,7 @@ mod tests {
             cloud: CloudConfig {
                 enabled: false,
                 chat_enabled: false,
+                encoding_format: None,
                 base_url: "https://opencode.ai/inference/go/openai/v1".to_string(),
                 embed_model: String::new(),
                 embed_dimension: None,
@@ -1212,11 +1255,57 @@ mod tests {
         let err = staging_failure_error();
         assert_eq!(
             err,
-            "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging を保持しています）"
+            "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging が残っている可能性があります）"
         );
         assert!(!err.contains('/'));
         assert!(!err.contains("http"));
         assert!(!err.contains("secret"));
+    }
+
+    /// 昇格段階名は固定列挙で、値・URL・本文・認証情報を含まない。
+    #[test]
+    fn promote_stage_names_are_fixed_and_sanitized() {
+        let names = [
+            PromoteStage::PromoteUpsert.name(),
+            PromoteStage::PruneObsolete.name(),
+            PromoteStage::VerifyRemaining.name(),
+            PromoteStage::CleanupStaging.name(),
+        ];
+        assert_eq!(
+            names,
+            [
+                "promote_upsert",
+                "prune_obsolete",
+                "verify_remaining",
+                "cleanup_staging"
+            ]
+        );
+        for name in names {
+            assert!(!name.contains('/'));
+            assert!(!name.contains(':'));
+            assert!(!name.contains("secret"));
+            assert!(!name.contains("http"));
+            assert!(name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+        }
+    }
+
+    /// 失敗時の回復案内は固定文言で、秘密情報を含まない。
+    #[test]
+    fn promote_recovery_hint_is_fixed_and_sanitized() {
+        const HINT: &str = "staging が残っている可能性があるので再実行で回復できる場合があります";
+        assert!(!HINT.contains('/'));
+        assert!(!HINT.contains("http"));
+        assert!(!HINT.contains("secret"));
+        // 各段階の失敗文言は既存の固定文言と同一（段階名はログ側にのみ出る）。
+        for stage in [
+            PromoteStage::PromoteUpsert,
+            PromoteStage::PruneObsolete,
+            PromoteStage::VerifyRemaining,
+            PromoteStage::CleanupStaging,
+        ] {
+            let err = promote_failure(stage);
+            assert_eq!(err, staging_failure_error());
+        }
     }
 
     #[test]

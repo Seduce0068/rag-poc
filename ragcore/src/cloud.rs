@@ -38,17 +38,21 @@ struct EmbeddingRequest<'a> {
     input: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     dimensions: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encoding_format: Option<&'a str>,
 }
 
 fn build_request_body<'a>(
     model: &'a str,
     texts: &'a [String],
     dimensions: Option<usize>,
+    encoding_format: Option<&'a str>,
 ) -> EmbeddingRequest<'a> {
     EmbeddingRequest {
         model,
         input: texts,
         dimensions,
+        encoding_format,
     }
 }
 
@@ -101,6 +105,69 @@ fn validate_finite_vector(
         return Err("embedding vector contains a non-finite value".to_string());
     }
     Ok(values)
+}
+
+/// 標準 Base64 をデコードする（空白は無視、`=` パディング対応）。
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut filtered = Vec::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte == b' ' || byte == b'\n' || byte == b'\r' || byte == b'\t' {
+            continue;
+        }
+        filtered.push(byte);
+    }
+    if filtered.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pad_count = filtered.iter().rev().take_while(|&&b| b == b'=').count();
+    if pad_count > 2 {
+        return Err("invalid base64 padding".to_string());
+    }
+    if filtered.len() % 4 == 1 {
+        return Err("invalid base64 length".to_string());
+    }
+    let mut padded = filtered.clone();
+    while padded.len() % 4 != 0 {
+        padded.push(b'=');
+    }
+
+    fn value(byte: u8) -> Result<u32, String> {
+        match byte {
+            b'A'..=b'Z' => Ok((byte - b'A') as u32),
+            b'a'..=b'z' => Ok((byte - b'a' + 26) as u32),
+            b'0'..=b'9' => Ok((byte - b'0' + 52) as u32),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("invalid base64 character".to_string()),
+        }
+    }
+
+    let mut output = Vec::with_capacity(padded.len() * 3 / 4);
+    for chunk in padded.chunks(4) {
+        let c0 = value(chunk[0])?;
+        let c1 = value(chunk[1])?;
+        let (c2, pad2) = if chunk[2] == b'=' {
+            (0u32, true)
+        } else {
+            (value(chunk[2])?, false)
+        };
+        let (c3, pad3) = if chunk[3] == b'=' {
+            (0u32, true)
+        } else {
+            (value(chunk[3])?, false)
+        };
+        if pad2 && !pad3 {
+            return Err("invalid base64 padding".to_string());
+        }
+        output.push(((c0 << 2) | (c1 >> 4)) as u8);
+        if !pad2 {
+            output.push((((c1 & 0x0f) << 4) | (c2 >> 2)) as u8);
+        }
+        if !pad3 {
+            output.push((((c2 & 0x03) << 6) | c3) as u8);
+        }
+    }
+    Ok(output)
 }
 
 /// `data[].embedding` を `data[].index` に従って入力順へ並べ替えて取り出す純粋ロジック。
@@ -171,16 +238,37 @@ fn parse_embeddings(
     // ベクトル検証は従来どおり維持し、index 順へ並べ替える。
     let mut vectors = vec![Vec::new(); data.len()];
     for (position, item) in data.iter().enumerate() {
-        let values = item
+        let embedding = item
             .get("embedding")
-            .and_then(Value::as_array)
-            .ok_or_else(|| format!("embedding at index {position} is missing or not an array"))?;
-        let mut numbers = Vec::with_capacity(values.len());
-        for value in values {
-            let number = value
-                .as_f64()
-                .ok_or_else(|| format!("embedding at index {position} has a non-numeric value"))?;
-            numbers.push(number);
+            .ok_or_else(|| format!("embedding at index {position} is missing"))?;
+        let mut numbers = Vec::new();
+        match embedding {
+            Value::Array(values) => {
+                for value in values {
+                    let number = value.as_f64().ok_or_else(|| {
+                        format!("embedding at index {position} has a non-numeric value")
+                    })?;
+                    numbers.push(number);
+                }
+            }
+            Value::String(encoded) => {
+                let bytes = decode_base64(encoded)
+                    .map_err(|_| format!("embedding at index {position} is invalid base64"))?;
+                if bytes.len() % 4 != 0 {
+                    return Err(format!(
+                        "embedding at index {position} has invalid base64 length"
+                    ));
+                }
+                for chunk in bytes.chunks_exact(4) {
+                    let array: [u8; 4] = chunk.try_into().expect("chunk length checked");
+                    numbers.push(f32::from_le_bytes(array) as f64);
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "embedding at index {position} is missing or not an array"
+                ))
+            }
         }
         let vector = validate_finite_vector(numbers, expected_dim)
             .map_err(|error| format!("embedding at index {position}: {error}"))?;
@@ -700,6 +788,7 @@ pub struct CloudClient {
     model: String,
     chat_model: String,
     dimensions: Option<usize>,
+    encoding_format: Option<String>,
     chat_enabled: bool,
     chat_timeout: Duration,
     api_key: String,
@@ -714,6 +803,7 @@ impl fmt::Debug for CloudClient {
             .field("model", &self.model)
             .field("chat_model", &self.chat_model)
             .field("dimensions", &self.dimensions)
+            .field("encoding_format", &self.encoding_format)
             .field("chat_enabled", &self.chat_enabled)
             .field("usage", &self.usage)
             .field("last_attempts", &self.last_attempts())
@@ -757,6 +847,7 @@ impl CloudClient {
             model: cloud.embed_model.clone(),
             chat_model: cloud.model.clone(),
             dimensions: config.cloud_embed_dimension(),
+            encoding_format: cloud.encoding_format.clone(),
             chat_enabled: cloud.chat_enabled,
             chat_timeout: request_timeout(config.effective_answer_timeout()),
             api_key: api_key.to_string(),
@@ -781,7 +872,12 @@ impl CloudClient {
             return Ok(Vec::new());
         }
 
-        let body = build_request_body(&self.model, texts, self.dimensions);
+        let body = build_request_body(
+            &self.model,
+            texts,
+            self.dimensions,
+            self.encoding_format.as_deref(),
+        );
         let mut failures = 0usize;
         loop {
             self.call_state.note_attempt();
@@ -1005,6 +1101,7 @@ mod tests {
                 timeout_secs: 60.0,
                 api_key: Some("dummy-test-key".to_string()),
                 api_key_name: Some("DUMMY_KEY_ENV"),
+                encoding_format: None,
             },
         }
     }
@@ -1013,8 +1110,9 @@ mod tests {
     fn request_body_has_model_input_and_optional_dimensions() {
         let texts = vec!["first".to_string(), "second".to_string()];
 
-        let with_dim = serde_json::to_value(build_request_body("embed-model", &texts, Some(3)))
-            .expect("serializable request");
+        let with_dim =
+            serde_json::to_value(build_request_body("embed-model", &texts, Some(3), None))
+                .expect("serializable request");
         let object = with_dim.as_object().expect("request is an object");
         assert_eq!(object.len(), 3);
         assert_eq!(
@@ -1032,8 +1130,9 @@ mod tests {
         assert_eq!(object.get("dimensions").and_then(Value::as_u64), Some(3));
         assert!(!object.contains_key("x-opencode-session"));
 
-        let without_dim = serde_json::to_value(build_request_body("embed-model", &texts, None))
-            .expect("serializable request");
+        let without_dim =
+            serde_json::to_value(build_request_body("embed-model", &texts, None, None))
+                .expect("serializable request");
         let object = without_dim.as_object().expect("request is an object");
         assert_eq!(object.len(), 2);
         assert!(!object.contains_key("dimensions"));

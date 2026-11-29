@@ -25,6 +25,16 @@ const MAX_TIMEOUT_SECS: f64 = 86_400.0;
 const SCROLL_PAGE_SIZE: usize = 256;
 /// scroll の最大ページ数。
 const MAX_SCROLL_PAGES: usize = 100;
+const MAX_SCROLL_PAGES_LIMIT: usize = 10_000;
+
+/// scroll のページ上限。既定 100、不正値・範囲外は既定へフォールバック。
+fn scroll_page_limit() -> usize {
+    std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value >= 1 && *value <= MAX_SCROLL_PAGES_LIMIT)
+        .unwrap_or(MAX_SCROLL_PAGES)
+}
 
 /// f64 秒を安全な `Duration` へ変換する（負・NaN・無限大・過大値は既定値）。
 fn request_timeout(secs: f64) -> Duration {
@@ -197,7 +207,7 @@ impl QdrantClient {
         let mut points = Vec::new();
         // ループ最後の offset 状態だけが truncated 判定に使う値。
         let mut final_offset: Option<Value> = None;
-        for _ in 0..MAX_SCROLL_PAGES {
+        for _ in 0..scroll_page_limit() {
             let body = scroll_body_with_vector(offset.as_ref(), with_vector);
             let data = self
                 .send(Method::POST, &url, Some(&body), "points scroll")?
@@ -471,6 +481,7 @@ mod tests {
                 timeout_secs: 60.0,
                 api_key: None,
                 api_key_name: None,
+                encoding_format: None,
             },
         }
     }

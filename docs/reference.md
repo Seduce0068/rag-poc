@@ -429,10 +429,11 @@ cloud rerank 実行時のみ `query --json` の `usage` に公開する。
 に計測値がある（**hit@1=1.0 / nDCG@10=1.0**、6 ファイルのサブセット・
 6 クエリ・repeat=1）。値は[代表的な実測値](#代表的な実測値)にも追記した。
 エンドポイントは `https://opencode.ai/inference/go/openai/v1/embeddings` で、
-`dimensions` 指定が可能。`encoding_format` は API 仕様上存在するが本クライアント
-未対応（リクエストへ渡さない）。埋め込みリクエストには `x-opencode-session` が
-不要で、RAG ライブラリから直接呼べる（chat 呼び出しには `x-opencode-session` を付与する。
-現行 `query` は固定値 `ragcore-session` を使う）。
+`dimensions` 指定が可能。`encoding_format` は `RAG_CLOUD_ENCODING_FORMAT`
+（`base64` / `float`、未指定時は従来どおりキーを送らない）で指定できる。
+埋め込みリクエストには `x-opencode-session` が不要で、RAG ライブラリから直接呼べる
+（chat 呼び出しには `x-opencode-session` を付与する。session ID は
+`RAG_CHAT_SESSION_ID` で変更可能、既定 `ragcore-session`）。
 
 本章はモデルごとの公表単価であり、成果物に記録される実コストの出所とは別である。
 後者は[コストと token 推定キー](#コストと-token-推定キー)を参照。

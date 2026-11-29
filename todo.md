@@ -26,16 +26,14 @@ status: draft
 ### 優先度: 中
 
 - [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
-- [ ] **`--recreate` 昇格の複数 HTTP 途中失敗を検出可能に** — `ingest.rs:695` / review
 - [ ] **keyword 検索の日本語トークナイズを opt-in で追加** — `search.rs:30-65` / discovery / 採用可否は ai-selection で調査
 
 ### 優先度: 低
 
-- [ ] **`encoding_format` をクラウド埋め込みリクエストへ追加** — `cloud.rs:43-52` / discovery
-- [ ] **Qdrant scroll のページサイズ・上限を設定可能化** — `qdrant.rs:25` / review
 
 ## 完了
 
+- [x] recreate 段階別失敗ログ・encoding_format・Qdrant scroll 上限の設定可能化（196 tests）
 - [x] evaluate への usage/レイテンシ/repeat 記録と check_eval_results のサイズ上限（194 tests）
 - [x] `--recreate` の削除保証と docs 記述を統一 — 削除後の再 scroll と残存 ID サブセット検証を追加し、検証失敗時は staging を残して Err（`docs/explanation.md:431` / `ingest.rs`）
 - [x] collect_markdown 走査上限・Config 非空検証・write_atomic 一意化（193 tests）

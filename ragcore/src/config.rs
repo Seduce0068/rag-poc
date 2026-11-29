@@ -13,6 +13,7 @@ pub const INGEST_CHECKPOINT_FILE: &str = "ingest-checkpoint.json";
 pub struct CloudConfig {
     pub enabled: bool,
     pub chat_enabled: bool,
+    pub encoding_format: Option<String>,
     pub base_url: String,
     pub embed_model: String,
     pub embed_dimension: Option<usize>,
@@ -27,6 +28,7 @@ impl std::fmt::Debug for CloudConfig {
         f.debug_struct("CloudConfig")
             .field("enabled", &self.enabled)
             .field("chat_enabled", &self.chat_enabled)
+            .field("encoding_format", &self.encoding_format)
             .field("base_url", &self.base_url)
             .field("embed_model", &self.embed_model)
             .field("embed_dimension", &self.embed_dimension)
@@ -257,6 +259,10 @@ impl Config {
             timeout_secs: env_f64("RAG_CLOUD_TIMEOUT", 60.0),
             api_key,
             api_key_name,
+            encoding_format: match env::var("RAG_CLOUD_ENCODING_FORMAT") {
+                Ok(value) if !value.trim().is_empty() => Some(value.trim().to_string()),
+                _ => None,
+            },
         };
 
         let config = Self {
@@ -412,6 +418,14 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(format) = &self.cloud.encoding_format {
+            if format != "base64" && format != "float" {
+                return Err(
+                    "RAG_CLOUD_ENCODING_FORMAT (encoding_format) must be 'base64' or 'float'"
+                        .to_string(),
+                );
+            }
+        }
         if self.collection.trim().is_empty() {
             return Err("RAG_COLLECTION (collection) must not be empty".to_string());
         }
@@ -505,6 +519,7 @@ mod tests {
         CloudConfig {
             enabled: false,
             chat_enabled: false,
+            encoding_format: None,
             base_url: "https://opencode.ai/inference/go/openai/v1".to_string(),
             embed_model: String::new(),
             embed_dimension: None,
