@@ -121,6 +121,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                         "answer_error": answer_error,
                         "rerank_unchanged": ragcore::search::rerank_unchanged_status(result.unchanged),
                         "truncated": result.truncated,
+                        "usage": result.usage,
                     }))
                     .map_err(|e| e.to_string())?
                 );

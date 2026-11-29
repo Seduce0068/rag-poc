@@ -23,10 +23,7 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **Usage を SearchResult / CLI JSON へ公開** — `cloud.rs:496-552`, `query.rs:82-172` / R4-OB / コスト・トークンを観測できない
 - [ ] **型付き RagError（error_code / retryable / attempts）を導入** — `lib.rs`, `query.rs:124-131`, `qdrant.rs:81-86` / R1-AR, R4-OB / 障害分類が文字列依存
-- [ ] **cloud retry の構造化ログを追加** — `cloud.rs:567-610,639-688` / R4-OB / 再試行が完全にサイレント
-- [ ] **成功回答へのエラー用マスカー適用をやめ、ログ境界を共通化** — `query.rs:244-247`, `main.rs:63-65` / R4-OB / 正当な URL が壊れ、パスが漏れる
 - [ ] **evaluate::run の統合テストと CI op カバレッジを追加** — `evaluate.rs:43-155`, `ci.yml:25-26` / R3-TQ / 評価本体が未テスト
 - [ ] **lib.rs をファサードへ縮小しドメインモジュールへ分離** — `lib.rs:10-591` / R1-AR / 責務と変更波及が不明確
 - [ ] **rerank 失敗と回答生成失敗の説明を分離** — `README.md:46-51`, `query.rs:292-315` / R5-DC / errors と answer_error の別経路が誤解される
@@ -50,6 +47,7 @@ status: draft
 
 ## 完了
 
+- [x] Usage CLI JSON 公開・cloud retry 構造化ログ・マスク境界共通化（147 tests）
 - [x] CI audit input 追加・reqwest rustls-tls 化・OKF メタデータ/PENDING 現行化（141 tests / audit 通過）
 - [x] fingerprint 境界・unreachable 置換・孤立 pyc 削除とクイックスタート修正（141 tests）
 - [x] staging 重複 ID 拒否・埋め込み index 検証・LLM スコア不全扱いを修正（133 tests）

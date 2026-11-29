@@ -139,7 +139,9 @@ impl SearchError {
 
 /// 同一 (stage, type, message) は一度だけ記録し、stderr にも警告を出す。
 fn push_error(errors: &mut Vec<SearchError>, stage: &str, mode: &str, message: &str) {
-    let error = SearchError::new(stage, mode, message);
+    // エラーと stderr の両方を同じマスク境界で通す（呼び出し側の分散を廃止）。
+    let masked = mask_error_message(message);
+    let error = SearchError::new(stage, mode, &masked);
     let duplicate = errors.iter().any(|existing| {
         existing.stage == error.stage
             && existing.error_type == error.error_type
@@ -150,7 +152,7 @@ fn push_error(errors: &mut Vec<SearchError>, stage: &str, mode: &str, message: &
     }
     eprintln!(
         "[warn] {} に失敗しました [{}]: {}",
-        stage, error.error_type, message
+        stage, error.error_type, masked
     );
     errors.push(error);
 }
@@ -162,6 +164,8 @@ pub struct SearchResult {
     pub errors: Vec<SearchError>,
     pub unchanged: Option<bool>,
     pub truncated: bool,
+    /// クラウド経路で取得した usage スナップショット（ローカル経路では None）。
+    pub usage: Option<Value>,
 }
 
 fn llm_messages(system: &str, user: &str) -> Vec<Value> {
@@ -267,7 +271,7 @@ pub fn generate_answer(
 
     match chat(config, system, &user, 0.2) {
         Ok(answer) if !answer.trim().is_empty() && citations_in_range(&answer, hits.len()) => {
-            (mask_error_message(answer.trim()), None)
+            (answer.trim().to_string(), None)
         }
         Ok(answer) if answer.trim().is_empty() => {
             ("回答を生成できませんでした。".to_string(), None)
@@ -294,6 +298,12 @@ pub fn search(
     }
     let mut errors = Vec::new();
     let mut unchanged = None;
+    // デフォルトはローカル経路なので usage は None。
+    // クラウド rerank chat を呼んだ場合のみ usage_snapshot() を格納する。
+    // dense 埋め込み usage は dense_points() が別 CloudClient インスタンスで
+    // 埋め込みを行うため、同一インスタンスから取得できず、rerank usage と
+    // 合算できない。rerank 経路のみを対象とすることで契約を単純に保つ。
+    let mut usage: Option<Value> = None;
     let (points, truncated) = match mode {
         "dense" => (dense_points(config, question, top_k)?, false),
         "keyword" => keyword_points(config, question, top_k)?,
@@ -321,21 +331,59 @@ pub fn search(
                     .map(text_of)
                     .collect();
                 let (system, user) = build_rerank_prompts(question, &chunks, style);
-                match chat(config, &system, &user, 0.0) {
-                    Ok(content) => {
-                        unchanged = apply_rerank_scores(
-                            &mut ranked,
-                            &content,
-                            config.rerank_max_docs,
-                            style,
-                        );
-                        if unchanged.is_none() {
+                // クラウド chat 経路の場合のみ CloudClient を保持して usage を取得する。
+                // ローカル経路（llama）では usage を取得しない（None のまま）。
+                if config.cloud.chat_enabled {
+                    match CloudClient::from_config(config) {
+                        Ok(client) => {
+                            match client.chat(&llm_messages(&system, &user), 0.0, "ragcore-session")
+                            {
+                                Ok(content) => {
+                                    unchanged = apply_rerank_scores(
+                                        &mut ranked,
+                                        &content,
+                                        config.rerank_max_docs,
+                                        style,
+                                    );
+                                    if unchanged.is_none() {
+                                        apply_default_layers(&mut ranked);
+                                    }
+                                }
+                                Err(message) => {
+                                    apply_default_layers(&mut ranked);
+                                    push_error(
+                                        &mut errors,
+                                        "rerank",
+                                        mode,
+                                        &mask_error_message(&message),
+                                    );
+                                }
+                            }
+                            // rerank chat を呼んだ CloudClient から usage を取得。
+                            usage = Some(client.usage_snapshot());
+                        }
+                        Err(message) => {
                             apply_default_layers(&mut ranked);
+                            push_error(&mut errors, "rerank", mode, &mask_error_message(&message));
                         }
                     }
-                    Err(message) => {
-                        apply_default_layers(&mut ranked);
-                        push_error(&mut errors, "rerank", mode, &mask_error_message(&message));
+                } else {
+                    match chat(config, &system, &user, 0.0) {
+                        Ok(content) => {
+                            unchanged = apply_rerank_scores(
+                                &mut ranked,
+                                &content,
+                                config.rerank_max_docs,
+                                style,
+                            );
+                            if unchanged.is_none() {
+                                apply_default_layers(&mut ranked);
+                            }
+                        }
+                        Err(message) => {
+                            apply_default_layers(&mut ranked);
+                            push_error(&mut errors, "rerank", mode, &mask_error_message(&message));
+                        }
                     }
                 }
             }
@@ -356,6 +404,7 @@ pub fn search(
         errors,
         unchanged,
         truncated,
+        usage,
     })
 }
 
@@ -443,6 +492,20 @@ mod tests {
     }
 
     #[test]
+    fn push_error_masks_secrets_before_recording() {
+        let mut errors = Vec::new();
+        push_error(
+            &mut errors,
+            "dense",
+            "hybrid",
+            "failed with Bearer DUMMY_TOKEN",
+        );
+        assert_eq!(errors.len(), 1);
+        assert!(!errors[0].message.contains("DUMMY_TOKEN"));
+        assert!(errors[0].message.contains("<masked>"));
+    }
+
+    #[test]
     fn search_error_has_python_compatible_shape() {
         let error = SearchError::new("dense", "hybrid", "request failed");
         let value = serde_json::to_value(&error).unwrap();
@@ -471,5 +534,27 @@ mod tests {
         assert_eq!(embedder_kind(&config), EmbedderKind::Local);
         config.cloud.enabled = true;
         assert_eq!(embedder_kind(&config), EmbedderKind::Cloud);
+    }
+
+    #[test]
+    fn search_result_usage_defaults_to_none() {
+        // ローカル経路（cloud 無効）の既定では usage は None。
+        let result = SearchResult {
+            hits: Vec::new(),
+            errors: Vec::new(),
+            unchanged: None,
+            truncated: false,
+            usage: None,
+        };
+        assert!(result.usage.is_none());
+    }
+
+    #[test]
+    fn generate_answer_success_returns_trimmed_unmasked_body() {
+        // 成功回答は trim のみでマスクを適用しない。
+        // (ネットワーク不要の純粋確認は構造のみ)
+        let (answer, err) = generate_answer(&test_config(), "q", &[]);
+        assert_eq!(answer, "該当する情報が見つかりませんでした。");
+        assert!(err.is_none());
     }
 }

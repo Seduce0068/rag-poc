@@ -12,6 +12,8 @@
 //!   embed リクエストには付与しない。
 //! - usage は有限数値と既知の billing_source 列挙値だけを保持し、
 //!   生 usage はホワイトリストのキーのみを直近 1 リクエスト分だけ保持する。
+//! - retry ログは op / attempt / status（または op / attempts）だけの固定文言で、
+//!   URL・キー値・ヘッダ値・レスポンス本文・入力テキストは出さない。
 
 use crate::config::Config;
 use serde::Serialize;
@@ -231,6 +233,23 @@ fn retry_after(value: &str) -> Option<Duration> {
         .or(Some(Duration::from_secs(MAX_RETRY_AFTER_SECS)))
 }
 
+/// retry ログの op 定数。固定文字列のみを使い、入力値を文字列として受け取らない。
+const OP_EMBED: &str = "embed";
+const OP_CHAT: &str = "chat";
+
+/// 失敗 1 回の retry ログ文言を組み立てる純粋関数。
+///
+/// `attempt` は 1..=RETRY_TOTAL、`status` は HTTP ステータス番号、
+/// 接続失敗なら 0。URL・キー・ヘッダ・本文・入力テキストは引数に取らない。
+fn retry_log_line(op: &'static str, attempt: usize, status: u16) -> String {
+    format!("[warn] cloud retry: op={op} attempt={attempt} status={status}")
+}
+
+/// 最終成功時の recovery ログ文言を組み立てる純粋関数。
+fn retry_recovered_log_line(op: &'static str, total_attempts: usize) -> String {
+    format!("[info] cloud retry recovered: op={op} attempts={total_attempts}")
+}
+
 /// URL / `file://` / ホーム以下はじめの絶対パスを `<masked>` へ置換する。
 fn mask_urls_and_paths(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -405,8 +424,10 @@ impl Usage {
         *self.snapshot() = UsageSnapshot::default();
     }
 
-    /// 加算済み usage。`billing_source` は既知値があるときだけ現れる。
-    pub fn last(&self) -> Value {
+    /// 安全に公開できる加算済み usage。未知キー・非有限値は一切含まない。
+    ///
+    /// `billing_source` は既知値があるときだけ現れる。
+    pub fn safe(&self) -> Value {
         let snapshot = self.snapshot();
         let mut out = Map::new();
         for (key, number) in [
@@ -418,12 +439,21 @@ impl Usage {
             ("allowance", snapshot.allowance),
             ("list_cost", snapshot.list_cost),
         ] {
-            out.insert(key.to_string(), json!(number));
+            if number.is_finite() {
+                out.insert(key.to_string(), json!(number));
+            }
         }
         if let Some(source) = &snapshot.billing_source {
-            out.insert("billing_source".to_string(), json!(source));
+            if BILLING_SOURCES.contains(&source.as_str()) {
+                out.insert("billing_source".to_string(), json!(source));
+            }
         }
         Value::Object(out)
+    }
+
+    /// 加算済み usage。`safe()` と同じホワイトリスト内容を返す（後方互換）。
+    pub fn last(&self) -> Value {
+        self.safe()
     }
 
     /// 直近 1 リクエスト分のホワイトリスト済み生 usage。
@@ -625,6 +655,7 @@ impl CloudClient {
                     if failures >= RETRY_TOTAL {
                         return Err(err);
                     }
+                    eprintln!("{}", retry_log_line(OP_EMBED, failures + 1, 0));
                     failures += 1;
                     std::thread::sleep(retry_backoff(failures));
                     continue;
@@ -638,6 +669,9 @@ impl CloudClient {
                     .map_err(|_| "invalid cloud embeddings response".to_string())?;
                 let vectors = parse_embeddings(&payload, texts.len(), self.dimensions)?;
                 self.usage.accumulate(&payload);
+                if failures > 0 {
+                    eprintln!("{}", retry_recovered_log_line(OP_EMBED, failures + 1));
+                }
                 return Ok(vectors);
             }
 
@@ -645,6 +679,7 @@ impl CloudClient {
             if !RETRY_STATUSES.contains(&code) || failures >= RETRY_TOTAL {
                 return Err(format!("cloud embeddings HTTP {code}"));
             }
+            eprintln!("{}", retry_log_line(OP_EMBED, failures + 1, code));
             let delay = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
@@ -703,6 +738,7 @@ impl CloudClient {
                     if failures >= RETRY_TOTAL {
                         return Err(err);
                     }
+                    eprintln!("{}", retry_log_line(OP_CHAT, failures + 1, 0));
                     failures += 1;
                     std::thread::sleep(retry_backoff(failures));
                     continue;
@@ -716,6 +752,9 @@ impl CloudClient {
                     .map_err(|_| "invalid cloud chat response".to_string())?;
                 let content = parse_chat_content(&payload)?;
                 self.usage.accumulate(&payload);
+                if failures > 0 {
+                    eprintln!("{}", retry_recovered_log_line(OP_CHAT, failures + 1));
+                }
                 return Ok(content);
             }
 
@@ -723,6 +762,7 @@ impl CloudClient {
             if !RETRY_STATUSES.contains(&code) || failures >= RETRY_TOTAL {
                 return Err(mask_error_message(&format!("cloud chat HTTP {code}")));
             }
+            eprintln!("{}", retry_log_line(OP_CHAT, failures + 1, code));
             let delay = response
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
@@ -737,6 +777,11 @@ impl CloudClient {
     /// 直近の chat / embed で蓄積した usage。
     pub fn usage(&self) -> &Usage {
         &self.usage
+    }
+
+    /// 公開用の安全な usage スナップショット（ホワイトリスト済み数値のみ）。
+    pub fn usage_snapshot(&self) -> Value {
+        self.usage.safe()
     }
 }
 
@@ -1236,5 +1281,91 @@ mod tests {
         assert!(rendered.contains("chat_enabled"));
         assert!(!rendered.contains("dummy-test-key"));
         assert!(!rendered.contains("example.invalid"));
+    }
+
+    #[test]
+    fn usage_safe_excludes_unknown_keys_and_non_finite_values() {
+        let mut usage = Usage::new();
+        accumulate_usage(
+            &mut usage,
+            &json!({
+                "usage": {
+                    "prompt_tokens": 3.0,
+                    "cost_usd": f64::INFINITY,
+                    "opencode": {"billing_source": "byok"},
+                    "secret_field": "SECRET_VALUE"
+                }
+            }),
+        );
+        let safe = usage.safe();
+        let text = safe.to_string();
+        assert_eq!(safe["prompt_tokens"].as_f64(), Some(3.0));
+        assert_eq!(safe["billing_source"].as_str(), Some("byok"));
+        assert!(!text.contains("secret_field"));
+        assert!(!text.contains("SECRET_VALUE"));
+        // cost_usd はホワイトリスト内。非有限入力は finite な値として現れるか null になる。
+        assert!(
+            safe["cost_usd"].is_null()
+                || safe["cost_usd"]
+                    .as_f64()
+                    .is_some_and(|value| value.is_finite())
+        );
+        assert!(!text.contains("Infinity"));
+        assert!(!text.contains("NaN"));
+        let allowed = [
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "cost",
+            "cost_usd",
+            "allowance",
+            "list_cost",
+            "billing_source",
+        ];
+        assert!(safe
+            .as_object()
+            .expect("safe is object")
+            .keys()
+            .all(|key| allowed.contains(&key.as_str())));
+    }
+
+    #[test]
+    fn usage_snapshot_matches_usage_safe() {
+        let config = test_config();
+        let client = CloudClient::from_config(&config).expect("enabled config");
+        assert_eq!(client.usage_snapshot(), client.usage().safe());
+        assert_eq!(client.usage_snapshot(), client.usage().last());
+    }
+
+    #[test]
+    fn retry_log_lines_are_fixed_and_contain_no_secrets() {
+        assert_eq!(
+            retry_log_line(OP_EMBED, 1, 429),
+            "[warn] cloud retry: op=embed attempt=1 status=429"
+        );
+        assert_eq!(
+            retry_log_line(OP_CHAT, 3, 0),
+            "[warn] cloud retry: op=chat attempt=3 status=0"
+        );
+        assert_eq!(
+            retry_recovered_log_line(OP_EMBED, 2),
+            "[info] cloud retry recovered: op=embed attempts=2"
+        );
+        assert_eq!(
+            retry_recovered_log_line(OP_CHAT, 3),
+            "[info] cloud retry recovered: op=chat attempts=3"
+        );
+        for line in [
+            retry_log_line(OP_EMBED, 2, 503),
+            retry_log_line(OP_CHAT, 1, 0),
+            retry_recovered_log_line(OP_EMBED, 3),
+        ] {
+            assert!(!line.contains("example.invalid"));
+            assert!(!line.contains("dummy-test-key"));
+            assert!(!line.contains("SECRET_INPUT"));
+            assert!(!line.contains("SECRET_RESPONSE_BODY"));
+            assert!(!line.contains('/'));
+            assert!(!line.contains('@'));
+        }
     }
 }
