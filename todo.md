@@ -21,7 +21,7 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **ローカル埋め込みの次元を Qdrant 書き込み前に検証** — `ingest.rs:338,399-414`, `query.rs:80` / discovery + review / `validate_dim` が None のまま
+（すべて完了）
 
 ### 優先度: 中
 
@@ -47,6 +47,7 @@ status: draft
 
 ## 完了
 
+- [x] ローカル埋め込みの次元を Qdrant 書き込み前に検証（166 tests）
 - [x] lib.rs をファサード化（ingest/search/evaluate/gate へ分離、公開 API 維持 / 163 tests）
 - [x] RFC3339 実在日時・非有限値拒否・未使用 pub 整理・Cargo メタデータ・pre-commit（163 tests）
 - [x] sha2/blake2 0.11 移行・docs 予約ファイル形式・実装済み項目の todo 整理（157 tests / audit 通過）

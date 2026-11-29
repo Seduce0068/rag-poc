@@ -390,6 +390,23 @@ mod tests {
         assert!(!err.contains("SECRET_MODEL"));
     }
 
+    /// 期待次元と一致する埋め込みは受理され、値も入力順で保たれる（HTTP なし）。
+    #[test]
+    fn dimension_match_is_accepted_in_order() {
+        let data = json!({
+            "data": [
+                {"index": 1, "embedding": [3.0, 4.0]},
+                {"index": 0, "embedding": [1.0, 2.0]},
+            ]
+        });
+        let vectors = parse_embed_response(&data, 2, Some(2)).unwrap();
+        assert_eq!(vectors, vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+
+        // 検証指定なし（クラウド経路相当）でも従来处理は変わらない。
+        let vectors = parse_embed_response(&data, 2, None).unwrap();
+        assert_eq!(vectors, vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+    }
+
     #[test]
     fn chat_body_has_expected_shape() {
         let messages = vec![

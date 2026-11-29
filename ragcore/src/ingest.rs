@@ -313,6 +313,19 @@ fn resolved_vector_size(config: &Config) -> usize {
     }
 }
 
+/// ローカル埋め込みへ渡す検証次元。
+///
+/// ローカル経路では Qdrant コレクション作成に `config.vector_size` を
+/// 使うため、同じ値を埋め込み側でも検証する（fail-close）。
+/// クラウド経路では `LlamaClient` を通らないので常に `None`。
+fn local_validate_dim(config: &Config) -> Option<usize> {
+    if use_cloud_embedder(config) {
+        None
+    } else {
+        Some(config.vector_size)
+    }
+}
+
 impl Embedder {
     fn from_config(config: &Config) -> Result<Self, String> {
         if use_cloud_embedder(config) {
@@ -335,7 +348,7 @@ impl Embedder {
         config: &Config,
     ) -> Result<Vec<Vec<f64>>, String> {
         match self {
-            Self::Local(client) => client.embed(texts, prefix, None),
+            Self::Local(client) => client.embed(texts, prefix, local_validate_dim(config)),
             Self::Cloud(client) => {
                 // 旧 Python 契約に合わせ、クラウド経路では prefix を付与しない。
                 let inputs: Vec<String> = texts.to_vec();
@@ -541,6 +554,21 @@ mod tests {
 
         config.cloud.embed_dimension = Some(4096);
         assert_eq!(resolved_vector_size(&config), 4096);
+    }
+
+    /// 次元検証はローカル経路だけに渡し、クラウド経路には渡さない。
+    #[test]
+    fn local_validate_dim_is_passed_only_for_local_path() {
+        let mut config = test_config();
+        assert_eq!(local_validate_dim(&config), Some(2048));
+        assert_eq!(
+            local_validate_dim(&config),
+            Some(resolved_vector_size(&config))
+        );
+
+        config.cloud.enabled = true;
+        config.cloud.embed_dimension = Some(4096);
+        assert_eq!(local_validate_dim(&config), None);
     }
 
     #[test]

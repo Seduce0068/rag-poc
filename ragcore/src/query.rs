@@ -31,6 +31,14 @@ fn embedder_kind(config: &Config) -> EmbedderKind {
     }
 }
 
+/// dense 検索のローカル埋め込みへ渡す検証次元（クラウド経路は None）。
+fn dense_validate_dim(config: &Config) -> Option<usize> {
+    match embedder_kind(config) {
+        EmbedderKind::Local => Some(config.vector_size),
+        EmbedderKind::Cloud => None,
+    }
+}
+
 /// 埋め込みクライアントを束ねる内部 enum（このファイル内で完結）。
 enum Embedder<'a> {
     Local(&'a LlamaClient),
@@ -38,10 +46,16 @@ enum Embedder<'a> {
 }
 
 impl Embedder<'_> {
-    /// llama は prefix を引数で渡し、cloud は self 側で付与してから渡す。
-    fn embed(&self, texts: &[String], prefix: &str) -> Result<Vec<Vec<f64>>, String> {
+    /// llama は prefix と検証次元を引数で渡し、cloud は self 側で処理する。
+    /// `validate_dim` はローカル経路のみで使い、クラウド経路には渡さない。
+    fn embed(
+        &self,
+        texts: &[String],
+        prefix: &str,
+        validate_dim: Option<usize>,
+    ) -> Result<Vec<Vec<f64>>, String> {
         match self {
-            Embedder::Local(client) => client.embed(texts, prefix, None),
+            Embedder::Local(client) => client.embed(texts, prefix, validate_dim),
             Embedder::Cloud(client) => {
                 // 旧 Python 契約に合わせ、クラウド経路では prefix を付与しない。
                 client.embed(texts)
@@ -77,11 +91,18 @@ fn dense_points(config: &Config, question: &str, top_k: usize) -> Result<Vec<Val
                 &config.embed_model,
                 config.llama_timeout_secs,
             );
-            Embedder::Local(&client).embed(&texts, &config.embed_prefix_query)?
+            // ローカル経路は RAG_VECTOR_SIZE と一致する埋め込みだけを受理する。
+            // 不一致は Qdrant への問い合わせ前に Err を返し fail-close する。
+            Embedder::Local(&client).embed(
+                &texts,
+                &config.embed_prefix_query,
+                dense_validate_dim(config),
+            )?
         }
         EmbedderKind::Cloud => {
             let client = CloudClient::from_config(config)?;
-            Embedder::Cloud(&client).embed(&texts, &config.embed_prefix_query)?
+            // クラウド経路の次元検証は CloudClient 側で行うため None を渡す。
+            Embedder::Cloud(&client).embed(&texts, &config.embed_prefix_query, None)?
         }
     };
     let vector = vectors.into_iter().next().ok_or("no embedding returned")?;
@@ -607,6 +628,17 @@ mod tests {
         assert_eq!(embedder_kind(&config), EmbedderKind::Local);
         config.cloud.enabled = true;
         assert_eq!(embedder_kind(&config), EmbedderKind::Cloud);
+    }
+
+    /// dense 検索で渡す検証次元はローカル経路のみ。クラウド経路には渡さない。
+    #[test]
+    fn dense_validate_dim_is_local_only() {
+        let mut config = test_config();
+        assert_eq!(dense_validate_dim(&config), Some(config.vector_size));
+        assert_eq!(dense_validate_dim(&config), Some(2048));
+
+        config.cloud.enabled = true;
+        assert_eq!(dense_validate_dim(&config), None);
     }
 
     #[test]
