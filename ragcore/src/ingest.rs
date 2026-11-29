@@ -292,6 +292,14 @@ impl PointId for u64 {
         Some(*self)
     }
 }
+impl<T: PointId + ?Sized> PointId for &T {
+    fn point_id(&self) -> Option<u64> {
+        (*self).point_id()
+    }
+    fn point_key(&self) -> Option<String> {
+        (*self).point_key()
+    }
+}
 impl PointId for i64 {
     fn point_id(&self) -> Option<u64> {
         u64::try_from(*self).ok()
