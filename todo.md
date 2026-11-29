@@ -21,15 +21,29 @@ status: draft
 
 ### 優先度: 高
 
-（すべて完了）
+- [ ] **クラウド実 API の usage 照合（ユーザー承認待ち）** — `PENDING.md:98-102` / discovery / 実 RUN と Console Usage export の突き合わせ。承認前に実行しない
 
 ### 優先度: 中
 
-- [ ] **markdownlint を CI ゲートへ追加** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery
+- [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
+- [ ] **ingest にチェックポイント再開／差分投入を opt-in で追加** — `docs/explanation.md:426,105` / discovery
+- [ ] **`--recreate` の削除保証と docs 記述を統一** — `docs/explanation.md:432`, `ingest.rs:707-725` / discovery
+- [ ] **evaluate に usage / レイテンシ / repeat を記録** — `evaluate.rs:576`, `docs/explanation.md:443` / discovery
+- [ ] **chat の session_id を実行単位で設定可能に** — `query.rs:188,344` / discovery / 既定は `ragcore-session` 維持
+- [ ] **`retry_after` の HTTP-date で 60 秒固定待ちを解消** — `cloud.rs:228-235,832-834` / discovery / backoff フォールバック
+- [ ] **RRF の fusion キーを `str(id)` 相当へ正規化** — `search.rs:179` / review
+- [ ] **`simple_queries` の expected 照合を `source_matches` に統一** — `evaluate.rs:487` / review
+- [ ] **`collect_markdown` に走査上限と VCS ディレクトリ除外を追加** — `ingest.rs:430` / review
+- [ ] **`--recreate` 昇格の複数 HTTP 途中失敗を検出可能に** — `ingest.rs:695` / review
+- [ ] **`check_eval_results` にファイルサイズ上限を追加** — `main.rs:324` / review
+- [ ] **keyword 検索の日本語トークナイズを opt-in で追加** — `search.rs:30-65` / discovery / 採用可否は ai-selection で調査
 
 ### 優先度: 低
 
-（対応済み。完了セクションを参照）
+- [ ] **`encoding_format` をクラウド埋め込みリクエストへ追加** — `cloud.rs:43-52` / discovery
+- [ ] **`Config::validate` に collection / モデル名 / rerank style の非空検証を追加** — `config.rs:404` / review
+- [ ] **`write_atomic` の一時ファイル名を PID/nonce 付きへ** — `evaluate.rs:431` / review
+- [ ] **Qdrant scroll のページサイズ・上限を設定可能化** — `qdrant.rs:25` / review
 
 ## 完了
 
@@ -64,3 +78,5 @@ status: draft
 - 2026-11-30 バックログ補充: discovery = `hungerg-free`、review = `beam-free`（各 10 件、0 USD）
 - 同一根拠（ローカル次元不一致 / SearchError.attempts）は discovery + review を 1 件へ集約
 - `push_error` の mode 無視は旧 Python の dedup 契約（既存テストが明示）のため却下
+- 2026-11-30 2回目バックログ補充: discovery = `hy4-flash-free`、review = `beam-free`（各 10 件、0 USD）
+- qrels 非文字列黙殺と別名関数乱立は既に対応済み（`strict_string_array` / `#[cfg(test)]`）のため却下
