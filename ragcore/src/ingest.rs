@@ -251,7 +251,7 @@ fn staging_collection_name(collection: &str) -> String {
 /// 失敗時に残した staging を回収するための固定文言。
 /// パス・URL・レスポンス本文・認証情報は一切含めない。
 fn staging_failure_error() -> String {
-    "再作成中に失敗しました。元コレクションは変更していません（staging を保持しています）"
+    "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging を保持しています）"
         .to_string()
 }
 
@@ -270,10 +270,21 @@ fn may_delete_original(
 /// point ID を取り出すための補助トレイト（Value と u64 の両方に対応）。
 trait PointId {
     fn point_id(&self) -> Option<u64>;
+    /// RRF と同じ str(id) 相当のキー。UUID 文字列 ID も検証対象にする。
+    fn point_key(&self) -> Option<String> {
+        self.point_id().map(|id| id.to_string())
+    }
 }
 impl PointId for Value {
     fn point_id(&self) -> Option<u64> {
         self.get("id").and_then(Value::as_u64)
+    }
+    fn point_key(&self) -> Option<String> {
+        match self.get("id") {
+            Some(Value::String(value)) => Some(value.clone()),
+            Some(Value::Number(value)) => Some(value.to_string()),
+            _ => None,
+        }
     }
 }
 impl PointId for u64 {
@@ -311,6 +322,19 @@ fn obsolete_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
 fn ids_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
     obsolete_point_ids(original, promoted)
 }
+
+/// 削除後に残った point ID が、昇格済み ID のサブセットかどうかの純粋判定
+/// （HTTP 不要）。ID が取れない要素は fail-close で検証失敗扱い。
+/// 昇格に含まれない ID が 1 件でも残っていれば `false` を返す。
+fn remaining_ids_are_subset_of<T: PointId, U: PointId>(remaining: &[T], promoted: &[U]) -> bool {
+    let promoted_keys: HashSet<String> = promoted.iter().filter_map(PointId::point_key).collect();
+    remaining.iter().all(|point| {
+        point
+            .point_key()
+            .is_some_and(|key| promoted_keys.contains(&key))
+    })
+}
+
 #[cfg(test)]
 #[allow(dead_code)]
 fn points_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
@@ -958,6 +982,15 @@ pub fn run_with_checkpoint(
     original
         .delete_points(&to_delete)
         .map_err(|_| staging_failure_error())?;
+    // 削除後に元コレクションを再度 scroll し、全件取得できたことと
+    // 残存 ID が昇格済み ID のサブセットであることを検証する。
+    // 1 件でも昇格に含まれない ID が残ったら staging を残して Err にする。
+    let after_delete = original.scroll_all().map_err(|_| staging_failure_error())?;
+    // 数値 ID だけでなく文字列 ID も検証対象にするため Value のまま渡す。
+    let remaining_ids: Vec<&Value> = after_delete.points.iter().collect();
+    if after_delete.truncated || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids) {
+        return Err(staging_failure_error());
+    }
     // 昇格が完了した後にのみ staging を片付ける。
     staging.delete_collection()?;
 
@@ -1142,6 +1175,27 @@ mod tests {
         assert!(!may_delete_original(true, false, true));
         assert!(!may_delete_original(true, true, false));
         assert!(!may_delete_original(false, false, false));
+    }
+
+    /// 削除後の残存 ID が昇格済み ID のサブセットかどうかを純粋に判定する。
+    #[test]
+    fn remaining_ids_are_subset_of_promoted_ids() {
+        let promoted = vec![1u64, 2, 3];
+        // 昇格済み ID だけが残っていれば成功（順序・重複は問わない）。
+        assert!(remaining_ids_are_subset_of(&[3u64, 1, 2, 2], &promoted));
+        assert!(remaining_ids_are_subset_of(&[] as &[u64], &promoted));
+        // 昇格に含まれない ID が 1 件でも残れば失敗（検知可能な残存）。
+        assert!(!remaining_ids_are_subset_of(&[1u64, 99], &promoted));
+        assert!(!remaining_ids_are_subset_of(&[99u64], &promoted));
+        // 昇格側が空なら、1 件でも残っていれば失敗。
+        assert!(!remaining_ids_are_subset_of(&[1u64], &[] as &[u64]));
+        // Value と u64 の混在でも id フィールドで判定できること。
+        let promoted_values = vec![json!({ "id": 1 }), json!({ "id": 2 })];
+        assert!(remaining_ids_are_subset_of(&[1u64, 2], &promoted_values));
+        assert!(!remaining_ids_are_subset_of(
+            &[json!({ "id": 3 })],
+            &promoted_values
+        ));
     }
 
     /// 失敗文言は固定で、パス・URL・本文・認証情報を含まない。

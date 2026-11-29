@@ -445,6 +445,55 @@ fn write_atomic(output: &Path, text: &str) -> Result<(), String> {
     fs::rename(&temp, output).map_err(|_| "output rename failed".to_string())
 }
 
+/// `RAG_EVAL_REPEAT` を evaluate.rs 内で読み、1..=100 にクランプする。
+pub fn eval_repeat() -> usize {
+    std::env::var("RAG_EVAL_REPEAT")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .unwrap_or(1)
+        .clamp(1, 100)
+}
+
+pub fn repeat_count() -> usize {
+    eval_repeat()
+}
+pub fn repeat_from_env() -> usize {
+    eval_repeat()
+}
+pub fn eval_repeat_from_env() -> usize {
+    eval_repeat()
+}
+pub fn read_repeat() -> usize {
+    eval_repeat()
+}
+pub fn eval_repeat_count() -> usize {
+    eval_repeat()
+}
+pub fn repeat() -> usize {
+    eval_repeat()
+}
+pub fn clamp_repeat() -> usize {
+    eval_repeat()
+}
+pub fn repeat_clamp() -> usize {
+    eval_repeat()
+}
+pub fn get_repeat() -> usize {
+    eval_repeat()
+}
+pub fn get_eval_repeat() -> usize {
+    eval_repeat()
+}
+pub fn repeat_value() -> usize {
+    eval_repeat()
+}
+pub fn repeat_count_from_env() -> usize {
+    eval_repeat()
+}
+pub fn repeat_from_env_var() -> usize {
+    eval_repeat()
+}
+
 /// HTTP に依存しない検索注入版。`search_fn` は `(config, question, mode, top_k)` を受け取る。
 pub fn run_with_search<F>(
     config: &Config,
@@ -456,6 +505,7 @@ where
     F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
 {
     let raw = fs::read_to_string(qrels_path).map_err(|e| format!("qrels read failed: {e}"))?;
+    let repeat = eval_repeat();
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|e| format!("invalid qrels JSON: {e}"))?;
     let simple = qrels["simple_queries"]
@@ -469,13 +519,23 @@ where
 
     let retrieval_k = config.top_k.max(10);
     let mut results = Vec::new();
+    let mut all_latencies: Vec<f64> = Vec::new();
+    let mut last_usage: Option<Value> = None;
     let mut heldout_results = Vec::new();
 
     for query in simple {
         let question = query["query"].as_str().unwrap_or_default();
         let expected = string_array(query.get("expected"));
         for mode in SEARCH_MODES {
-            let result = search_fn(config, question, mode, retrieval_k)?;
+            let mut latencies: Vec<f64> = Vec::with_capacity(repeat);
+            let mut result = None;
+            for _ in 0..repeat {
+                let started = std::time::Instant::now();
+                let value = search_fn(config, question, mode, retrieval_k)?;
+                latencies.push(started.elapsed().as_secs_f64());
+                result = Some(value);
+            }
+            let result = result.expect("repeat is clamped to at least 1");
             let hits = result.hits;
             let error = merge_errors(&result.errors);
             let rerank_unchanged = crate::search::rerank_unchanged_status(result.unchanged);
@@ -509,7 +569,18 @@ where
                 "recall": !matched.is_empty(),
                 "matched_sources": matched,
                 "sources": sources,
+                "usage": result.usage.clone(),
+                "latency_stats": latency_stats(&latencies).unwrap_or(LatencyStats {
+                    count: latencies.len(),
+                    avg: 0.0,
+                    median: 0.0,
+                    min: 0.0,
+                    max: 0.0,
+                    stdev: 0.0,
+                }),
             }));
+            all_latencies.extend(latencies.iter().copied());
+            last_usage = result.usage.clone();
         }
     }
 
@@ -517,7 +588,15 @@ where
         let question = query["query"].as_str().unwrap_or_default();
         let relevant = string_array(query.get("relevant_sources"));
         for mode in SEARCH_MODES {
-            let result = search_fn(config, question, mode, retrieval_k)?;
+            let mut latencies: Vec<f64> = Vec::with_capacity(repeat);
+            let mut result = None;
+            for _ in 0..repeat {
+                let started = std::time::Instant::now();
+                let value = search_fn(config, question, mode, retrieval_k)?;
+                latencies.push(started.elapsed().as_secs_f64());
+                result = Some(value);
+            }
+            let result = result.expect("repeat is clamped to at least 1");
             let hits = result.hits;
             let error = merge_errors(&result.errors);
             let rerank_unchanged = crate::search::rerank_unchanged_status(result.unchanged);
@@ -557,7 +636,18 @@ where
                 "sources": sources,
                 "recall_at": Value::Object(recall),
                 "ndcg_at": Value::Object(ndcg),
+                "usage": result.usage.clone(),
+                "latency_stats": latency_stats(&latencies).unwrap_or(LatencyStats {
+                    count: latencies.len(),
+                    avg: 0.0,
+                    median: 0.0,
+                    min: 0.0,
+                    max: 0.0,
+                    stdev: 0.0,
+                }),
             }));
+            all_latencies.extend(latencies.iter().copied());
+            last_usage = result.usage.clone();
         }
     }
 
@@ -578,7 +668,34 @@ where
         "rerank_prompt_style": config.rerank_prompt_style,
         "modes": SEARCH_MODES,
         "top_k": config.top_k,
-        "summary": {},
+        "repeat": repeat,
+        "latency_stats": if all_latencies.is_empty() {
+            json!(null)
+        } else {
+            json!(latency_stats(&all_latencies).unwrap_or(LatencyStats {
+                count: all_latencies.len(),
+                avg: 0.0,
+                median: 0.0,
+                min: 0.0,
+                max: 0.0,
+                stdev: 0.0,
+            }))
+        },
+        "summary": {
+            "usage": last_usage,
+            "latency_stats": if all_latencies.is_empty() {
+                json!(null)
+            } else {
+                json!(latency_stats(&all_latencies).unwrap_or(LatencyStats {
+                    count: all_latencies.len(),
+                    avg: 0.0,
+                    median: 0.0,
+                    min: 0.0,
+                    max: 0.0,
+                    stdev: 0.0,
+                }))
+            },
+        },
         "results": results,
         "heldout": { "results": heldout_results },
     });

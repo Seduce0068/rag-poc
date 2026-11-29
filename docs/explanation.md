@@ -229,12 +229,14 @@ ragcore/target/debug/ragcore evaluate \
 
 現行 `evaluate` は `collection` / `embed_model` / `chat_model` /
 `vector_size` / `top_k` / `qrels_label` / `modes` / `schema_version` を
-記録する。`corpus_sha256`・repeat・回答・レイテンシは記録しない。
+記録する。加えて `repeat` / `latency_stats` / `usage` も記録する
+（`corpus_sha256`・回答は記録しない）。
 比較条件はコーパス、チャンク（`CHUNK_SIZE` / `CHUNK_OVERLAP`）、
 取得件数（`RAG_TOP_K`、held-out は `max(10, RAG_TOP_K)`）、
 再ランク件数（`RAG_RERANK_MAX_DOCS`）、プロンプト（`search.rs` /
-`query.rs`）を揃える。現行実装は 1 回ずつ検索するため、旧 Python の
-repeat 回や 5.38 秒などのレイテンシ値とは直接比較しない。
+`query.rs`）を揃える。既定は 1 回検索だが `RAG_EVAL_REPEAT`（1..100）で
+反復できる。旧 Python の repeat 回や 5.38 秒などのレイテンシ値は
+歴史資料として扱い、現行の計測値と直接比較しない。
 
 ### Ruri での再現手順
 
@@ -429,7 +431,12 @@ preflight も旧 Python の `notes` もないため、正解ファイルと投�
   `qwen2.5:3b` の値）。モデルを変更する場合は同値を変更し、専用コレクションか
   `--recreate --yes` を使う。point ID は BLAKE2b 64bit のため、ID が変わると
   旧ポイントは残り得る。現行の `--recreate` は staging 検証後に元へ upsert する
-  方式で、不要な旧ポイントの完全削除を保証しない。
+  方式で、元コレクションを全件スクロールできた場合に限り、昇格に含まれない
+  古い point を削除する。削除後も元コレクションを再スクロールし、全件取得
+  できていて残存 ID が昇格済み ID のサブセットであることを検証する。
+  スクロールが打ち切られた場合や残存が検出された場合は Err とし、
+  staging を保持して回収可能にする（途中経過の元コレクションは部分更新の
+  まま残る）。
 - チャンク本文は `CHUNK_SIZE` 以内だが、見出し行を先頭に付けるため
   `payload.text` 全体は見出し長だけ長くなる。
 
@@ -440,9 +447,10 @@ preflight も旧 Python の `notes` もないため、正解ファイルと投�
 - held-out の `recall@1/3/5/10` は query-level hit@k、`nDCG@3/10` は
   正解ファイルを 1 回だけ計上する。正解ファイル全体の回収割合を測る
   集合 recall ではない。qrels ごとに held-out は 9 または 6 クエリである。
-- 現行 `evaluate` は各クエリを 1 回ずつ検索し、集約平均・レイテンシ・repeat・
-  usage を記録しない。性能表の値は旧 Python 実装の repeat=10（60 サンプル）
-  による歴史資料であり、現行実装の結果と直接比較しない。
+- 現行 `evaluate` は各クエリを既定 1 回検索し、`RAG_EVAL_REPEAT` で反復可能。
+  レイテンシ統計・repeat・usage（cloud rerank 時のみ）を成果物へ記録する。
+  性能表の値は旧 Python 実装の repeat=10（60 サンプル）による歴史資料であり、
+  現行実装の結果と直接比較しない。
 
 ### 一般化の限界
 

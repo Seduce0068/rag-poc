@@ -26,10 +26,7 @@ status: draft
 ### 優先度: 中
 
 - [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
-- [ ] **`--recreate` の削除保証と docs 記述を統一** — `docs/explanation.md:432`, `ingest.rs:707-725` / discovery
-- [ ] **evaluate に usage / レイテンシ / repeat を記録** — `evaluate.rs:576`, `docs/explanation.md:443` / discovery
 - [ ] **`--recreate` 昇格の複数 HTTP 途中失敗を検出可能に** — `ingest.rs:695` / review
-- [ ] **`check_eval_results` にファイルサイズ上限を追加** — `main.rs:324` / review
 - [ ] **keyword 検索の日本語トークナイズを opt-in で追加** — `search.rs:30-65` / discovery / 採用可否は ai-selection で調査
 
 ### 優先度: 低
@@ -39,6 +36,8 @@ status: draft
 
 ## 完了
 
+- [x] evaluate への usage/レイテンシ/repeat 記録と check_eval_results のサイズ上限（194 tests）
+- [x] `--recreate` の削除保証と docs 記述を統一 — 削除後の再 scroll と残存 ID サブセット検証を追加し、検証失敗時は staging を残して Err（`docs/explanation.md:431` / `ingest.rs`）
 - [x] collect_markdown 走査上限・Config 非空検証・write_atomic 一意化（193 tests）
 - [x] ingest チェックポイント（opt-in）・retry_after backoff・chat session_id・RRF キー正規化（184 tests）
 - [x] ingest / query の Embedder を共通モジュールへ集約（178 tests / CI 条件 clippy 0）
