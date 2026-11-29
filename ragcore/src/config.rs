@@ -242,7 +242,7 @@ impl Config {
             embed_dimension: env_usize_opt("RAG_CLOUD_EMBED_DIMENSION")?
                 .or(env_usize_opt("RAG_CLOUD_DIMENSIONS")?),
             model: env_str("RAG_CLOUD_MODEL", "deepseek-v4.1-flash"),
-            timeout_secs: env_f64("RAG_CLOUD_TIMEOUT", 60.0).max(1.0),
+            timeout_secs: env_f64("RAG_CLOUD_TIMEOUT", 60.0),
             api_key,
             api_key_name,
         };
@@ -387,6 +387,15 @@ impl Config {
         Ok(endpoint)
     }
 
+    /// タイムアウトが有限かつ (0, 86400] の範囲にあることを検証する。
+    /// エラーには変数名のみを含め、値は出さない。
+    fn validate_timeout(&self, value: f64, name: &str) -> Result<(), String> {
+        if !value.is_finite() || value <= 0.0 || value > 86_400.0 {
+            return Err(format!("{name} must be positive and within 86400 seconds"));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.chunk_size == 0 {
             return Err("CHUNK_SIZE must be positive".to_string());
@@ -397,12 +406,17 @@ impl Config {
         if self.top_k == 0 {
             return Err("RAG_TOP_K must be positive".to_string());
         }
+        if self.question_max_chars == 0 {
+            return Err("RAG_QUESTION_MAX_CHARS must be positive".to_string());
+        }
         if self.vector_size == 0 {
             return Err("RAG_VECTOR_SIZE must be positive".to_string());
         }
-        if !self.answer_timeout_secs.is_finite() || self.answer_timeout_secs <= 0.0 {
-            return Err("RAG_ANSWER_TIMEOUT must be positive".to_string());
-        }
+        // rerank_max_docs = 0 は旧 Python 互換で「再ランクなし」を表すため許容する。
+        self.validate_timeout(self.llama_timeout_secs, "LLAMA_TIMEOUT")?;
+        self.validate_timeout(self.qdrant_timeout_secs, "QDRANT_TIMEOUT")?;
+        self.validate_timeout(self.cloud.timeout_secs, "RAG_CLOUD_TIMEOUT")?;
+        self.validate_timeout(self.answer_timeout_secs, "RAG_ANSWER_TIMEOUT")?;
         if self.embed_model.to_lowercase().contains("ruri") {
             if self.vector_size != 768 {
                 return Err("Ruri requires RAG_VECTOR_SIZE=768".to_string());
@@ -733,5 +747,107 @@ mod tests {
         let endpoint = config.llama_endpoint().unwrap();
         let owned: String = endpoint.into();
         assert_eq!(owned, "http://127.0.0.1:8090");
+    }
+
+    #[test]
+    fn negative_timeouts_are_rejected_without_values() {
+        let fields = [
+            (
+                "LLAMA_TIMEOUT",
+                (|c: &mut Config| c.llama_timeout_secs = -1.0) as fn(&mut Config),
+            ),
+            (
+                "QDRANT_TIMEOUT",
+                (|c: &mut Config| c.qdrant_timeout_secs = -1.0) as fn(&mut Config),
+            ),
+            (
+                "RAG_CLOUD_TIMEOUT",
+                (|c: &mut Config| c.cloud.timeout_secs = -1.0) as fn(&mut Config),
+            ),
+            (
+                "RAG_ANSWER_TIMEOUT",
+                (|c: &mut Config| c.answer_timeout_secs = -1.0) as fn(&mut Config),
+            ),
+        ];
+        for (name, set) in fields {
+            let mut config = base();
+            set(&mut config);
+            let err = config.validate().unwrap_err();
+            assert!(err.contains(name), "missing {name} in error: {err}");
+            assert!(!err.contains("-1"), "value leaked into error: {err}");
+        }
+    }
+
+    #[test]
+    fn zero_and_non_finite_timeouts_are_rejected() {
+        for value in [0.0, f64::NAN, f64::INFINITY] {
+            let mut config = base();
+            config.llama_timeout_secs = value;
+            assert!(config.validate().is_err());
+            let mut config = base();
+            config.qdrant_timeout_secs = value;
+            assert!(config.validate().is_err());
+            let mut config = base();
+            config.cloud.timeout_secs = value;
+            assert!(config.validate().is_err());
+            let mut config = base();
+            config.answer_timeout_secs = value;
+            assert!(config.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn excessive_timeouts_are_rejected_without_values() {
+        let fields = [
+            (
+                "LLAMA_TIMEOUT",
+                (|c: &mut Config| c.llama_timeout_secs = 86_401.0) as fn(&mut Config),
+            ),
+            (
+                "QDRANT_TIMEOUT",
+                (|c: &mut Config| c.qdrant_timeout_secs = 86_401.0) as fn(&mut Config),
+            ),
+            (
+                "RAG_CLOUD_TIMEOUT",
+                (|c: &mut Config| c.cloud.timeout_secs = 86_401.0) as fn(&mut Config),
+            ),
+            (
+                "RAG_ANSWER_TIMEOUT",
+                (|c: &mut Config| c.answer_timeout_secs = 86_401.0) as fn(&mut Config),
+            ),
+        ];
+        for (name, set) in fields {
+            let mut config = base();
+            set(&mut config);
+            let err = config.validate().unwrap_err();
+            assert!(err.contains(name), "missing {name} in error: {err}");
+            assert!(!err.contains("86401"), "value leaked into error: {err}");
+        }
+    }
+
+    #[test]
+    fn timeout_at_upper_bound_is_accepted() {
+        let mut config = base();
+        config.llama_timeout_secs = 86_400.0;
+        config.qdrant_timeout_secs = 86_400.0;
+        config.cloud.timeout_secs = 86_400.0;
+        config.answer_timeout_secs = 86_400.0;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn question_max_chars_must_be_positive() {
+        let mut config = base();
+        config.question_max_chars = 0;
+        let err = config.validate().unwrap_err();
+        assert!(err.contains("RAG_QUESTION_MAX_CHARS"));
+        assert!(!err.contains('0'));
+    }
+
+    #[test]
+    fn rerank_max_docs_zero_is_allowed() {
+        let mut config = base();
+        config.rerank_max_docs = 0;
+        assert!(config.validate().is_ok());
     }
 }

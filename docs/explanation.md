@@ -22,12 +22,17 @@ stale_after: "2026-12-26"
 
 ## この文書の目的と位置づけ
 
-`rag_poc/README.md` は入口に限定し、背景は `docs/explanation.md`、
-詳細仕様と実測データは `docs/reference.md` 等へ順次分離する予定である。
-本文書はそのうち「なぜこの構成か」を説明する背景ドキュメントである。
+`rag_poc/README.md` が現行 Rust CLI の入口である。本書は旧 Python 実装の
+設計判断・実測結果を保持する背景資料であり、CLI・環境変数・出力形式については
+現行 Rust 実装に合わせて記載する。現行仕様の正は `ragcore/src/` である。
 
-根拠は分割前 README スナップショット（`/tmp/README-full-backup.md`）の次の 6 章。
-現行 README では章の再編があるため、行番号ではなく見出し名で示す。
+既存の見出しとリンクを維持するため、旧 Python 時代の名称を残した節がある。
+その場合も本文中に現行実装との違いを明記する。数値・相対パス・コマンドのうち
+旧 Python 固有の条件は歴史資料として扱い、現行 Rust で再現できる例は
+`ragcore` コマンドに置き換える。
+
+旧 Python 時代の主な根拠は分割前 README スナップショット
+（`/tmp/README-full-backup.md`）の次の 6 章である。
 
 - `## 構成図（テキスト）`
 - `## 検索モード`（設計背景のみ）
@@ -36,78 +41,70 @@ stale_after: "2026-12-26"
 - `## 別ドメインベンチマーク`
 - `## 入力と設定の検証`
 
-数値・相対パス・コマンドは README の記載を変更せず転記する。
-
 ## 構成の設計判断
 
 ### ローカル Ollama と Qdrant を既定にした理由
 
-PoC の目的は、外部 API を使わずローカルの Ollama と Qdrant だけで
-RAG を試すことである。埋め込みと回答生成を Ollama、ベクトル検索を
-Qdrant が担う。クラウドは `RAG_CLOUD_ENABLED=1` の opt-in とし、
-既定はローカルを維持する。これにより既定状態では外部送信も token 課金も
+見出しは旧 Python 時代の名称を保持している。現行の既定は Ollama ではなく
+llama-server（llama.cpp）と Qdrant である。埋め込みと回答生成を llama-server、
+ベクトル検索を Qdrant が担う。クラウドは `RAG_CLOUD_ENABLED=1` の opt-in とし、
+既定はローカルを維持する。既定の loopback 構成では外部送信も token 課金も
 発生しない。
 
-データの流れは `passkey-gateway/docs/*.md` → `ingest.py`（チャンク分割）
-→ `ollama_client.py`（`/api/embed`）→ Qdrant コレクション
-`rag_poc_docs`（Cosine / 2048 次元）→ `query.py`（4 モード）
-→ 再ランク / 回答生成（`/api/chat`）→ `evaluate.py`
-→ `rag_poc/eval-results.json` である。
+データの流れは `corpus/*.md` → `ragcore ingest`（`ingest.rs` のチャンク分割）
+→ `llama.rs` の `/v1/embeddings`（または `cloud.rs` の `/embeddings`）
+→ Qdrant コレクション `rag_poc_docs`（Cosine / 既定 2048 次元）
+→ `ragcore query`（4 モード）→ 再ランク / 回答生成（`/v1/chat/completions`）
+→ `ragcore evaluate` → `--output` で指定した JSON である。
 
 ### 共通クライアントと設定の一元化
 
-`config.py` が接続先・モデル・チャンク設定を一元管理し、各値は環境変数で
-上書きできる。`ollama_client.py` は埋め込み呼び出しを共通化し、
-`ingest.py` / `query.py` / `compare_embeddings.py` がこれを利用する。
-prefix・次元検証・リトライ・旧 API（`/api/embeddings`）フォールバックを
-一箇所で管理するのは、モデル差と API 差を呼び出し側へ漏らさないためである。
+`config.rs` が接続先・モデル・チャンク設定を一元管理し、各値は環境変数で
+上書きできる。`llama.rs` はローカル埋め込み / chat を共通化し、`cloud.rs` は
+opencodeGO の埋め込み / chat、リトライ、usage の内部蓄積を担当する。
+prefix・次元検証・接続先検証を一箇所で管理するのは、モデル差と API 差を
+呼び出し側へ漏らさないためである。ローカル経路に旧 Ollama API への
+フォールバックはない。
 
-`RAG_VECTOR_SIZE` の実効値には優先順位がある。
-`kun432/cl-nagoya-ruri-base` は 768、`qwen2.5:3b` は 2048 が
-`config._EXPECTED_VECTOR_SIZE_TABLE` のテーブル値として優先され、
-未知モデルの場合だけ環境変数が実効値になる。
+ローカル埋め込みの次元は `RAG_VECTOR_SIZE` を明示する。Ruri 系は 768、
+`qwen2.5:3b` は 2048 を設定する。クラウド経路だけは明示次元・移行期互換の
+複数形・既知モデル表の順で期待次元を解決し、`RAG_VECTOR_SIZE` との一致を検証する。
 
 ### Rust の段階的導入
 
-Rust バイナリは `rag_poc/ragcore/target/debug/ragcore` に生成される。
-`ragcore` の op は 9 件（`chunk` / `cosine` / `cosine_batch` /
-`distribution` / `recall` / `ndcg` / `latency` / `fingerprint` /
-`point_id`）で、本番配線は `cosine_batch` と `distribution` の 2 op だけである。
-`compare_embeddings.py` が `rust_bridge.py` 経由で呼び、`cosine_batch` は
-質問×ファイルのコサイン類似度を 1 回で計算し、`distribution` はスコアの
-min/max/mean/stdev を求める。Rust が無い／失敗した場合は Python 実装へ
-フォールバックする。`cosine` は実計算には使わず、
-`rust_bridge.available()` の probe（`a=[1.0]` / `b=[1.0]` の応答確認）に限られる。
-残り 6 op（`chunk` / `point_id` / `fingerprint` / `recall` / `ndcg` /
-`latency`）は未配線で、`ingest.py` / `evaluate.py` の該当処理は純 Python の
-まま、Rust 実装は同等性テスト（`test_rag.py`）でのみ使われる
-（Rust 側 9 件と Python 側 8 件の計 17 件（9+8件））。
-`check_eval_results` は上記 9 op に含めない、CI ゲート専用の別 op である。
-`python3 rag_poc/rust_bridge.py check_eval_results` が `eval-results-*.json`
-のパスだけを Rust へ渡し、成果物のキー検証をゲートする（Python の検索・評価
-経路では呼ばない）。完全な Rust 再実装ではなく、効果の測れる箇所から
-段階的に置き換える判断である。
+見出しは旧 Python 時代の移行判断を残すが、現行実装は Rust のみである。
+Rust バイナリは `ragcore/target/debug/ragcore` に生成され、Python bridge や
+Python へのフォールバックはない。stdin JSON op は 11 件（`chunk` / `cosine` /
+`cosine_batch` / `distribution` / `recall` / `ndcg` / `latency` /
+`fingerprint` / `point_id` / `check_eval_results` / `rrf_fuse`）である。
+
+本番経路は Rust 関数を直接呼ぶ。`ingest` は `chunk_text` / `point_id`、
+`query` は `rrf_fuse`、`evaluate` は `recall_at` / `ndcg_at` を使う。
+`cosine` / `cosine_batch` / `distribution` / `latency` / `fingerprint` は
+op モードで利用できるが、現行の検索・評価 CLI からは呼ばれない。
+`check_eval_results` は成果物検査用の独立 op である。
 
 ### 入力と設定の検証が設計に与える影響
 
-`RAG_QUESTION_MAX_CHARS`（既定 2000）は `config.validate_question_length()`
-で共通検証され、`query.py` の `main()` と `search()` の両方で適用される。
-超過時は CLI では終了コード 2、`search()` では 0 ヒット＋エラー記録になる。
+`config.rs` はチャンクサイズ・重なり、取得件数、質問最大文字数、ベクトル次元、
+タイムアウト、接続先、クラウド設定を検証する。`RAG_QUESTION_MAX_CHARS`
+（既定 2000）を超過した質問は `query` CLI が拒否する。
 
-`rerank()` / `generate_answer()` は `<question>` / `<chunk>` タグ内の値を
-`_escape_text()` でエスケープする（`&` `<` `>` `"`）。指示は system ロールに
-固定し、ユーザーロールにはタグ付きデータだけを置く。タグ内の文章を
-指示として扱わない設計である。警告・エラーは `config.mask_secrets()` で
-URL / 認証情報 / IP / パスを `<masked>` に置換して stderr へ出力し、
-stdout の JSON は汚さない。
+再ランク / 回答生成は `<question>` / `<chunk>` タグ内の値をエスケープする
+（`&` `<` `>` `"`）。指示は system ロールに固定し、ユーザーロールには
+タグ付きデータだけを置く。タグ内の文章を指示として扱わない設計である。
+再ランク / 回答のエラーは `mask_error_message()` でマスクし、検索エラーと
+回答生成エラーを分離する。
 
 接続先は既定でループバック（`127.0.0.1` / `::1` / `localhost`）のみ許可し、
-リモート URL は `RAG_ALLOW_REMOTE_ENDPOINTS=1` の明示的なオプトインが必要。
+リモート URL は `RAG_ALLOW_REMOTE_ENDPOINTS=1` と許可ホスト、https が必要。
 オプトインすると質問文・チャンク本文・ベクトルがそのホストへ送信されるため、
-信頼できるホスト以外への変更は避ける。`RAG_INGEST_RESUME=1` の
-チェックポイント `.ingest-checkpoint.json` は `collection` / `vector_size` /
-`embed_model` / `signature` を記録し、モデル変更時は完了バッチが無効化されて
-最初から投入される。
+信頼できるホスト以外への変更は避ける。コーパスも既定ではリポジトリ配下のみで、
+外部ディレクトリは `RAG_ALLOW_EXTERNAL_CORPUS=1` の明示的な opt-in が必要である。
+
+現行 `ingest` にチェックポイント再開はない。毎回すべてを再埋め込み・再投入する。
+`--recreate --yes` は staging へ全件投入し、読戻しとベクトル照合が成功した
+ときだけ元コレクションへ昇格する。
 
 ## 検索モードの設計判断
 
@@ -118,13 +115,16 @@ stdout の JSON は汚さない。
 | `dense` | 質問を埋め込み、Qdrant でコサイン類似度の意味検索 |
 | `keyword` | 全ポイントを scroll し、語の中包含一致でスコア化 |
 | `hybrid` | dense と keyword の順位を RRF (k=60) で統合 |
-| `hybrid-rerank` | hybrid の上位 5 件を LLM が再ランクし全件を返す |
+| `hybrid-rerank` | hybrid の上位 `RAG_RERANK_MAX_DOCS` 件（既定 5）を chat で再ランクし全件を返す |
+
+現行の chat は既定では llama-server、`RAG_CLOUD_CHAT_ENABLED=1` のときだけ
+opencodeGO を使う。再ランク失敗時は元順・元スコアを保ち、`errors` に記録する。
 
 ### なぜハイブリッドが必要だったか
 
-88 ファイル／2200 チャンク（`rag_poc_full`）・held-out 9 クエリの
-`RAG_EVAL_REPEAT=10`（ウォームアップ 1 回＋10 回計測＝60 サンプル）の
-ベースラインでは `dense` が recall@10 / nDCG@10 ともに 0.0 だった。
+以下は旧 Python 実装による 88 ファイル／2200 チャンク（`rag_poc_full`）・
+held-out 9 クエリ・repeat=10（ウォームアップ 1 回＋10 回計測＝60 サンプル）の
+ベースラインである。`dense` は recall@10 / nDCG@10 ともに 0.0 だった。
 
 | モード | recall@10 | nDCG@10 | レイテンシ平均 | 中央値 | 標準偏差 |
 | --- | --- | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ stdout の JSON は汚さない。
 | `hybrid` | 1.0 | 0.6292 | 0.22 秒 | 0.218 | 0.021 |
 | `hybrid-rerank` | 1.0 | 0.6243 | 6.22 秒 | 6.25 | 0.66 |
 
-追跡実験 `python3 rag_poc/compare_embeddings.py` では `qwen2.5:3b` の
+旧 Python 実装の追跡実験 `compare_embeddings.py` では `qwen2.5:3b` の
 `avg_top_score` が 0.748604、`qwen2.5:7b` が 0.749004 とほぼ同値で、
 両モデルとも「パスキー sudo の使い方」「DSH 起動トークン」の
 top_source が `jarvis-muse-dsh-roles.md` だった（正解は
@@ -150,17 +150,17 @@ top_source が `jarvis-muse-dsh-roles.md` だった（正解は
 
 `hybrid-rerank` が LLM で評価するのは上位 `RAG_RERANK_MAX_DOCS`
 件（既定 5）だけである。返却件数は `--top-k` のまま変わらない。
-スコアは `llm_score` / `base_score` / `final_score`
-（0..1 に正規化した並び替え用、既定の `score` と同値）に分離し、
-各 hit の `reranked_by_llm` が `true` なら LLM 再ランク済み、
-`false` なら元スコア、`base_score` に再ランク前の値を残す。
-全量 Ruri では `hybrid` の nDCG@10=0.8624 に対し
-`hybrid-rerank` は 0.7542 と下がった。README では
-`hybrid-rerank` は `RAG_RERANK_MAX_DOCS=5` により再ランク前の
-約 11 秒から約 5.4 秒へ短縮したと記録されていた（出典: 分割前 README の
-スナップショット。現行 README には実測値を置かず
-[docs/reference.md](reference.md#代表的な実測値) を単一情報源とする）。
-レイテンシと精度の調整ノブとして残す判断である。
+スコアは `llm_score` / `base_score` / `final_score`（0..1 の並び替え用、
+`score` と同値）に分離し、各 hit の `reranked_by_llm` が `true` なら
+LLM 再ランク対象、`false` なら対象外または失敗時のフォールバックである。
+`base_score` に再ランク前の値を残す。
+
+旧 Python の全量 Ruri では `hybrid` の nDCG@10=0.8624 に対し
+`hybrid-rerank` は 0.7542 と下がった。旧 README のスナップショットには
+`RAG_RERANK_MAX_DOCS=5` により再ランク前の約 11 秒から約 5.4 秒へ
+短縮した記録がある。現行 Rust の `evaluate` はレイテンシを記録しないため、
+この値は歴史資料であり、[docs/reference.md](reference.md#代表的な実測値)
+に条件を明記して保持する。レイテンシと精度の調整ノブとして残す判断である。
 
 ## モデル比較の設計判断
 
@@ -201,46 +201,40 @@ Ruri は 512 トークン context のため `CHUNK_SIZE=300` /
 `qwen2.5:7b` と日本語特化モデルを想定し、取得可能なモデルを選ぶ。
 
 ```bash
-# リポジトリルートで実行。比較条件を先に固定する（2026-11-26 時点）。
+# rag_poc ディレクトリで実行する。
+# 旧 Python 時代の比較条件を現行 Rust で再現する場合。
+# 対応コーパスが実在し、外部パスなら RAG_ALLOW_EXTERNAL_CORPUS=1 を設定する。
 export RAG_CORPUS_DIR=passkey-gateway/docs
 export CHUNK_SIZE=800 CHUNK_OVERLAP=100
 export RAG_TOP_K=10 RAG_RERANK_MAX_DOCS=5
-export RAG_EVAL_REPEAT=1
 export RAG_COLLECTION=rag_poc_qwen25_7b
 
-# 候補モデルの埋め込み次元を実測し、変数に設定してから実行する。
+# 候補モデルを llama-server でロード済みにし、埋め込み次元を実測する。
 : "${NEW_VECTOR_SIZE:?候補モデルの埋め込み次元を設定}"
 export EMBED_MODEL=qwen2.5:7b RAG_VECTOR_SIZE="$NEW_VECTOR_SIZE"
 
-ollama pull "$EMBED_MODEL"
-python3 rag_poc/ingest.py
-
-# 簡易 6 クエリと held-out 9 クエリを同一条件で実行する。
-RAG_COLLECTION=rag_poc_qwen25_7b python3 rag_poc/evaluate.py
-
-# eval-results.json は上書きされるためモデル別に退避する。
-cp rag_poc/eval-results.json \
-  rag_poc/eval-results-qwen25-7b-20261126.json
+ragcore/target/debug/ragcore ingest \
+  --corpus-dir "$RAG_CORPUS_DIR" --collection "$RAG_COLLECTION"
+ragcore/target/debug/ragcore evaluate \
+  --qrels qrels.json \
+  --output eval-results-qwen25-7b.json
 ```
 
-`RAG_VECTOR_SIZE` は候補モデルの埋め込み次元（実測値）に合わせる。
-既定の 2048 は `qwen2.5:3b` の値なので、そのまま使うと `ingest.py` は
-次元不一致で停止する。`ensure_collection()` は既存コレクションを
-作り直さないので、比較用は専用名（`rag_poc_qwen25_7b`）へ切り替え、
-`rag_poc_full`（88 ファイル／2200 チャンク）のベースラインは残す。
-回答生成と再ランクの `CHAT_MODEL` は既定のまま変えず、
-埋め込みモデルだけを比較対象にする。
+`RAG_VECTOR_SIZE` は候補モデルの実測次元に合わせる。既定の 2048 は
+`qwen2.5:3b` の値であり、ローカルモデルの次元を自動上書きしない。
+不一致は Qdrant の collection / upsert で失敗し得る。`ingest` は既存
+コレクションを消さないため、比較用は専用名（`rag_poc_qwen25_7b`）へ
+切り替え、ベースラインは残す。回答生成と再ランクの `CHAT_MODEL` は
+既定のまま変えず、埋め込みモデルだけを比較対象にする。
 
-結果の記録先は `rag_poc/eval-results.json`。`collection` /
-`embed_model` / `chat_model` / `vector_size` / `corpus_sha256` /
-`repeat` / `schema_version` が記録されるため、評価時も投入時と
-同じ `EMBED_MODEL` を指定すること。既定のままだと実際のベクトルと
-記録が食い違う。比較条件はコーパス（`RAG_CORPUS_DIR` と
-`corpus_sha256`）、チャンク（`CHUNK_SIZE` / `CHUNK_OVERLAP`）、
+現行 `evaluate` は `collection` / `embed_model` / `chat_model` /
+`vector_size` / `top_k` / `qrels_label` / `modes` / `schema_version` を
+記録する。`corpus_sha256`・repeat・回答・レイテンシは記録しない。
+比較条件はコーパス、チャンク（`CHUNK_SIZE` / `CHUNK_OVERLAP`）、
 取得件数（`RAG_TOP_K`、held-out は `max(10, RAG_TOP_K)`）、
-再ランク件数（`RAG_RERANK_MAX_DOCS`）、プロンプト（`query.py` の
-system / user プロンプト）、計測回数（`RAG_EVAL_REPEAT`）を揃える。
-1 つでも変わると既存の 5.38 秒などの数値と直接比較できない。
+再ランク件数（`RAG_RERANK_MAX_DOCS`）、プロンプト（`search.rs` /
+`query.rs`）を揃える。現行実装は 1 回ずつ検索するため、旧 Python の
+repeat 回や 5.38 秒などのレイテンシ値とは直接比較しない。
 
 ### Ruri での再現手順
 
@@ -250,8 +244,8 @@ system / user プロンプト）、計測回数（`RAG_EVAL_REPEAT`）を揃え�
 になる）。
 
 ```bash
-# リポジトリルートで実行（2026-11-26 時点の再現条件）。
-export RAG_CORPUS_DIR=rag_poc/corpus-subset
+# rag_poc ディレクトリで実行。Ruri モデルを llama-server でロード済みにする。
+export RAG_CORPUS_DIR=corpus-subset
 export RAG_COLLECTION=rag_poc_ruri
 export EMBED_MODEL=kun432/cl-nagoya-ruri-base
 export RAG_VECTOR_SIZE=768
@@ -259,31 +253,25 @@ export CHUNK_SIZE=300
 export CHUNK_OVERLAP=50
 export RAG_TOP_K=10
 export RAG_RERANK_MAX_DOCS=5
-export RAG_EVAL_REPEAT=1
 
-# クエリ側 / 文章側の prefix（config のテーブル値と同じ値を明示）。
+# 既定でも Ruri 系には同じ prefix が入るが、比較条件を明示する。
 export RAG_EMBED_PREFIX_QUERY='クエリ: '
 export RAG_EMBED_PREFIX_PASSAGE='文章: '
 
-ollama pull "$EMBED_MODEL"
-python3 rag_poc/ingest.py
-python3 rag_poc/evaluate.py --qrels rag_poc/qrels-subset.json
-
-# eval-results.json は上書きされるため退避する。
-cp rag_poc/eval-results.json rag_poc/eval-results-ruri-subset.json
+ragcore/target/debug/ragcore ingest \
+  --corpus-dir "$RAG_CORPUS_DIR" --collection "$RAG_COLLECTION"
+ragcore/target/debug/ragcore evaluate \
+  --qrels qrels-subset.json \
+  --output eval-results-ruri-subset.json
 ```
 
-`kun432/cl-nagoya-ruri-base` は config の `_EMBED_PREFIX_TABLE` /
-`_EXPECTED_VECTOR_SIZE_TABLE` に登録済みの既知モデル。そのため prefix
-（`クエリ:` / `文章:` の後ろに半角スペース）と期待次元 768 は config の
-テーブル値が優先され、
-`RAG_VECTOR_SIZE` の不一致は `ingest.py` の警告どまり（期待次元 768 を
-採用）となる。ただし `query.py` の設定検証は ruri に 768 を要求するため、
-上の例のように明示的に 768 を指定する。全量コーパスで再現する場合は
-`RAG_CORPUS_DIR=passkey-gateway/docs` /
-`RAG_COLLECTION=rag_poc_ruri_full` /
-`--qrels rag_poc/qrels.json` に切り替える（結果は
-`rag_poc/eval-results-ruri-full.json` に退避済み）。
+現行 `config.rs` は Ruri 系モデルに `RAG_VECTOR_SIZE=768` と
+`CHUNK_SIZE<=512` を要求する。ローカルモデルの次元や prefix を既知モデル表で
+自動上書きすることはないが、モデル名に `ruri` を含む場合は既定 prefix として
+`クエリ:` / `文章:` の末尾に半角空白を1つ付けた値を使う。上の例のように値を明示すると検証違いを避けられる。
+全量コーパスで再現する場合は `RAG_CORPUS_DIR` / `RAG_COLLECTION` /
+`--qrels` / `--output` を全量用へ切り替える。旧 Python の全量結果は
+`rag_poc/eval-results-ruri-full.json` に歴史資料として残っている。
 
 ### なぜクラウドを比較したか
 
@@ -300,30 +288,34 @@ token 課金が発生するため、ローカル Ruri と同等の品質を別�
 `gemini-embedding-2`（3072 次元、1M 入力トークン $0.20）も
 同一サブセットで計測し、`hit@1=1.0` / `nDCG@10=1.0` だった。
 
-`cost=0.0` の理由は OpenCode Go の仕様で確定した。公式の
-[Inference API / Cost](https://opencode.ai/docs/console/api/inference/#cost)
-によれば `usage.cost` は「残高から請求した米ドル」で、Go の上限内の
-利用では `0` を返す。要求単位の消費額は `usage.opencode.allowance` と
-`opencode.billing_source=go` / `opencode.list_cost` に別途報告される。
-つまり `0.0` は課金ゼロを意味せず、Go 枠を消費したことを表す。
-本 PoC はこれらを `usage.allowance_usd` / `usage.billing_source` /
-`usage.list_cost_usd` として成果物へ記録し、手掛かりがある場合は
-`cost_source=go-allowance-zero` を付ける。`usage_raw_sample` には
-直近リクエストのホワイトリストを最大 2 件残すため、実レスポンスの
-確認にも使える（`usage` は全バッチ合算、生値は最後バッチである点に注意）。
-`summary.estimated_cost_usd` は API cost（0.0）を維持するため、
+公式の [Inference API / Cost](https://opencode.ai/docs/console/api/inference/#cost)
+の資料では `usage.cost` は「残高から請求した米ドル」で、Go の上限内の
+利用では `0` を返す。要求単位の消費額は `opencode.allowance`、
+`opencode.billing_source`、`opencode.list_cost` に別途報告される。
+つまり `0.0` は課金ゼロを意味しない。ただし本 PoC では実 API レスポンスとの
+照合・実請求との照合は未実施である。
+
+usage の記録処理は実装済みである。旧 Python 実装は `usage.allowance_usd` /
+`usage.billing_source` / `usage.list_cost_usd` を成果物へ記録し、
+手掛かりがある場合は `cost_source=go-allowance-zero` を付けた。
+`usage_raw_sample` は直近リクエストのホワイトリストを最大 2 件残す。
+現行 Rust の `CloudClient` も有限数値と既知の課金ソース、直近 1 リクエスト分の
+ホワイトリストを内部に保持するが、`query --json` / `evaluate` には公開しない。
+
+旧 Python の `summary.estimated_cost_usd` は API cost（0.0）を維持し、
 6 桁丸めで 0.0 に潰れる場合は `estimated_cost_from_tokens_usd` を
 主指標として読む（キーの使い分けは
 [reference.md のコストと token 推定キー](reference.md#コストと-token-推定キー)を参照）。
-`--with-generation` では `total_tokens` に生成トークンが混在し、
+生成込みの旧 Python 評価では `total_tokens` に生成トークンが混在し、
 埋め込み単価を掛けた推定値は請求額との照合に使えない。
 実請求との突き合わせには Console の
 [Usage export API](https://opencode.ai/docs/console/api/usage-export/)
-と Go の usage percent を用いる（認証情報を扱うため本 PoC では未実施）。
+と Go の usage percent が必要だが、未実施である。
 
 ### 最新の実測値と旧値の扱い
 
-全量クラウドは 91 ファイル／1380 チャンク（`ingest.iter_chunks` 委譲後）、
+以下は旧 Python 実装が生成した成果物の値である。全量クラウドは
+91 ファイル／1380 チャンク（旧 `ingest.iter_chunks` 委譲後）、
 `qrels.json` 9 クエリ、repeat=1 で計測した。
 `hit@1=0.7778`（query-level）/ `set_recall@1=0.7222`（集合 recall）/
 `hit@10=1.0` / `nDCG@10=0.8597`（現行定義＝上位10件・ファイル1回）
@@ -341,9 +333,9 @@ token 課金が発生するため、ローカル Ruri と同等の品質を別�
 
 Qdrant 投入後の正式パイプラインでは hybrid が `nDCG@10=0.8681`
 で最良だった（`eval-results-cloud-pipeline.json`、
-88 ファイル／214 チャンク）。`cloud_bench.py` の nDCG は
+88 ファイル／214 チャンク）。旧 Python の `cloud_bench.py` の nDCG は
 上位10件・ファイル単位1回の定義へ揃えたため、旧 `ndcg_at_10=0.9034` は
-全順位ベースの値であり `evaluate.py` の同名指標と直接比較できない。
+全順位ベースの値であり旧 `evaluate.py` の同名指標と直接比較できない。
 rerank の `nDCG@5` は旧 0.3608 が ideal のファイル重複カウントバグに
 よる過小評価だったため、修正後の値で置き換えた。
 
@@ -371,38 +363,34 @@ rerank の `nDCG@5` は旧 0.3608 が ideal のファイル重複カウントバ
 本リポジトリも AGPL-3.0-or-later とし、出典をここに明記する。
 
 ```bash
-# リポジトリルートで実行（2026-11-26 時点）。
+# rag_poc ディレクトリで実行。
 # コーパスとコレクションを別ドメイン用へ切り替える。
-export RAG_CORPUS_DIR=rag_poc/corpus-alt
+export RAG_CORPUS_DIR=corpus-alt
 export RAG_COLLECTION=rag_poc_other_domain
 
 # 別コーパスを埋め込みして専用コレクションへ投入する。
-python3 rag_poc/ingest.py
+ragcore/target/debug/ragcore ingest \
+  --corpus-dir "$RAG_CORPUS_DIR" --collection "$RAG_COLLECTION"
 
-# ラベルは --qrels オプションで切り替える（2026-11-26 時点で実装済み）。
-python3 rag_poc/evaluate.py --qrels rag_poc/qrels-alt.json
-
-# eval-results.json は上書きされるため別ファイルへ退避する。
-cp rag_poc/eval-results.json rag_poc/eval-results-other-domain.json
+# ラベルと出力先を明示する。
+ragcore/target/debug/ragcore evaluate \
+  --qrels qrels-alt.json \
+  --output eval-results-other-domain.json
 ```
 
-`RAG_CORPUS_DIR` がコーパスの切り替え口で、`ingest.py` と
-`evaluate.py` は同じ `config.CORPUS_DIR` を参照する。相対パスは
-リポジトリルート基準で解決されるため cwd に依存しない。
+`RAG_CORPUS_DIR` は `ingest` のコーパス切り替え口である。相対パスは
+`RAG_REPO_ROOT` 基準で解決されるため cwd に依存しない。`evaluate` は
+コーパスを走査せず、設定されたコレクションと qrels だけを使う。
 `RAG_COLLECTION` は専用名（`rag_poc_other_domain`）にして、
-`rag_poc_full`（88 ファイル／2200 チャンク）のベースラインと
-旧ポイントが混在しないようにする。`RAG_TOP_K` と
+ベースラインと旧ポイントが混在しないようにする。`RAG_TOP_K` と
 `RAG_RERANK_MAX_DOCS` はベースラインと揃え、4 モードを比較する。
-出力 JSON の `corpus_file_count` / `corpus_sha256` が旧コーパスと
-異なることを確認する。
 
-`--qrels` は qrels ファイルを指定するオプション（2026-11-26 時点で
-実装済み、省略時は `rag_poc/qrels.json`）。出力 JSON の `qrels_label` に
-指定したファイル名が記録される。
-ラベルは別コーパス側のファイル名で用意する。旧ラベルのままだと
-`notes` に「held-out 正解ファイルがコーパスに不在」と記録される。
-`evaluate.py` の preflight は `RAG_CORPUS_DIR` 配下に各
-`relevant_sources` が実在するかを確認する。
+現行 `evaluate` の `--qrels` は必須で、省略時の既定ファイルはない。
+出力 JSON の `qrels_label` に指定したファイル名が記録される。
+ラベルは別コーパス側のファイル名で用意する。現行実装にはコーパス存在の
+preflight も旧 Python の `notes` もないため、正解ファイルと投入済み
+コレクションの対応は利用者が確認する。`corpus_file_count` /
+`corpus_sha256` は旧 Python 成果物だけの比較条件である。
 
 ### 実測結果（2026-11-26、ADR 6 ファイル／50 チャンク）
 
@@ -433,31 +421,28 @@ cp rag_poc/eval-results.json rag_poc/eval-results-other-domain.json
 - 一致判定は小文字化のみ。同義語・表記ゆれ・送り仮名の差は吸収しない。
 - `hybrid` は片方の検索が失敗してももう片方で継続するが、結果が
   片面だけになることがある。
-- `dense` / 再ランク / 回答生成は Ollama が応答しないと失敗する。
-- `ingest.py` は既定で毎回すべてを再埋め込み・再投入する。
-  `RAG_INGEST_RESUME=1` でチェックポイントから再開できる。
-  現状は 88 ファイル／2200 チャンク（全量）で数分かかる。
+- `dense` / 再ランク / 回答生成は llama-server が応答しないと失敗する。
+  クラウド chat を有効した場合は opencodeGO の障害も同じ影響を持つ。
+- `ingest` は既定で毎回すべてを再埋め込み・再投入する。チェックポイント再開はない。
+  旧 Python の全量 88 ファイル／2200 チャンクは数分かかるという歴史記録がある。
 - Qdrant のベクトル次元は `RAG_VECTOR_SIZE`（既定 2048、
-  `qwen2.5:3b` の実測値）。モデルを変更する場合は同値を変更し
-  コレクションを作り直す。point ID は blake2b 64bit のため、
-  旧 ID のポイントが残る場合はコレクションを削除してから再投入する。
+  `qwen2.5:3b` の値）。モデルを変更する場合は同値を変更し、専用コレクションか
+  `--recreate --yes` を使う。point ID は BLAKE2b 64bit のため、ID が変わると
+  旧ポイントは残り得る。現行の `--recreate` は staging 検証後に元へ upsert する
+  方式で、不要な旧ポイントの完全削除を保証しない。
 - チャンク本文は `CHUNK_SIZE` 以内だが、見出し行を先頭に付けるため
   `payload.text` 全体は見出し長だけ長くなる。
 
 ### 評価指標の限界
 
-- `evaluate.py` の指標は真の `recall@k` ではない。
-  `source_keyword_hit@3` は上位3件の `source` に expected 語が1つでも
-  含まれるかの any-match、`content_keyword_hit_all_hits` は全ヒットの
-  `text` に対する any-match で、分母となる取得深度が異なる。
-  `avg_distinct_source_ratio_at3` は出典の多様性であり検索品質ではない。
-- レイテンシは `RAG_EVAL_REPEAT`（既定 1）回の計測で、1 回のときは
-  ウォームアップなし（実運用に近い）。2 以上ならウォームアップ 1 回＋N 回の
-  `avg` / `median` / `min` / `max` / `stdev` / `samples` /
-  `cold_latency_sec` を記録する。性能表の値は `RAG_EVAL_REPEAT=10`
-  （60サンプル）で再計測済み。
-- held-out は 9 クエリに正解ファイル名ラベルを付け、query-level hit@k と
-  nDCG@3/10 を集計する。正解ファイル全体の回収割合を測る集合 recall ではない。
+- 現行 `evaluate` の simple `recall` は、`source` に `expected` 語が 1 つでも
+  含まれるかの any-match であり、真の `recall@k` ではない。
+- held-out の `recall@1/3/5/10` は query-level hit@k、`nDCG@3/10` は
+  正解ファイルを 1 回だけ計上する。正解ファイル全体の回収割合を測る
+  集合 recall ではない。qrels ごとに held-out は 9 または 6 クエリである。
+- 現行 `evaluate` は各クエリを 1 回ずつ検索し、集約平均・レイテンシ・repeat・
+  usage を記録しない。性能表の値は旧 Python 実装の repeat=10（60 サンプル）
+  による歴史資料であり、現行実装の結果と直接比較しない。
 
 ### 一般化の限界
 
@@ -481,13 +466,14 @@ cp rag_poc/eval-results.json rag_poc/eval-results-other-domain.json
 
 ### 外部送信とコストの限界
 
-警告の正本は [README のクラウド章冒頭](../README.md#クラウドモデルopencodego) に集約されている。
+警告の正本は [README の目的・外部送信に関する説明](../README.md#目的) に集約されている。
 ここでは ARID（意図的な要約の重複）に従い要点のみ再掲する。
 
 - クラウド有効化時は質問文・チャンク本文・ベクトルが外部 API へ送信され、
-  Go 枠を消費する（Go 上限内では `usage.cost` が `0` になる仕様）。
-  キーの有効性・レート制限・Go 枠の実消費は未検証で、
-  長時間の連続評価は避ける。
+  Go 枠を消費する（Go 上限内では `usage.cost` が `0` になるという仕様資料）。
+  usage の記録処理は実装済みだが、実 API レスポンスとの照合・実請求との照合は
+  未実施である。現行 CLI は usage を出力に公開せず、キーの有効性・レート制限・
+  Go 枠の実消費も未検証のため、長時間の連続評価は避ける。
 - 共有 `dsh.env` 全体を `set -a; source ...; set +a` で export すると
   他サービスのキーまで子プロセスへ継承されるリスクがあるため、
   必要なキーだけを明示的に読み込む。
@@ -500,11 +486,11 @@ cp rag_poc/eval-results.json rag_poc/eval-results-other-domain.json
 
 ## 検証のヒント
 
-再確認手順は次のとおり（リポジトリルートで実行）。
+再確認手順は次のとおり（`rag_poc` ディレクトリで実行）。
 
 ```bash
-markdownlint-cli2 rag_poc/README.md rag_poc/docs/*.md rag_poc/CONTRIBUTING.md rag_poc/SECURITY.md
-rust-script "$HOME/.agents/skills/okf/scripts/okf_validate.rs" rag_poc/docs/explanation.md
+markdownlint-cli2 docs/*.md
+rust-script "$HOME/.agents/skills/okf/scripts/okf_validate.rs" docs/explanation.md
 ```
 
 あわせてフロントマターの `verified[0].at >= generated.at` と、
@@ -512,9 +498,12 @@ rust-script "$HOME/.agents/skills/okf/scripts/okf_validate.rs" rag_poc/docs/expl
 
 ## 参照
 
-- [rag_poc/README.md](../README.md) — 本文書の根拠元（現行 README）
+- [rag_poc/README.md](../README.md) — 現行 Rust CLI の入口
 - [rag_poc/docs/index.md](index.md) — 詳細ドキュメントの索引
-- 分割前 README スナップショット（`/tmp/README-full-backup.md`）:
-  `## 構成図（テキスト）` / `## 検索モード`（設計背景のみ） /
-  `## 既知の制限` / `## モデル比較実験` / `## 別ドメインベンチマーク` /
-  `## 入力と設定の検証`
+- `ragcore/src/main.rs` / `ragcore/src/config.rs`: CLI・環境変数・検証
+- `ragcore/src/ingest.rs` / `ragcore/src/query.rs` / `ragcore/src/search.rs` /
+  `ragcore/src/evaluate.rs`: 投入・検索・回答・評価の設計
+- `ragcore/src/llama.rs` / `ragcore/src/cloud.rs` / `ragcore/src/qdrant.rs`:
+  ローカル / クラウド API と Qdrant 接続
+- 分割前 README スナップショット（`/tmp/README-full-backup.md`）と既存評価 JSON:
+  旧 Python 実装の設計判断・実測値の出典

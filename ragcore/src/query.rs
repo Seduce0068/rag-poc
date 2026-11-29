@@ -207,15 +207,33 @@ fn citations_in_range(answer: &str, hit_count: usize) -> bool {
         if bytes[index] == b'[' {
             if let Some(close) = answer[index + 1..].find(']') {
                 let token = &answer[index + 1..index + 1 + close];
-                if token.contains('[') {
-                    // 入れ子の内側から再走査して迂回を防ぐ。
-                    index += 1;
-                    continue;
-                }
-                if let Ok(number) = token.parse::<usize>() {
-                    if number == 0 || number > hit_count {
+                if let Some(nested) = token.find('[') {
+                    // 外側の数字部分も検査してから内側へ進む（[4[a]] の迂回を防ぐ）。
+                    let outer = &token[..nested];
+                    if outer.bytes().all(|b| b.is_ascii_digit()) && !outer.is_empty() {
+                        match outer.parse::<usize>() {
+                            Ok(number) if number >= 1 && number <= hit_count => {}
+                            _ => return false,
+                        }
+                    } else if outer.bytes().any(|b| b.is_ascii_digit()) {
                         return false;
                     }
+                    index += 1 + nested;
+                    continue;
+                }
+                // ASCII 数字のみを正当な引用番号として扱う。
+                // 空白・小数点・符号・overflow などを含む「数字っぽいが不正」な
+                // トークンは fail-close で拒否する。ASCII 数字を 1 文字も含まない
+                // トークン（自然言語の角括弧）は従来どおり無視する。
+                if token.bytes().all(|b| b.is_ascii_digit()) && !token.is_empty() {
+                    // 数字のみ → 引用番号として検証。overflow は拒否。
+                    match token.parse::<usize>() {
+                        Ok(number) if number >= 1 && number <= hit_count => {}
+                        _ => return false,
+                    }
+                } else if token.bytes().any(|b| b.is_ascii_digit()) {
+                    // 数字を含むが ASCII 数字のみではない → 不正トークンとして拒否。
+                    return false;
                 }
                 index += close + 2;
                 continue;
@@ -396,7 +414,21 @@ mod tests {
         assert!(!citations_in_range("根拠 [0]", 3));
         assert!(!citations_in_range("根拠 [4]", 3));
         assert!(!citations_in_range("根拠 [[4]]", 3));
+        assert!(!citations_in_range("根拠 [4[a]]", 3));
         assert!(citations_in_range("箇条書き [a] は無視", 3));
+        // 空白・小数点・符号を含む「数字っぽいが不正」なトークンは拒否
+        assert!(!citations_in_range("根拠 [ 4 ]", 3));
+        assert!(!citations_in_range("根拠 [4 ]", 3));
+        assert!(!citations_in_range("根拠 [ 4]", 3));
+        assert!(!citations_in_range("根拠 [1.5]", 3));
+        assert!(!citations_in_range("根拠 [+4]", 3));
+        assert!(!citations_in_range("根拠 [-4]", 3));
+        // overflow する巨大整数は拒否
+        assert!(!citations_in_range("根拠 [999999999999999999999999]", 3));
+        // 数字を含むが数字のみでないトークンは拒否
+        assert!(!citations_in_range("根拠 [4a]", 3));
+        assert!(!citations_in_range("根拠 [a4]", 3));
+        assert!(!citations_in_range("根拠 [1 2]", 3));
     }
 
     #[test]

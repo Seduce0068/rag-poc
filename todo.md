@@ -23,9 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **時限・件数の入力検証を `Config::validate` と `search()` へ集約** — `config.rs:254-256`, `query.rs:262-300` / R3-IV, R2-FG / 負 timeout・空質問・rerank_max_docs=0 が通る
-- [ ] **citations_in_range を fail-close 化** — `query.rs:197-220` / R3-IV / `[ 4 ]` や巨大整数が検証を迂回
-- [ ] **docs と Rust CLI の差分を解消** — `docs/reference.md:104-107,122,150-165`, `main.rs:44-50` / R2-FG / 未実装オプションと旧 env が残る
 - [ ] **Usage を SearchResult / CLI JSON へ公開** — `cloud.rs:496-552`, `query.rs:82-172` / R4-OB / コスト・トークンを観測できない
 - [ ] **型付き RagError（error_code / retryable / attempts）を導入** — `lib.rs`, `query.rs:124-131`, `qdrant.rs:81-86` / R1-AR, R4-OB / 障害分類が文字列依存
 - [ ] **cloud retry の構造化ログを追加** — `cloud.rs:567-610,639-688` / R4-OB / 再試行が完全にサイレント
