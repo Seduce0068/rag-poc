@@ -24,18 +24,11 @@ status: draft
 ### 優先度: 中
 
 - [ ] **lib.rs をファサードへ縮小しドメインモジュールへ分離** — `lib.rs:10-591` / R1-AR / 責務と変更波及が不明確
-- [ ] **rerank 失敗と回答生成失敗の説明を分離** — `README.md:46-51`, `query.rs:292-315` / R5-DC / errors と answer_error の別経路が誤解される
-- [ ] **PENDING.md の現行 CI 説明を更新** — `PENDING.md:34-38,60-76`, `ci.yml:16-29` / R5-DC / Python ゲートが現行と誤記
-- [ ] **`docs/reference.md` の usage 記録に関する矛盾を解消** — `docs/reference.md:382-386,408-431` / R5-DC
-- [ ] **CI に cargo audit / cargo deny を追加** — `ci.yml:16-29` / R4-DP / 未保守依存を検出できない
-- [ ] **sha2 / blake2 の 0.11 移行を計画** — `Cargo.toml:10-11`, `lib.rs:269-278` / R4-DP / API 変更を伴うため分離 PR
 
 ### 優先度: 低
 
 - [ ] **RFC3339 UTC 検証で実在日時を確認し `-00:00` を拒否** — `lib.rs:442-497` / R3-IV
 - [ ] **cosine / distribution / latency_stats の非有限値を拒否** — `lib.rs:97-115,213-236` / R3-IV
-- [ ] **`docs/index.md` を予約ファイル形式へ修正（frontmatter 除去・H1 単一）** — `docs/index.md:1-22` / R5-DC
-- [ ] **README / docs の存在しないアンカーを修正** — `docs/index.md:39-44`, `docs/explanation.md:482-485` / R5-DC
 - [ ] **`check_eval_results` の読み取り失敗にファイル名と原因分類を含める** — `main.rs:330-334` / R5-VU / 値は出さないまま診断性を上げる
 - [ ] **未使用 pub 関数（`count_exact` / `usage` / Usage ヘルパー）を整理** — `qdrant.rs:173`, `cloud.rs:693,340` / R1-ST / 削除または `pub(crate)` 化
 - [ ] **`Cargo.toml` に `rust-version` と `license` を追加** — `Cargo.toml:1-15` / R4-DP
@@ -44,6 +37,7 @@ status: draft
 
 ## 完了
 
+- [x] sha2/blake2 0.11 移行・docs 予約ファイル形式・実装済み項目の todo 整理（157 tests / audit 通過）
 - [x] 型付き RagError・evaluate 統合テスト・CLI/op エラー出力統一（156 tests）
 - [x] Usage CLI JSON 公開・cloud retry 構造化ログ・マスク境界共通化（147 tests）
 - [x] CI audit input 追加・reqwest rustls-tls 化・OKF メタデータ/PENDING 現行化（141 tests / audit 通過）

@@ -369,18 +369,18 @@ pub fn corpus_fingerprint(paths: &[(String, Vec<u8>)]) -> CorpusFingerprint {
 
 /// `source + "\\0" + chunk_index` の BLAKE2b 64bit digest を big-endian u64 にする。
 /// Python `ingest._point_id` と同一値。
+///
+/// blake2 0.11 では `Blake2bVar` が廃止され、出力長を型パラメータで指定する
+/// `Blake2b<OutSize>` に置き換わった。BLAKE2b は出力長をヘッダブロックの
+/// パラメータとして扱うため、`Blake2b<U8>`（固定 8 バイト）は旧
+/// `Blake2bVar::new(8)` と同じ digest を生成する（下の互換性テストで確認）。
 pub fn point_id(source: &str, chunk_index: u64) -> u64 {
-    use blake2::digest::{Update, VariableOutput};
-    use blake2::Blake2bVar;
+    use blake2::digest::consts::U8;
+    use blake2::{Blake2b, Digest};
 
     let input = format!("{source}\0{chunk_index}");
-    let mut hasher = Blake2bVar::new(8).expect("digest_size=8 is valid for BLAKE2b");
-    hasher.update(input.as_bytes());
-    let mut digest = [0u8; 8];
-    hasher
-        .finalize_variable(&mut digest)
-        .expect("buffer length equals digest size");
-    u64::from_be_bytes(digest)
+    let digest = Blake2b::<U8>::digest(input.as_bytes());
+    u64::from_be_bytes(digest.into())
 }
 
 /// Reciprocal Rank Fusion（k=60）。順位のみを統合し、各 point の score を上書きする。
@@ -833,6 +833,26 @@ mod tests {
         assert!(!ErrorKind::Auth.is_retryable());
         assert!(!ErrorKind::Validation.is_retryable());
         assert!(!ErrorKind::Unknown.is_retryable());
+    }
+
+    /// blake2 0.10 の `Blake2bVar::new(8)` / sha2 0.10 時代の出力値を固定する。
+    /// 0.11 移行で値が変わると既存 point_id / fingerprint と非互換になるための回帰ガード。
+    #[test]
+    fn migration_preserves_baseline_hash_outputs() {
+        let fp = corpus_fingerprint(&[
+            ("a.md".to_string(), b"ab".to_vec()),
+            ("b.md".to_string(), b"c".to_vec()),
+        ]);
+        assert_eq!(fp.count, 2);
+        assert_eq!(
+            fp.sha256,
+            "ac69bd0fdf3afae826bf724959af8aba372ca5d0728628352579cffbf93a3a71"
+        );
+        assert_eq!(fp.sha256.len(), 64);
+        assert_eq!(point_id("doc.md", 0), 17933464709777497857);
+        assert_eq!(point_id("doc.md", 1), 11475186498610836234);
+        assert_eq!(point_id("other.md", 0), 7244527352317403866);
+        assert_eq!(point_id("a.md", 42), 15643928558584120576);
     }
 
     #[test]

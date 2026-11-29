@@ -1,20 +1,4 @@
----
-type: Index
-title: "rag_poc 詳細ドキュメント索引"
-description: "rag_poc の背景・設計判断（explanation.md）と設定・実測値・成果物（reference.md）の description と用途を列挙した索引。"
-tags:
-  - rag
-  - index
-  - documentation
-generated:
-  by: "dsh-subagent/fi-restore"
-  at: "2026-11-26T21:55:00+09:00"
-verified:
-  - by: "human:lead"
-    at: "2026-11-26T21:56:00+09:00"
-status: "stable"
-stale_after: "2026-12-26T00:00:00+09:00"
----
+# rag_poc 詳細ドキュメント索引
 
 > **注意**: 本文書以下は旧 Python 実装の設計・実測資料のアーカイブである。
 > 現行 CLI の仕様は [README.md](../README.md) と `ragcore/src/` を正とする。
@@ -38,7 +22,7 @@ stale_after: "2026-12-26T00:00:00+09:00"
 
 ## 入口へのリンク
 
-- [rag_poc/README.md](../README.md) — セットアップ・使い方・検索モードの入口。「詳細ドキュメント」節から本文書へのリンクを配置済み。
+- [rag_poc/README.md](../README.md#ドキュメント) — セットアップ・使い方・検索モードの入口。「ドキュメント」節から本文書へのリンクを配置済み。
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — 検証ループ・コミット規約・author 匿名化手順。
 - [SECURITY.md](../SECURITY.md) — 脆弱性の報告先と対応方針。
 - README のリンク先 [Ruri での再現手順](explanation.md#ruri-での再現手順) — explanation.md の該当見出しへ接続している。

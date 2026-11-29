@@ -59,11 +59,13 @@ opencodeGO を使う。失敗時は元順・元スコアを保ち、検索 `erro
 ## hits スキーマ
 
 `ragcore query QUESTION --json` のトップレベルには `mode` / `hits` / `errors` / `answer` /
-`sources` / `answer_error` / `rerank_unchanged` / `truncated` が入る。
+`sources` / `answer_error` / `rerank_unchanged` / `truncated` / `usage` が入る。
 `answer` は常に文字列（0 ヒット時は固定文）、`sources` は重複を除いた出典文字列の配列、
 `answer_error` は文字列または `null`、`errors` は `stage` / `mode` / `type` /
-`message` を持つ配列である。`rerank_unchanged` は `unchanged` / `changed` / `N/A`、
-`truncated` は keyword 側の scroll 打ち切りを示す bool である。
+`message` / `error_code` / `retryable` / `attempts` を持つ配列である。
+`rerank_unchanged` は `unchanged` / `changed` / `N/A`、`truncated` は keyword 側の
+scroll 打ち切りを示す bool、`usage` は cloud rerank 実行時のみ値を持ち、
+ローカル llama 経路では `null` である。
 
 `hits` の各要素は次のキーを持つ。全モードで必ず現れる共通キーと、
 モードや実行状態によって欠落し得る optional キーを分けて記載する。
@@ -410,8 +412,9 @@ printf '%s\n' '{"op":"check_eval_results","paths":["eval-results.json"]}' \
 消費は `opencode.allowance` 側に報告されるという資料である。
 
 usage の蓄積・ホワイトリスト化は実装済みだが、実 API レスポンスとの照合・
-実請求との照合は未実施である。現行 Rust は `CloudClient` 内に usage を保持するが、
-`query --json` と `evaluate` の出力には公開しない。
+実請求との照合は未実施である。現行 Rust は `CloudClient` 内に usage を保持し、
+cloud rerank 実行時のみ `query --json` の `usage` に公開する。
+`evaluate` の成果物には公開していない。
 
 | モデル ID | 1M 入力トークン単価 |
 | --- | --- |
@@ -439,13 +442,15 @@ usage の蓄積・ホワイトリスト化は実装済みだが、実 API レス
 usage の記録処理は実装済みだが、実 API レスポンスとの照合・実請求との照合は
 未実施である。現行 Rust の `CloudClient` はレスポンスから有限数値と既知の
 `billing_source` だけを蓄積し、直近 1 リクエスト分のホワイトリストを保持する。
-ただし `SearchResult` / `query --json` / `evaluate` には usage を公開していない。
+`RAG_CLOUD_CHAT_ENABLED=1` で rerank を実行した場合のみ `SearchResult.usage` と
+`query --json` の `usage` に公開する（ローカル llama 経路では `null`）。
+`evaluate` の成果物には公開していない。
 
 現行 Rust の内部キーは次のとおり。
 
 | アクセサ | 主なキー | 内容 |
 | --- | --- | --- |
-| `CloudClient::usage().last()` | `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost` / `cost_usd` / `allowance` / `list_cost` / `billing_source` | 呼び出し内で蓄積した有限数値。既知の課金ソースだけを保持 |
+| `Usage::safe()` / `CloudClient::usage_snapshot()` | `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost` / `cost_usd` / `allowance` / `list_cost` / `billing_source` | 呼び出し内で蓄積した有限数値。既知の課金ソースだけを保持 |
 | `CloudClient::usage().last_raw()` | 同じホワイトリスト | 直近 1 リクエスト分。秘密値は含めない |
 
 旧 Python の `eval-results-cloud-*.json` は、内部実装とは異なる次のキーで
