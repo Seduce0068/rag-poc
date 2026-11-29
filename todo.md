@@ -27,16 +27,12 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **RFC3339 UTC 検証で実在日時を確認し `-00:00` を拒否** — `lib.rs:442-497` / R3-IV
-- [ ] **cosine / distribution / latency_stats の非有限値を拒否** — `lib.rs:97-115,213-236` / R3-IV
-- [ ] **`check_eval_results` の読み取り失敗にファイル名と原因分類を含める** — `main.rs:330-334` / R5-VU / 値は出さないまま診断性を上げる
-- [ ] **未使用 pub 関数（`count_exact` / `usage` / Usage ヘルパー）を整理** — `qdrant.rs:173`, `cloud.rs:693,340` / R1-ST / 削除または `pub(crate)` 化
-- [ ] **`Cargo.toml` に `rust-version` と `license` を追加** — `Cargo.toml:1-15` / R4-DP
-- [ ] **`check_eval_results` のフィクスチャを明示的に固定** — `ci.yml:26`, `.gitignore` / R4-DP
-- [ ] **pre-commit に fmt / clippy を追加** — `.pre-commit-config.yaml:1-6` / R4-DP
+（すべて対応済み。完了セクションを参照）
+
 
 ## 完了
 
+- [x] RFC3339 実在日時・非有限値拒否・未使用 pub 整理・Cargo メタデータ・pre-commit（163 tests）
 - [x] sha2/blake2 0.11 移行・docs 予約ファイル形式・実装済み項目の todo 整理（157 tests / audit 通過）
 - [x] 型付き RagError・evaluate 統合テスト・CLI/op エラー出力統一（156 tests）
 - [x] Usage CLI JSON 公開・cloud retry 構造化ログ・マスク境界共通化（147 tests）

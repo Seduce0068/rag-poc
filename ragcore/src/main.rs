@@ -331,8 +331,23 @@ fn run_check_eval_results(value: &Value) -> Result<String, String> {
         let path = item
             .as_str()
             .ok_or_else(|| "paths must contain strings".to_string())?;
-        let content =
-            std::fs::read_to_string(path).map_err(|_| "path could not be read".to_string())?;
+        let content = match std::fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(error) => {
+                // 値（パス全体・内容）は出さず、ファイル名と原因分類だけを返す。
+                let name = Path::new(path)
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or("unknown");
+                let reason = match error.kind() {
+                    std::io::ErrorKind::NotFound => "not found",
+                    std::io::ErrorKind::PermissionDenied => "permission denied",
+                    std::io::ErrorKind::InvalidData => "invalid data",
+                    _ => "I/O error",
+                };
+                return Err(format!("eval results file {name}: {reason}"));
+            }
+        };
         let name = Path::new(path)
             .file_name()
             .and_then(|v| v.to_str())

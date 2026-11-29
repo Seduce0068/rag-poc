@@ -148,8 +148,33 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
 }
 
 /// Python の `round(x, 6)` 相当の丸め。
+///
+/// `value * 1_000_000.0` が overflow する巨大値では丸め自体が意味を持たない
+/// ため、そのまま返す（非有限値は呼び出し側で拒否する）。
 fn round6(value: f64) -> f64 {
+    if !value.is_finite() || value.abs() > f64::MAX / 1_000_000.0 {
+        return value;
+    }
     (value * 1_000_000.0).round() / 1_000_000.0
+}
+
+/// 入力スライスに非有限値（NaN / ±Infinity）があれば `Err` を返す。
+fn reject_non_finite(values: &[f64], label: &str) -> Result<(), String> {
+    if let Some(index) = values.iter().position(|value| !value.is_finite()) {
+        return Err(format!("{label}[{index}] must be finite"));
+    }
+    Ok(())
+}
+
+/// 統計値の Scaled 計算用の幅度。直接計算が安全な範囲かを判定する。
+/// `1e150 * 1e150 == 1e300` なので二乗和が overflow しない。
+const DIRECT_STAT_LIMIT: f64 = 1e150;
+
+/// 統計計算のスケールを返す（全値が 0 の場合は 0）。
+fn stat_scale(values: &[f64]) -> f64 {
+    values
+        .iter()
+        .fold(0.0_f64, |acc, value| acc.max(value.abs()))
 }
 
 /// 文字（Unicode scalar value）単位のウィンドウで分割する。
@@ -193,42 +218,87 @@ pub fn chunk_text(text: &str, chunk_size: usize, overlap: usize) -> Result<Vec<S
     Ok(pieces)
 }
 
-/// コサイン類似度。次元不一致は `Err`、いずれかのノルムが 0 なら 0.0。
+/// コサイン類似度。次元不一致・非有限値・結果の非有限は `Err`、
+/// いずれかのノルムが 0 なら 0.0。
+///
+/// 各ベクトルを最大絶対値で正規化してから計算するため、巨大有限値でも
+/// 二乗和が overflow しない。
 pub fn cosine(a: &[f64], b: &[f64]) -> Result<f64, String> {
     if a.len() != b.len() {
         return Err(format!("dimension mismatch: {} vs {}", a.len(), b.len()));
     }
+    reject_non_finite(a, "a")?;
+    reject_non_finite(b, "b")?;
+
+    let scale_a = stat_scale(a);
+    let scale_b = stat_scale(b);
+    if scale_a == 0.0 || scale_b == 0.0 {
+        return Ok(0.0);
+    }
+
     let mut dot = 0.0;
     let mut norm_a_sq = 0.0;
     let mut norm_b_sq = 0.0;
     for (x, y) in a.iter().zip(b.iter()) {
-        dot += x * y;
-        norm_a_sq += x * x;
-        norm_b_sq += y * y;
+        let xn = x / scale_a;
+        let yn = y / scale_b;
+        dot += xn * yn;
+        norm_a_sq += xn * xn;
+        norm_b_sq += yn * yn;
     }
     let denominator = norm_a_sq.sqrt() * norm_b_sq.sqrt();
     if denominator == 0.0 {
-        Ok(0.0)
-    } else {
-        Ok(dot / denominator)
+        return Ok(0.0);
     }
+    let result = dot / denominator;
+    if !result.is_finite() {
+        return Err("cosine result must be finite".to_string());
+    }
+    Ok(result)
 }
 
-/// min / max / mean / 母集団標準偏差（ddof=0）。空入力は `Err`。
+/// min / max / mean / 母集団標準偏差（ddof=0）。空入力・非有限値・
+/// 結果の非有限は `Err`。巨大有限値ではスケールを切り出して計算する。
 pub fn distribution(scores: &[f64]) -> Result<Distribution, String> {
     if scores.is_empty() {
         return Err("scores must not be empty".to_string());
     }
-    let min = scores.iter().copied().fold(f64::INFINITY, f64::min);
-    let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let mean = scores.iter().sum::<f64>() / scores.len() as f64;
-    let variance =
-        scores.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / scores.len() as f64;
+    reject_non_finite(scores, "scores")?;
+    let scale = stat_scale(scores);
+    let (min, max, mean, stdev) = if scale == 0.0 {
+        (0.0, 0.0, 0.0, 0.0)
+    } else if scale <= DIRECT_STAT_LIMIT {
+        let min = scores.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mean = scores.iter().sum::<f64>() / scores.len() as f64;
+        let variance =
+            scores.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / scores.len() as f64;
+        (min, max, mean, variance.sqrt())
+    } else {
+        let n = scores.len() as f64;
+        let scaled: Vec<f64> = scores.iter().map(|x| x / scale).collect();
+        let min = scaled.iter().copied().fold(f64::INFINITY, f64::min) * scale;
+        let max = scaled.iter().copied().fold(f64::NEG_INFINITY, f64::max) * scale;
+        let mean = scaled.iter().sum::<f64>() / n * scale;
+        let variance = scaled
+            .iter()
+            .map(|x| {
+                let diff = x - mean / scale;
+                diff * diff / n
+            })
+            .sum::<f64>();
+        (min, max, mean, variance.sqrt() * scale)
+    };
+    for value in [min, max, mean, stdev] {
+        if !value.is_finite() {
+            return Err("distribution result must be finite".to_string());
+        }
+    }
     Ok(Distribution {
         min: round6(min),
         max: round6(max),
         mean: round6(mean),
-        stdev: round6(variance.sqrt()),
+        stdev: round6(stdev),
     })
 }
 
@@ -310,28 +380,65 @@ pub fn ndcg_at(relevant: &[String], retrieved: &[String], k: usize) -> f64 {
     }
 }
 
-/// レイテンシ統計。空入力は `Err`。median は偶数件で中央 2 件の平均。
+/// レイテンシ統計。空入力・非有限値・結果の非有限は `Err`。
+/// median は偶数件で中央 2 件の平均。巨大有限値ではスケールを切り出して計算する。
 pub fn latency_stats(samples: &[f64]) -> Result<LatencyStats, String> {
     if samples.is_empty() {
         return Err("samples must not be empty".to_string());
     }
+    reject_non_finite(samples, "samples")?;
     let count = samples.len();
     let mut sorted = samples.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let avg = samples.iter().sum::<f64>() / count as f64;
-    let median = if count % 2 == 1 {
-        sorted[count / 2]
+    let scale = stat_scale(samples);
+    let (avg, median, min, max, stdev) = if scale == 0.0 {
+        (0.0, 0.0, 0.0, 0.0, 0.0)
+    } else if scale <= DIRECT_STAT_LIMIT {
+        let avg = samples.iter().sum::<f64>() / count as f64;
+        let median = if count % 2 == 1 {
+            sorted[count / 2]
+        } else {
+            (sorted[count / 2 - 1] + sorted[count / 2]) / 2.0
+        };
+        let variance = samples.iter().map(|x| (x - avg) * (x - avg)).sum::<f64>() / count as f64;
+        (avg, median, sorted[0], sorted[count - 1], variance.sqrt())
     } else {
-        (sorted[count / 2 - 1] + sorted[count / 2]) / 2.0
+        let n = count as f64;
+        let scaled: Vec<f64> = sorted.iter().map(|x| x / scale).collect();
+        let mean_scaled = scaled.iter().sum::<f64>() / n;
+        let avg = mean_scaled * scale;
+        let median_scaled = if count % 2 == 1 {
+            scaled[count / 2]
+        } else {
+            (scaled[count / 2 - 1] + scaled[count / 2]) / 2.0
+        };
+        let variance = scaled
+            .iter()
+            .map(|x| {
+                let diff = x - mean_scaled;
+                diff * diff / n
+            })
+            .sum::<f64>();
+        (
+            avg,
+            median_scaled * scale,
+            scaled[0] * scale,
+            scaled[count - 1] * scale,
+            variance.sqrt() * scale,
+        )
     };
-    let variance = samples.iter().map(|x| (x - avg) * (x - avg)).sum::<f64>() / count as f64;
+    for value in [avg, median, min, max, stdev] {
+        if !value.is_finite() {
+            return Err("latency_stats result must be finite".to_string());
+        }
+    }
     Ok(LatencyStats {
         count,
         avg: round6(avg),
         median: round6(median),
-        min: round6(sorted[0]),
-        max: round6(sorted[count - 1]),
-        stdev: round6(variance.sqrt()),
+        min: round6(min),
+        max: round6(max),
+        stdev: round6(stdev),
     })
 }
 
@@ -543,14 +650,32 @@ fn take_digits(bytes: &[u8], pos: &mut usize, count: usize) -> bool {
     true
 }
 
-/// RFC3339 date-time かつ UTC オフセット（Z / +00:00 / -00:00）を要求する。
-/// 依存追加なしで元の正規表現と同じ受理条件を再現する。
+/// うるう年を考慮した月の日数。
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// RFC3339 date-time かつ UTC オフセット（`Z` / `+00:00`）を要求する。
+///
+/// 桁・区切りだけでなく、月 1-12・その月の実在日（うるう年考慮）・
+/// 時 0-23・分/秒 0-59 まで検証する。RFC3339 でオフセット未知を表す
+/// `-00:00` は拒否する。
 fn is_rfc3339_utc(value: &str) -> bool {
     let bytes = value.as_bytes();
     let mut pos = 0;
     if !take_digits(bytes, &mut pos, 4) {
         return false;
     }
+    let year = std::str::from_utf8(&bytes[0..4])
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
     if bytes.get(pos).copied() != Some(b'-') {
         return false;
     }
@@ -558,6 +683,10 @@ fn is_rfc3339_utc(value: &str) -> bool {
     if !take_digits(bytes, &mut pos, 2) {
         return false;
     }
+    let month = std::str::from_utf8(&bytes[5..7])
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
     if bytes.get(pos).copied() != Some(b'-') {
         return false;
     }
@@ -565,6 +694,10 @@ fn is_rfc3339_utc(value: &str) -> bool {
     if !take_digits(bytes, &mut pos, 2) {
         return false;
     }
+    let day = std::str::from_utf8(&bytes[8..10])
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
     match bytes.get(pos).copied() {
         Some(b'T') | Some(b't') => pos += 1,
         _ => return false,
@@ -572,6 +705,10 @@ fn is_rfc3339_utc(value: &str) -> bool {
     if !take_digits(bytes, &mut pos, 2) {
         return false;
     }
+    let hour = std::str::from_utf8(&bytes[11..13])
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
     if bytes.get(pos).copied() != Some(b':') {
         return false;
     }
@@ -579,6 +716,10 @@ fn is_rfc3339_utc(value: &str) -> bool {
     if !take_digits(bytes, &mut pos, 2) {
         return false;
     }
+    let minute = std::str::from_utf8(&bytes[14..16])
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
     if bytes.get(pos).copied() != Some(b':') {
         return false;
     }
@@ -586,6 +727,10 @@ fn is_rfc3339_utc(value: &str) -> bool {
     if !take_digits(bytes, &mut pos, 2) {
         return false;
     }
+    let second = std::str::from_utf8(&bytes[17..19])
+        .ok()
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(0);
     if bytes.get(pos).copied() == Some(b'.') {
         pos += 1;
         let start = pos;
@@ -596,8 +741,17 @@ fn is_rfc3339_utc(value: &str) -> bool {
             return false;
         }
     }
+    if !(1..=12).contains(&month) {
+        return false;
+    }
+    if day < 1 || day > days_in_month(year, month) {
+        return false;
+    }
+    if hour > 23 || minute > 59 || second > 59 {
+        return false;
+    }
     let tail = &bytes[pos..];
-    tail == &b"Z"[..] || tail == &b"+00:00"[..] || tail == &b"-00:00"[..]
+    tail == &b"Z"[..] || tail == &b"+00:00"[..]
 }
 
 /// (ファイル名, JSON 文字列) の組を検証する。
@@ -1139,5 +1293,91 @@ mod tests {
             .map(|index| serde_json::json!({"id": index}))
             .collect();
         assert_eq!(rrf_fuse(&[five], 2).len(), 2);
+    }
+
+    #[test]
+    fn rfc3339_utc_rejects_nonexistent_datetime() {
+        assert!(!is_rfc3339_utc("2026-13-40T25:61:61Z"));
+        assert!(!is_rfc3339_utc("2026-00-01T00:00:00Z"));
+        assert!(!is_rfc3339_utc("2026-01-00T00:00:00Z"));
+        assert!(!is_rfc3339_utc("2026-04-31T00:00:00Z"));
+        assert!(!is_rfc3339_utc("2026-01-01T24:00:00Z"));
+        assert!(!is_rfc3339_utc("2026-01-01T00:60:00Z"));
+        assert!(!is_rfc3339_utc("2026-01-01T00:00:60Z"));
+    }
+
+    #[test]
+    fn rfc3339_utc_rejects_unknown_offset_and_accepts_z_or_plus_zero() {
+        assert!(!is_rfc3339_utc("2026-11-26T00:00:00-00:00"));
+        assert!(is_rfc3339_utc("2026-11-26T00:00:00Z"));
+        assert!(is_rfc3339_utc("2026-11-26T00:00:00+00:00"));
+        assert!(is_rfc3339_utc("2026-11-26t00:00:00.123Z"));
+    }
+
+    #[test]
+    fn rfc3339_utc_handles_leap_years() {
+        assert!(is_rfc3339_utc("2024-02-29T12:34:56Z"));
+        assert!(!is_rfc3339_utc("2025-02-29T12:34:56Z"));
+        assert!(!is_rfc3339_utc("1900-02-29T12:34:56Z"));
+        assert!(is_rfc3339_utc("2000-02-29T12:34:56Z"));
+    }
+
+    #[test]
+    fn stats_reject_non_finite_inputs() {
+        assert!(cosine(&[f64::NAN], &[1.0]).is_err());
+        assert!(cosine(&[1.0], &[f64::INFINITY]).is_err());
+        assert!(cosine(&[f64::NEG_INFINITY], &[1.0]).is_err());
+        assert!(distribution(&[1.0, f64::NAN]).is_err());
+        assert!(distribution(&[f64::INFINITY]).is_err());
+        assert!(distribution(&[f64::NEG_INFINITY]).is_err());
+        assert!(latency_stats(&[1.0, f64::NAN]).is_err());
+        assert!(latency_stats(&[f64::INFINITY]).is_err());
+        assert!(latency_stats(&[f64::NEG_INFINITY]).is_err());
+    }
+
+    #[test]
+    fn stats_handle_huge_finite_values_without_overflow() {
+        // 多数の同値巨大入力でも平均が overflow しないこと（sum(x/n) を避ける回帰）。
+        let many = vec![f64::MAX; 100];
+        let many_dist = distribution(&many).unwrap();
+        assert!(many_dist.mean.is_finite(), "distribution mean overflowed");
+        assert!(many_dist.stdev.is_finite());
+        let many_stats = latency_stats(&many).unwrap();
+        assert!(many_stats.avg.is_finite(), "latency avg overflowed");
+        assert!(many_stats.stdev.is_finite());
+
+        let huge = 1e308;
+        let cosine_result = cosine(&[huge, huge], &[huge, huge]).unwrap();
+        assert!((cosine_result - 1.0).abs() < 1e-12);
+        assert!(cosine(&[huge, 0.0], &[0.0, huge]).unwrap().abs() < 1e-12);
+
+        let dist = distribution(&[huge, huge]).unwrap();
+        assert!(dist.min.is_finite() && dist.max.is_finite());
+        assert!(dist.mean.is_finite() && dist.stdev.is_finite());
+        assert_eq!(dist.mean, huge);
+        assert_eq!(dist.stdev, 0.0);
+
+        let stats = latency_stats(&[huge, huge]).unwrap();
+        assert!(stats.avg.is_finite() && stats.median.is_finite());
+        assert!(stats.min.is_finite() && stats.max.is_finite());
+        assert!(stats.stdev.is_finite());
+        assert_eq!(stats.avg, huge);
+        assert_eq!(stats.stdev, 0.0);
+
+        // 符号が反転しても中間計算が overflow せず有限値が返る。
+        let spread = distribution(&[huge, -huge]).unwrap();
+        assert!(spread.min.is_finite() && spread.max.is_finite());
+        assert!(spread.mean.is_finite() && spread.stdev.is_finite());
+        assert_eq!(spread.min, -huge);
+        assert_eq!(spread.max, huge);
+        assert_eq!(spread.mean, 0.0);
+        assert_eq!(spread.stdev, huge);
+    }
+
+    #[test]
+    fn round6_preserves_extreme_finite_values() {
+        assert_eq!(round6(1e308), 1e308);
+        assert_eq!(round6(1e300), 1e300);
+        assert_eq!(round6(1.23456789), 1.234568);
     }
 }

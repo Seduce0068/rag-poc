@@ -186,16 +186,6 @@ impl QdrantClient {
             .ok_or_else(points_parse_error)?;
         points_from_response(&data)
     }
-
-    /// exact count を返す。
-    pub fn count_exact(&self) -> Result<usize, String> {
-        let url = format!("{}/points/count", self.collection_url());
-        let body = count_body();
-        let data = self
-            .send(Method::POST, &url, Some(&body), "points count")?
-            .unwrap_or(Value::Null);
-        count_from_response(&data)
-    }
 }
 
 /// レスポンス本文を読み、空なら `None` を返す。
@@ -282,6 +272,7 @@ fn query_body(vector: &[f64], limit: usize) -> Value {
 }
 
 /// exact count ボディ。
+#[cfg(test)]
 fn count_body() -> Value {
     json!({ "exact": true })
 }
@@ -338,6 +329,7 @@ fn scroll_truncated(final_offset: &Option<Value>) -> bool {
 }
 
 /// count レスポンスから件数を取り出す。
+#[cfg(test)]
 fn count_from_response(data: &Value) -> Result<usize, String> {
     let value = data
         .get("result")

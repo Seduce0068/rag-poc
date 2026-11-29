@@ -403,7 +403,7 @@ pub struct Usage {
 }
 
 impl Usage {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Mutex::new(UsageSnapshot::default()),
         }
@@ -415,7 +415,8 @@ impl Usage {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub fn reset(&mut self) {
+    #[cfg(test)]
+    pub(crate) fn reset(&mut self) {
         *self.snapshot() = UsageSnapshot::default();
     }
 
@@ -452,12 +453,14 @@ impl Usage {
     }
 
     /// 加算済み usage。`safe()` と同じホワイトリスト内容を返す（後方互換）。
-    pub fn last(&self) -> Value {
+    #[cfg(test)]
+    pub(crate) fn last(&self) -> Value {
         self.safe()
     }
 
     /// 直近 1 リクエスト分のホワイトリスト済み生 usage。
-    pub fn last_raw(&self) -> Option<Value> {
+    #[cfg(test)]
+    pub(crate) fn last_raw(&self) -> Option<Value> {
         self.snapshot().last_raw.clone()
     }
 
@@ -492,7 +495,8 @@ impl Usage {
 }
 
 /// 公開 API の加算エントリポイント。`&mut Usage` を受け取る。
-pub fn accumulate_usage(usage: &mut Usage, value: &Value) {
+#[cfg(test)]
+pub(crate) fn accumulate_usage(usage: &mut Usage, value: &Value) {
     usage.accumulate(value);
 }
 
@@ -775,7 +779,8 @@ impl CloudClient {
     }
 
     /// 直近の chat / embed で蓄積した usage。
-    pub fn usage(&self) -> &Usage {
+    #[cfg(test)]
+    pub(crate) fn usage(&self) -> &Usage {
         &self.usage
     }
 
