@@ -29,10 +29,11 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **ingest / query の Embedder enum を共通モジュールへ集約** — `ingest.rs:297`, `query.rs` / review
+（対応済み。完了セクションを参照）
 
 ## 完了
 
+- [x] ingest / query の Embedder を共通モジュールへ集約（178 tests / CI 条件 clippy 0）
 - [x] source_matches 厳格化・loopback mock 統合テスト・マスク拡張・SearchError.attempts 伝播（178 tests）
 - [x] 評価成果物の実効モデル・qrels 厳密化・atomic 書き込み・条件記録、recreate 保存ベクトル検証と古い point 削除（166 tests）
 - [x] ローカル埋め込みの次元を Qdrant 書き込み前に検証（166 tests）

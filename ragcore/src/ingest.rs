@@ -1,5 +1,5 @@
 //! コーパスをチャンク化し埋め込み Qdrant へ投入する。
-//! 埋め込み器はローカル llama.cpp / クラウド opencodeGO を設定で切り替える。
+//! 埋め込み器の選択・呼び出しは共通の `crate::embedder` に委譲する。
 
 use std::collections::HashSet;
 use std::fs;
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::config::Config;
+use crate::embedder::{use_cloud_embedder, Embedder};
 use crate::qdrant::QdrantClient;
 
 /// 文字（Unicode scalar value）単位のウィンドウで分割する。
@@ -566,75 +567,12 @@ pub fn iter_chunks(
     Ok(points)
 }
 
-/// 埋め込み器の経路。`cloud.enabled` で一度だけ選び、バッチ間で使い回す。
-enum Embedder {
-    Local(crate::llama::LlamaClient),
-    Cloud(Box<crate::cloud::CloudClient>),
-}
-
-/// クラウド経路を選ぶかどうか（IO を伴わない純粋判定）。
-fn use_cloud_embedder(config: &Config) -> bool {
-    config.cloud.enabled
-}
-
 /// Qdrant コレクションの次元。クラウド経路では解決済み次元を優先する。
 fn resolved_vector_size(config: &Config) -> usize {
     if use_cloud_embedder(config) {
         config.cloud_embed_dimension().unwrap_or(config.vector_size)
     } else {
         config.vector_size
-    }
-}
-
-/// ローカル埋め込みへ渡す検証次元。
-///
-/// ローカル経路では Qdrant コレクション作成に `config.vector_size` を
-/// 使うため、同じ値を埋め込み側でも検証する（fail-close）。
-/// クラウド経路では `LlamaClient` を通らないので常に `None`。
-fn local_validate_dim(config: &Config) -> Option<usize> {
-    if use_cloud_embedder(config) {
-        None
-    } else {
-        Some(config.vector_size)
-    }
-}
-
-impl Embedder {
-    fn from_config(config: &Config) -> Result<Self, String> {
-        if use_cloud_embedder(config) {
-            Ok(Self::Cloud(Box::new(
-                crate::cloud::CloudClient::from_config(config)?,
-            )))
-        } else {
-            Ok(Self::Local(crate::llama::LlamaClient::new(
-                &config.llama_endpoint()?,
-                &config.embed_model,
-                config.llama_timeout_secs,
-            )))
-        }
-    }
-
-    fn embed(
-        &self,
-        texts: &[String],
-        prefix: &str,
-        config: &Config,
-    ) -> Result<Vec<Vec<f64>>, String> {
-        match self {
-            Self::Local(client) => client.embed(texts, prefix, local_validate_dim(config)),
-            Self::Cloud(client) => {
-                // 旧 Python 契約に合わせ、クラウド経路では prefix を付与しない。
-                let inputs: Vec<String> = texts.to_vec();
-                let vectors = client.embed(&inputs)?;
-                if config
-                    .cloud_embed_dimension()
-                    .is_some_and(|dim| vectors.iter().any(|vector| vector.len() != dim))
-                {
-                    return Err("埋め込みベクトルの次元が一致しません".to_string());
-                }
-                Ok(vectors)
-            }
-        }
     }
 }
 
@@ -682,7 +620,12 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
                     .to_string()
             })
             .collect();
-        let vectors = embedder.embed(&texts, &config.embed_prefix_passage, config)?;
+        let inputs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let vectors = embedder.embed(
+            &inputs,
+            Some(&config.embed_prefix_passage),
+            crate::embedder::validate_dim_for(config),
+        )?;
         if vectors.len() != batch.len() {
             return Err("embedded vector count mismatch".to_string());
         }
@@ -827,20 +770,6 @@ mod tests {
     }
 
     #[test]
-    fn embedder_selection_follows_cloud_enabled_flag() {
-        let mut config = test_config();
-        assert!(!use_cloud_embedder(&config));
-        // ローカル経路は HTTP を送らずに生成できる。
-        assert!(matches!(
-            Embedder::from_config(&config),
-            Ok(Embedder::Local(_))
-        ));
-
-        config.cloud.enabled = true;
-        assert!(use_cloud_embedder(&config));
-    }
-
-    #[test]
     fn cloud_path_uses_resolved_embed_dimension() {
         let mut config = test_config();
         assert_eq!(resolved_vector_size(&config), 2048);
@@ -852,21 +781,6 @@ mod tests {
 
         config.cloud.embed_dimension = Some(4096);
         assert_eq!(resolved_vector_size(&config), 4096);
-    }
-
-    /// 次元検証はローカル経路だけに渡し、クラウド経路には渡さない。
-    #[test]
-    fn local_validate_dim_is_passed_only_for_local_path() {
-        let mut config = test_config();
-        assert_eq!(local_validate_dim(&config), Some(2048));
-        assert_eq!(
-            local_validate_dim(&config),
-            Some(resolved_vector_size(&config))
-        );
-
-        config.cloud.enabled = true;
-        config.cloud.embed_dimension = Some(4096);
-        assert_eq!(local_validate_dim(&config), None);
     }
 
     #[test]

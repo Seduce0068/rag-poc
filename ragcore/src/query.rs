@@ -1,10 +1,13 @@
 //! 検索モードの統合（HTTP クライアントと純粋計算の橋渡し）。
+//! 埋め込み器の選択・呼び出しは共通の `crate::embedder` に委譲する。
 
 use serde_json::{json, Value};
 
 use crate::cloud::mask_error_message;
 use crate::cloud::CloudClient;
 use crate::config::Config;
+use crate::embedder::{validate_dim_for, Embedder};
+// chat 経路（埋め込みではない）は従来どおり LlamaClient を直接使う。
 use crate::llama::LlamaClient;
 use crate::qdrant::QdrantClient;
 use crate::search::{
@@ -14,55 +17,6 @@ use crate::search::{
 use crate::{classify_error_message, ErrorKind};
 
 pub const SEARCH_MODES: [&str; 4] = ["dense", "keyword", "hybrid", "hybrid-rerank"];
-
-/// 埋め込み先の選択結果（HTTP を伴わない純粋判定の戻り値）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EmbedderKind {
-    Local,
-    Cloud,
-}
-
-/// `cloud.enabled` だけを根拠に埋め込み先を決める。
-fn embedder_kind(config: &Config) -> EmbedderKind {
-    if config.cloud.enabled {
-        EmbedderKind::Cloud
-    } else {
-        EmbedderKind::Local
-    }
-}
-
-/// dense 検索のローカル埋め込みへ渡す検証次元（クラウド経路は None）。
-fn dense_validate_dim(config: &Config) -> Option<usize> {
-    match embedder_kind(config) {
-        EmbedderKind::Local => Some(config.vector_size),
-        EmbedderKind::Cloud => None,
-    }
-}
-
-/// 埋め込みクライアントを束ねる内部 enum（このファイル内で完結）。
-enum Embedder<'a> {
-    Local(&'a LlamaClient),
-    Cloud(&'a CloudClient),
-}
-
-impl Embedder<'_> {
-    /// llama は prefix と検証次元を引数で渡し、cloud は self 側で処理する。
-    /// `validate_dim` はローカル経路のみで使い、クラウド経路には渡さない。
-    fn embed(
-        &self,
-        texts: &[String],
-        prefix: &str,
-        validate_dim: Option<usize>,
-    ) -> Result<Vec<Vec<f64>>, String> {
-        match self {
-            Embedder::Local(client) => client.embed(texts, prefix, validate_dim),
-            Embedder::Cloud(client) => {
-                // 旧 Python 契約に合わせ、クラウド経路では prefix を付与しない。
-                client.embed(texts)
-            }
-        }
-    }
-}
 
 fn payload_text(point: &Value) -> String {
     for key in ["text", "content", "chunk", "body"] {
@@ -83,28 +37,15 @@ fn to_hit(point: &Value) -> Value {
 }
 
 fn dense_points(config: &Config, question: &str, top_k: usize) -> Result<Vec<Value>, String> {
-    let texts = [question.to_string()];
-    let vectors = match embedder_kind(config) {
-        EmbedderKind::Local => {
-            let client = LlamaClient::new(
-                &config.llama_endpoint()?,
-                &config.embed_model,
-                config.llama_timeout_secs,
-            );
-            // ローカル経路は RAG_VECTOR_SIZE と一致する埋め込みだけを受理する。
-            // 不一致は Qdrant への問い合わせ前に Err を返し fail-close する。
-            Embedder::Local(&client).embed(
-                &texts,
-                &config.embed_prefix_query,
-                dense_validate_dim(config),
-            )?
-        }
-        EmbedderKind::Cloud => {
-            let client = CloudClient::from_config(config)?;
-            // クラウド経路の次元検証は CloudClient 側で行うため None を渡す。
-            Embedder::Cloud(&client).embed(&texts, &config.embed_prefix_query, None)?
-        }
-    };
+    let texts = [question];
+    // ローカル経路は RAG_VECTOR_SIZE と一致する埋め込みだけを受理する。
+    // 不一致は Qdrant への問い合わせ前に Err を返し fail-close する。
+    // クラウド経路の次元検証は CloudClient 側で行う。
+    let vectors = Embedder::from_config(config)?.embed(
+        &texts,
+        Some(&config.embed_prefix_query),
+        validate_dim_for(config),
+    )?;
     let vector = vectors.into_iter().next().ok_or("no embedding returned")?;
     let qdrant = QdrantClient::new(
         &config.qdrant_endpoint()?,
@@ -647,25 +588,6 @@ mod tests {
         let config = test_config();
         let error = search(&config, "q", "bogus", 10).unwrap_err();
         assert_eq!(error, "unknown search mode: bogus");
-    }
-
-    #[test]
-    fn embedder_kind_follows_cloud_enabled_flag() {
-        let mut config = test_config();
-        assert_eq!(embedder_kind(&config), EmbedderKind::Local);
-        config.cloud.enabled = true;
-        assert_eq!(embedder_kind(&config), EmbedderKind::Cloud);
-    }
-
-    /// dense 検索で渡す検証次元はローカル経路のみ。クラウド経路には渡さない。
-    #[test]
-    fn dense_validate_dim_is_local_only() {
-        let mut config = test_config();
-        assert_eq!(dense_validate_dim(&config), Some(config.vector_size));
-        assert_eq!(dense_validate_dim(&config), Some(2048));
-
-        config.cloud.enabled = true;
-        assert_eq!(dense_validate_dim(&config), None);
     }
 
     #[test]

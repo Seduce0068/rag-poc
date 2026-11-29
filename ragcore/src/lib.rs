@@ -17,6 +17,7 @@
 
 pub mod cloud;
 pub mod config;
+pub mod embedder;
 pub mod evaluate;
 pub mod gate;
 pub mod ingest;
