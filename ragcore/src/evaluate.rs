@@ -355,6 +355,95 @@ fn string_array(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 配列要素がすべて文字列であることを検証する（値はエラーに出さない）。
+fn strict_string_array(value: Option<&Value>, field: &str) -> Result<Vec<String>, String> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let array = value
+        .as_array()
+        .ok_or_else(|| format!("{field} must be an array"))?;
+    array
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("{field}[{index}] must be a string"))
+        })
+        .collect()
+}
+
+/// 検索前に qrels の必須型・非空条件・heldout ID の一意性を検証する。
+fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
+    for (index, query) in simple.iter().enumerate() {
+        let field = format!("simple_queries[{index}]");
+        let question = query["query"]
+            .as_str()
+            .ok_or_else(|| format!("{field}.query is required"))?;
+        if question.trim().is_empty() {
+            return Err(format!("{field}.query is required"));
+        }
+        strict_string_array(query.get("expected"), &format!("{field}.expected"))?;
+    }
+    let mut ids = std::collections::HashSet::new();
+    for (index, query) in heldout.iter().enumerate() {
+        let field = format!("heldout_queries[{index}]");
+        let question = query["query"]
+            .as_str()
+            .ok_or_else(|| format!("{field}.query is required"))?;
+        if question.trim().is_empty() {
+            return Err(format!("{field}.query is required"));
+        }
+        let id = query["id"].as_str().unwrap_or(question);
+        if !ids.insert(id) {
+            return Err(format!("{field}.id is duplicated"));
+        }
+        strict_string_array(query.get("expected"), &format!("{field}.expected"))?;
+        strict_string_array(
+            query.get("relevant_sources"),
+            &format!("{field}.relevant_sources"),
+        )?;
+    }
+    Ok(())
+}
+
+/// 実効モデル名（cloud opt-in 時は cloud のモデル）。
+fn effective_models(config: &Config) -> (String, String) {
+    let embed = if config.cloud.enabled {
+        config.cloud.embed_model.clone()
+    } else {
+        config.embed_model.clone()
+    };
+    let chat = if config.cloud.chat_enabled {
+        config.cloud.model.clone()
+    } else {
+        config.chat_model.clone()
+    };
+    (embed, chat)
+}
+
+/// 同一ディレクトリの一時ファイルへ書き、flush + rename で原子的に置換する。
+fn write_atomic(output: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let name = output
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("output");
+    let temp = output.with_file_name(format!(".{name}.tmp"));
+    {
+        let mut file =
+            fs::File::create(&temp).map_err(|_| "temp output create failed".to_string())?;
+        file.write_all(text.as_bytes())
+            .map_err(|_| "temp output write failed".to_string())?;
+        file.flush()
+            .map_err(|_| "temp output flush failed".to_string())?;
+        file.sync_all()
+            .map_err(|_| "temp output sync failed".to_string())?;
+    }
+    fs::rename(&temp, output).map_err(|_| "output rename failed".to_string())
+}
+
 /// HTTP に依存しない検索注入版。`search_fn` は `(config, question, mode, top_k)` を受け取る。
 pub fn run_with_search<F>(
     config: &Config,
@@ -374,6 +463,8 @@ where
     let heldout = qrels["heldout_queries"]
         .as_array()
         .ok_or("heldout_queries must be an array")?;
+    validate_qrels(simple, heldout)?;
+    let (embed_model, chat_model) = effective_models(config);
 
     let retrieval_k = config.top_k.max(10);
     let mut results = Vec::new();
@@ -475,9 +566,13 @@ where
         "qrels_schema_version": qrels["schema_version"].as_u64().unwrap_or(1),
         "qrels_label": qrels_path.file_name().and_then(|v| v.to_str()).unwrap_or("qrels.json"),
         "collection": config.collection,
-        "embed_model": config.embed_model,
-        "chat_model": config.chat_model,
+        "embed_model": embed_model,
+        "chat_model": chat_model,
         "vector_size": config.vector_size,
+        "chunk_size": config.chunk_size,
+        "chunk_overlap": config.chunk_overlap,
+        "rerank_max_docs": config.rerank_max_docs,
+        "rerank_prompt_style": config.rerank_prompt_style,
         "modes": SEARCH_MODES,
         "top_k": config.top_k,
         "summary": {},
@@ -485,7 +580,7 @@ where
         "heldout": { "results": heldout_results },
     });
     let text = serde_json::to_string_pretty(&artifact).map_err(|e| e.to_string())?;
-    fs::write(output, text).map_err(|e| format!("output write failed: {e}"))?;
+    write_atomic(output, &text)?;
     eprintln!("[evaluate] wrote {}", output.display());
     Ok(())
 }
@@ -882,5 +977,40 @@ mod tests {
         assert_eq!(round6(1e308), 1e308);
         assert_eq!(round6(1e300), 1e300);
         assert_eq!(round6(1.23456789), 1.234568);
+    }
+
+    #[test]
+    fn effective_models_follow_cloud_opt_in() {
+        let mut config = test_config();
+        let (local_embed, local_chat) = effective_models(&config);
+        assert_eq!(local_embed, config.embed_model);
+        assert_eq!(local_chat, config.chat_model);
+        config.cloud.enabled = true;
+        config.cloud.chat_enabled = true;
+        let (cloud_embed, cloud_chat) = effective_models(&config);
+        assert_eq!(cloud_embed, config.cloud.embed_model);
+        assert_eq!(cloud_chat, config.cloud.model);
+    }
+
+    #[test]
+    fn validate_qrels_rejects_missing_query_without_values() {
+        let valid = vec![json!({"query": "q", "expected": ["a"]})];
+        assert!(validate_qrels(&valid, &[]).is_ok());
+        let invalid = vec![json!({"expected": ["SECRET_VALUE"]})];
+        let error = validate_qrels(&invalid, &[]).unwrap_err();
+        assert!(error.contains("query is required"));
+        assert!(!error.contains("SECRET_VALUE"));
+    }
+
+    #[test]
+    fn write_atomic_replaces_output_without_leaving_temp() {
+        let dir = std::env::temp_dir().join(format!("ragcore-atomic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let output = dir.join("result.json");
+        std::fs::write(&output, "old").unwrap();
+        write_atomic(&output, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&output).unwrap(), "new");
+        assert!(!dir.join(".result.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

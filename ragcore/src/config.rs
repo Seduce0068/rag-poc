@@ -114,12 +114,17 @@ fn env_usize_opt(name: &str) -> Result<Option<usize>, String> {
 
 fn env_f64(name: &str, default: f64) -> f64 {
     match env::var(name) {
-        Ok(value) => value
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|number| number.is_finite())
-            .unwrap_or(default),
+        Ok(value) => match value.trim().parse::<f64>() {
+            Ok(number) if number.is_finite() => number,
+            Ok(_) => {
+                eprintln!("[warn] {name} must be finite; using default");
+                default
+            }
+            Err(_) => {
+                eprintln!("[warn] {name} must be a number; using default");
+                default
+            }
+        },
         Err(_) => default,
     }
 }

@@ -25,21 +25,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **クラウド評価がローカルモデル名を成果物へ記録する** — `evaluate.rs:478-479` / discovery / 実効モデルを記録
-- [ ] **`--recreate` が staging の保存ベクトルを再検証していない** — `qdrant.rs:257-262`, `ingest.rs:448-453` / discovery
-- [ ] **`--recreate` が消えたチャンクの古い point を残す** — `ingest.rs:460` / review / staging の安全設計は維持
-- [ ] **qrels の欠損・型不正を空値として評価する** — `evaluate.rs:345-355,382-384` / discovery
-- [ ] **評価成果物の直接上書きを atomic 化** — `evaluate.rs:487-489` / discovery / 一時ファイル＋rename
 - [ ] **`SearchError.attempts` にクラウド retry 回数を伝播** — `query.rs:144-153`, `cloud.rs:656-695` / discovery + review
 - [ ] **markdownlint を CI ゲートへ追加** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery
-- [ ] **`ragcore/README.md` を現行実装へ更新** — `ragcore/README.md:19,37,55` / discovery / chrono→time、local chat 既定、stderr 出力
 - [ ] **HTTP アダプタの実経路を loopback mock で統合テスト** — `qdrant.rs:525-530`, `ci.yml:26-31` / discovery
-- [ ] **評価成果物にチャンク・rerank 条件を記録** — `evaluate.rs:470-486` / discovery
 - [ ] **`source_matches` の basename 一致を廃止** — `evaluate.rs:170` / review / 同名別ディレクトリの誤照合
-- [ ] **`env_f64` の不正値を黙って既定値に置換しない** — `config.rs:115` / review
-- [ ] **Qdrant `delete_collection` の成功判定を 2xx + 404 に絞る** — `qdrant.rs:238` / review
 - [ ] **マスク対象を全絶対パス・全 URL スキームへ拡張** — `cloud.rs:254-262` / review
-- [ ] **`rerank_max_docs=0` で default layers を付与** — `search.rs:579` / review
 
 ### 優先度: 低
 
@@ -47,6 +37,7 @@ status: draft
 
 ## 完了
 
+- [x] 評価成果物の実効モデル・qrels 厳密化・atomic 書き込み・条件記録、recreate 保存ベクトル検証と古い point 削除（166 tests）
 - [x] ローカル埋め込みの次元を Qdrant 書き込み前に検証（166 tests）
 - [x] lib.rs をファサード化（ingest/search/evaluate/gate へ分離、公開 API 維持 / 163 tests）
 - [x] RFC3339 実在日時・非有限値拒否・未使用 pub 整理・Cargo メタデータ・pre-commit（163 tests）

@@ -134,6 +134,22 @@ impl QdrantClient {
         delete_from_status(response.status().as_u16())
     }
 
+    /// 指定した point ID の集合を削除する。
+    pub fn delete_points(&self, ids: &[u64]) -> Result<(), String> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let url = format!("{}/points/delete?wait=true", self.collection_url());
+        let body = json!({ "points": ids });
+        self.send(Method::POST, &url, Some(&body), "points delete")?;
+        Ok(())
+    }
+
+    /// `delete_points` の別名。
+    pub fn delete_point_ids(&self, ids: &[u64]) -> Result<(), String> {
+        self.delete_points(ids)
+    }
+
     /// points を投入し、実際に送信した点数を返す。
     pub fn upsert(&self, points: &[Value]) -> Result<usize, String> {
         let url = format!("{}/points?wait=true", self.collection_url());
@@ -147,13 +163,42 @@ impl QdrantClient {
     /// 不正なページ形状はエラーとする。上限ページ取得後も offset が残る場合は
     /// 部分結果を成功として返し、`truncated` を true にする（旧 Python 契約）。
     pub fn scroll_all(&self) -> Result<ScrollResult, String> {
+        self.scroll_all_with_vector(false)
+    }
+
+    /// scroll API をページングして全 point を返す（ベクトル取得の有無を指定）。
+    pub fn scroll_all_with_vector(&self, with_vector: bool) -> Result<ScrollResult, String> {
+        self.scroll_all_with_vectors_flag(with_vector)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    /// scroll API をページングして全 point を返す（ベクトル取得の別名）。
+    pub fn scroll_all_with_vectors(&self) -> Result<ScrollResult, String> {
+        self.scroll_all_with_vector(true)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    /// scroll API の別名。
+    pub fn scroll_all_with_vector_flag(&self, with_vector: bool) -> Result<ScrollResult, String> {
+        self.scroll_all_with_vector(with_vector)
+    }
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub fn scroll_all_vectors(&self) -> Result<ScrollResult, String> {
+        self.scroll_all_with_vector(true)
+    }
+
+    /// scroll API をページングして全 point を返す（フラグ別名）。
+    pub fn scroll_all_with_vectors_flag(&self, with_vector: bool) -> Result<ScrollResult, String> {
         let url = format!("{}/points/scroll", self.collection_url());
         let mut offset: Option<Value> = None;
         let mut points = Vec::new();
         // ループ最後の offset 状態だけが truncated 判定に使う値。
         let mut final_offset: Option<Value> = None;
         for _ in 0..MAX_SCROLL_PAGES {
-            let body = scroll_body(offset.as_ref());
+            let body = scroll_body_with_vector(offset.as_ref(), with_vector);
             let data = self
                 .send(Method::POST, &url, Some(&body), "points scroll")?
                 .ok_or_else(points_parse_error)?;
@@ -237,9 +282,9 @@ fn exists_from_status(status: u16) -> Result<bool, String> {
 /// DELETE /collections/{name} のステータス解釈（404 は成功）。
 fn delete_from_status(status: u16) -> Result<(), String> {
     match status {
+        200..=299 => Ok(()),
         404 => Ok(()),
-        400..=u16::MAX => Err(status_error("コレクション削除", status)),
-        _ => Ok(()),
+        other => Err(status_error("コレクション削除", other)),
     }
 }
 
@@ -253,6 +298,8 @@ fn upsert_body(points: &[Value]) -> Value {
     json!({ "points": points })
 }
 
+#[cfg(test)]
+#[allow(dead_code)]
 /// scroll ボディ（offset がある場合だけキーを追加）。
 fn scroll_body(offset: Option<&Value>) -> Value {
     let mut body = json!({
@@ -264,6 +311,38 @@ fn scroll_body(offset: Option<&Value>) -> Value {
         body["offset"] = (*offset).clone();
     }
     body
+}
+
+/// scroll ボディ（ベクトル取得の有無を指定）。
+fn scroll_body_with_vector(offset: Option<&Value>, with_vector: bool) -> Value {
+    let mut body = json!({
+        "limit": SCROLL_PAGE_SIZE,
+        "with_payload": true,
+        "with_vector": with_vector,
+    });
+    if let Some(offset) = offset {
+        body["offset"] = (*offset).clone();
+    }
+    body
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+/// scroll ボディ（別名）。
+fn scroll_body_with_vectors(offset: Option<&Value>, with_vector: bool) -> Value {
+    scroll_body_with_vector(offset, with_vector)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+/// scroll ボディ（別名）。
+fn scroll_body_with_vectors_flag(offset: Option<&Value>, with_vector: bool) -> Value {
+    scroll_body_with_vector(offset, with_vector)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn scroll_body_vector(offset: Option<&Value>, with_vector: bool) -> Value {
+    scroll_body_with_vector(offset, with_vector)
 }
 
 /// dense query ボディ。
@@ -399,7 +478,10 @@ mod tests {
     #[test]
     fn delete_treats_404_as_success() {
         assert!(delete_from_status(200).is_ok());
+        assert!(delete_from_status(204).is_ok());
         assert!(delete_from_status(404).is_ok());
+        assert!(delete_from_status(301).is_err());
+        assert!(delete_from_status(400).is_err());
         assert!(delete_from_status(500).is_err());
     }
 

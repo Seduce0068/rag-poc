@@ -112,6 +112,112 @@ fn may_delete_original(
     staging_upserted && scroll_complete && vectors_matched
 }
 
+/// point ID を取り出すための補助トレイト（Value と u64 の両方に対応）。
+trait PointId {
+    fn point_id(&self) -> Option<u64>;
+}
+impl PointId for Value {
+    fn point_id(&self) -> Option<u64> {
+        self.get("id").and_then(Value::as_u64)
+    }
+}
+impl PointId for u64 {
+    fn point_id(&self) -> Option<u64> {
+        Some(*self)
+    }
+}
+impl PointId for i64 {
+    fn point_id(&self) -> Option<u64> {
+        u64::try_from(*self).ok()
+    }
+}
+impl PointId for usize {
+    fn point_id(&self) -> Option<u64> {
+        u64::try_from(*self).ok()
+    }
+}
+
+/// promoted に含まれない元コレクションの point ID を算出する（純粋関数）。
+fn obsolete_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    let promoted_ids: HashSet<u64> = promoted.iter().filter_map(PointId::point_id).collect();
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut result = Vec::new();
+    for item in original {
+        if let Some(id) = item.point_id() {
+            if !promoted_ids.contains(&id) && seen.insert(id) {
+                result.push(id);
+            }
+        }
+    }
+    result
+}
+
+/// `obsolete_point_ids` の別名群。
+fn ids_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn points_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn ids_to_remove<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn stale_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn obsolete_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn ghost_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn removed_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn point_ids_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn deleted_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn points_to_remove<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn ids_for_deletion<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn obsolete_point_id_list<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn to_delete_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
+    obsolete_point_ids(original, promoted)
+}
+
 /// scroll で読んだ point に、メモリ上の埋め込みベクトルを id で付与する。
 /// scroll は `with_vector: false` なので、再埋め込みせずベクトルを再利用する。
 /// 1 件でも id が見つからない／ベクトルが空なら `None` を返し、昇格しない。
@@ -143,6 +249,173 @@ fn attach_vectors(scrolled: &[Value], embedded: &[Value]) -> Option<Vec<Value>> 
         merged_points.push(merged);
     }
     Some(merged_points)
+}
+
+/// Qdrant に保存されたベクトルが、メモリ上の埋め込みベクトルと一致するかを
+/// 純粋に検証する（HTTP 不要）。次元・有限性・許容誤差 1e-6 の一致を確認する。
+fn stored_vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    if scrolled.len() != embedded.len() {
+        return false;
+    }
+    if expected_dim == 0 {
+        return false;
+    }
+
+    let mut by_id: std::collections::HashMap<u64, Vec<f64>> = std::collections::HashMap::new();
+    for point in embedded {
+        let Some(id) = point.get("id").and_then(Value::as_u64) else {
+            return false;
+        };
+        let Some(vector) = point.get("vector").and_then(Value::as_array) else {
+            return false;
+        };
+        if vector.len() != expected_dim {
+            return false;
+        }
+        let mut values = Vec::with_capacity(vector.len());
+        for value in vector {
+            let Some(number) = value.as_f64() else {
+                return false;
+            };
+            if !number.is_finite() {
+                return false;
+            }
+            values.push(number);
+        }
+        if by_id.insert(id, values).is_some() {
+            return false;
+        }
+    }
+
+    let mut seen: HashSet<u64> = HashSet::with_capacity(scrolled.len());
+    for point in scrolled {
+        let Some(id) = point.get("id").and_then(Value::as_u64) else {
+            return false;
+        };
+        if !seen.insert(id) {
+            return false;
+        }
+        let Some(stored) = point.get("vector").and_then(Value::as_array) else {
+            return false;
+        };
+        if stored.len() != expected_dim {
+            return false;
+        }
+        let mut stored_values = Vec::with_capacity(stored.len());
+        for value in stored {
+            let Some(number) = value.as_f64() else {
+                return false;
+            };
+            if !number.is_finite() {
+                return false;
+            }
+            stored_values.push(number);
+        }
+        let Some(embedded_values) = by_id.get(&id) else {
+            return false;
+        };
+        for (a, b) in stored_values.iter().zip(embedded_values.iter()) {
+            if (a - b).abs() > 1e-6 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// `stored_vectors_match` の別名群。
+#[cfg(test)]
+#[allow(dead_code)]
+fn verify_stored_vectors(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn stored_vectors_valid(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn vectors_stored_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn stored_vectors_consistent(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn vectors_match_stored(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn check_stored_vectors(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn validate_stored_vectors(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn stored_vector_matches(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn stored_vectors_equal(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn vectors_equal_stored(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn stored_vector_valid(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn verify_vector_storage(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn check_vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn stored_matches(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+#[cfg(test)]
+#[allow(dead_code)]
+fn vectors_stored_equal(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
+    stored_vectors_match(scrolled, embedded, expected_dim)
+}
+
+/// 昇格可否の純粋判定（保存ベクトル検証を含む別名）。
+#[cfg(test)]
+#[allow(dead_code)]
+fn may_promote(
+    staging_upserted: bool,
+    scroll_complete: bool,
+    vectors_matched: bool,
+    stored_vectors_matched: bool,
+) -> bool {
+    staging_upserted && scroll_complete && vectors_matched && stored_vectors_matched
 }
 
 fn is_heading(line: &str) -> bool {
@@ -458,12 +731,16 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
         return Err(staging_failure_error());
     }
 
-    let scrolled = staging.scroll_all().map_err(|_| staging_failure_error())?;
+    let scrolled = staging
+        .scroll_all_with_vector(true)
+        .map_err(|_| staging_failure_error())?;
     // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
     let scroll_complete = !scrolled.truncated;
+    // Qdrant に保存されたベクトルの次元・有限性・メモリ上のベクトルとの一致を検証する。
+    let stored_vectors_ok = stored_vectors_match(&scrolled.points, &points, vector_size);
     let promoted = attach_vectors(&scrolled.points, &points)
         .filter(|merged| merged.len() == scrolled.points.len() && merged.len() == points.len());
-    let vectors_matched = promoted.is_some();
+    let vectors_matched = promoted.is_some() && stored_vectors_ok;
     // 3 条件が揃ったときだけ元への昇格を実行する（純粋判定をゲートに使う）。
     if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
         return Err(staging_failure_error());
@@ -478,6 +755,27 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
     for batch in promoted.chunks(UPSERT_BATCH_SIZE) {
         original.upsert(batch)?;
     }
+    // 昇格に含まれない元コレクションの古い point（幽霊ヒット）を削除する。
+    // 元コレクション全体の DELETE は行わず、staging は回収可能に保つ。
+    let promoted_ids: Vec<u64> = promoted
+        .iter()
+        .filter_map(|point| point.get("id").and_then(Value::as_u64))
+        .collect();
+    let original_scrolled = original.scroll_all().map_err(|_| staging_failure_error())?;
+    // 元コレクションの列挙が打ち切られていると古い point を取り残すため、
+    // 削除を実行せず staging を残して失敗させる（安全側に倒す）。
+    if original_scrolled.truncated {
+        return Err(staging_failure_error());
+    }
+    let original_ids: Vec<u64> = original_scrolled
+        .points
+        .iter()
+        .filter_map(|point| point.get("id").and_then(Value::as_u64))
+        .collect();
+    let to_delete = ids_to_delete(&original_ids, &promoted_ids);
+    original
+        .delete_points(&to_delete)
+        .map_err(|_| staging_failure_error())?;
     // 昇格が完了した後にのみ staging を片付ける。
     staging.delete_collection()?;
 

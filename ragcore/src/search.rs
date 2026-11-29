@@ -577,7 +577,9 @@ pub fn apply_rerank_scores(
     let extracted = extract_json(content)?;
     let target_count = max_docs.min(points.len());
     if target_count == 0 {
-        return Some(true);
+        // 再ランク対象が無い場合は未実施扱い（None）とし、
+        // 呼び出し側の default layers 適用に任せる。
+        return None;
     }
 
     let strict_1based = normalize_rerank_style(style) == "strict";

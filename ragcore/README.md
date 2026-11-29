@@ -17,7 +17,7 @@ stale_after: "2027-02-28T00:00:00+09:00"
 
 `ragcore` は llama.cpp (llama-server) + Qdrant を使う RAG を Rust だけで実装した crate です。
 `unsafe` は使用していません。依存は `serde` / `serde_json` / `sha2` / `blake2` /
-`reqwest` / `clap` / `url` / `chrono` です。
+`reqwest` / `clap` / `url` / `time` です。
 
 ## CLI サブコマンド
 
@@ -34,10 +34,11 @@ ragcore/target/debug/ragcore evaluate --qrels qrels.json --output eval-results.j
 
 stdin JSON の op モードも後方互換で残しています。
 
-`hybrid-rerank` は opencodeGO の chat で上位 `RAG_RERANK_MAX_DOCS` 件を再スコアします
-（`RAG_CLOUD_CHAT_ENABLED=1` 必須、样式は `RAG_RERANK_PROMPT_STYLE=strict|legacy`）。
+`hybrid-rerank` は上位 `RAG_RERANK_MAX_DOCS` 件を chat で再スコアします
+（既定はローカル llama.cpp、`RAG_CLOUD_CHAT_ENABLED=1` のとき opencodeGO。
+样式は `RAG_RERANK_PROMPT_STYLE=strict|legacy`）。
 LLM 失敗時は元順・元スコアへフォールバックし、全件に 5 層スコアを付与します。
-回答生成は `query --json` の `answer` / `sources` / `answer_error` で返します（cloud chat のみ）。
+回答生成は `query --json` の `answer` / `sources` / `answer_error` で返します。
 クラウド埋め込みは opt-in で利用可能で、429 / 500 / 502 / 503 / 504 の
 リトライとハイブリッド検索の部分失敗の構造化記録（`query --json` のトップレベル `errors` 配列）を実装済みです。
 コーパスは既定でリポジトリ配下のみ（`RAG_ALLOW_EXTERNAL_CORPUS=1` で外部許可、
@@ -52,7 +53,7 @@ echo '{"op":"chunk","text":"あいうえおかきく","chunk_size":3,"overlap":1
 # => ["あいう","うえお","おかき","きく"]
 ```
 
-失敗時は `{"error":"..."}` を stdout に出力し、終了コード 1 で終了します。
+失敗時は `{"error":"..."}` を stderr に出力し、終了コード 1 で終了します。
 
 ## op 一覧
 
