@@ -341,7 +341,9 @@ pub fn search(
             }
             (ranked, keyword_truncated)
         }
-        _ => unreachable!(),
+        // 事前検証 (SEARCH_MODES.contains) を通過した値だけがここに到達するが、
+        // モード追加時の更新漏れで panic しないよう明示エラーで防御する。
+        _ => return Err(format!("unknown search mode: {mode}")),
     };
     let mut hits: Vec<Value> = points.iter().map(to_hit).collect();
     if truncated {
@@ -454,6 +456,13 @@ mod tests {
     fn unknown_mode_is_rejected() {
         let config = test_config();
         assert!(search(&config, "q", "bogus", 10).is_err());
+    }
+
+    #[test]
+    fn unknown_mode_returns_explicit_error() {
+        let config = test_config();
+        let error = search(&config, "q", "bogus", 10).unwrap_err();
+        assert_eq!(error, "unknown search mode: bogus");
     }
 
     #[test]

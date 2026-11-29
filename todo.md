@@ -29,15 +29,10 @@ status: draft
 - [ ] **成功回答へのエラー用マスカー適用をやめ、ログ境界を共通化** — `query.rs:244-247`, `main.rs:63-65` / R4-OB / 正当な URL が壊れ、パスが漏れる
 - [ ] **evaluate::run の統合テストと CI op カバレッジを追加** — `evaluate.rs:43-155`, `ci.yml:25-26` / R3-TQ / 評価本体が未テスト
 - [ ] **lib.rs をファサードへ縮小しドメインモジュールへ分離** — `lib.rs:10-591` / R1-AR / 責務と変更波及が不明確
-- [ ] **`fingerprint` にパス・本文境界を含める** — `lib.rs:248-257` / R3-IV / 本文再割り当てを検出できない
-
-- [ ] **クイックスタートのコーパス指定を明示** — `README.md:17-33`, `config.rs:230`, `ingest.rs:187-196` / R5-DC / 既定パスが実在せず初回 ingest が失敗する
 - [ ] **rerank 失敗と回答生成失敗の説明を分離** — `README.md:46-51`, `query.rs:292-315` / R5-DC / errors と answer_error の別経路が誤解される
 - [ ] **OKF メタデータ（status / stale_after / verified.at）を現行スキーマへ修正** — `ragcore/README.md:9`, `PENDING.md:11-16`, `SECURITY.md:12-13` / R5-DC
 - [ ] **PENDING.md の現行 CI 説明を更新** — `PENDING.md:34-38,60-76`, `ci.yml:16-29` / R5-DC / Python ゲートが現行と誤記
 - [ ] **`docs/reference.md` の usage 記録に関する矛盾を解消** — `docs/reference.md:382-386,408-431` / R5-DC
-- [ ] **`unreachable!()` を明示エラーへ置換** — `query.rs:320` / R1-ST / 列挙追加時に panic
-- [ ] **`scripts/__pycache__/*.pyc` の孤立バイナリを削除** — `scripts/__pycache__/check_eval_results.cpython-314.pyc` / R1-ST / ソースが公開リポジトリに無い
 - [ ] **CI に `cargo fmt --check` と `cargo clippy -D warnings` を追加** — `ci.yml:19-27`, `CONTRIBUTING.md:29-36` / R4-DP
 - [ ] **CI に cargo audit / cargo deny を追加** — `ci.yml:16-29` / R4-DP / 未保守依存を検出できない
 - [ ] **reqwest を `rustls-tls` へ変更し OpenSSL 依存を排除** — `Cargo.toml:12` / R4-DP
@@ -58,6 +53,7 @@ status: draft
 
 ## 完了
 
+- [x] fingerprint 境界・unreachable 置換・孤立 pyc 削除とクイックスタート修正（141 tests）
 - [x] staging 重複 ID 拒否・埋め込み index 検証・LLM スコア不全扱いを修正（133 tests）
 - [x] 検証済み Endpoint 型を全 HTTP アダプタへ適用（redirect 無効化含む / 120 tests）
 - [x] `--recreate` を staging コレクション方式へ変更（116 tests）

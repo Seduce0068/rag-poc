@@ -16,6 +16,7 @@ llama-server -m ~/models/ruri-F16.gguf --embedding --port 8090 --host 127.0.0.1 
 
 ```bash
 cargo build --manifest-path ragcore/Cargo.toml
+export RAG_CORPUS_DIR=corpus-subset
 export LLAMA_SERVER_URL=http://127.0.0.1:8090
 export QDRANT_URL=http://127.0.0.1:6333
 export EMBED_MODEL=kun432/cl-nagoya-ruri-base

@@ -245,14 +245,18 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// パス文字列でソートし、本文バイトを連結した SHA-256 hex と件数を返す。
+/// パス文字列でソートし、各エントリの path 長・path・本文長・本文を順に
+/// hasher に更新した SHA-256 hex と件数を返す。
 pub fn corpus_fingerprint(paths: &[(String, Vec<u8>)]) -> CorpusFingerprint {
     let mut ordered: Vec<&(String, Vec<u8>)> = paths.iter().collect();
     ordered.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut hasher = Sha256::new();
     let mut count = 0;
-    for (_, body) in ordered {
+    for (path, body) in ordered {
+        hasher.update((path.len() as u64).to_le_bytes());
+        hasher.update(path.as_bytes());
+        hasher.update((body.len() as u64).to_le_bytes());
         hasher.update(body.as_slice());
         count += 1;
     }
@@ -671,6 +675,19 @@ mod tests {
         assert_eq!(forward.count, 2);
         assert_eq!(forward.sha256.len(), 64);
         assert_eq!(forward.sha256, reversed.sha256);
+    }
+
+    #[test]
+    fn fingerprint_detects_body_boundary_change() {
+        let left = corpus_fingerprint(&[
+            ("a.md".to_string(), b"ab".to_vec()),
+            ("b.md".to_string(), b"c".to_vec()),
+        ]);
+        let right = corpus_fingerprint(&[
+            ("a.md".to_string(), b"a".to_vec()),
+            ("b.md".to_string(), b"bc".to_vec()),
+        ]);
+        assert_ne!(left.sha256, right.sha256);
     }
 
     #[test]
