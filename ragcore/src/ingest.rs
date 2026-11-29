@@ -3,11 +3,12 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::config::Config;
+use crate::config::{Config, INGEST_CHECKPOINT_FILE};
 use crate::embedder::{use_cloud_embedder, Embedder};
 use crate::qdrant::QdrantClient;
 
@@ -71,6 +72,128 @@ pub fn point_id(source: &str, chunk_index: u64) -> u64 {
 const EMBED_BATCH_SIZE: usize = 16;
 const UPSERT_BATCH_SIZE: usize = 64;
 const HEADING_RE: &str = "#";
+const CHECKPOINT_VERSION: u64 = 1;
+
+/// チェックポイントのキー = `source + "\0" + 本文 SHA-256 hex`。
+/// `crate::corpus_fingerprint` のハッシュ手順（長さ付き path + 本文）を
+/// 1 エントリに適用して再利用する。本文が 1 文字でも変わればキーが変わる。
+pub fn checkpoint_key(source: &str, text: &str) -> String {
+    let fingerprint = crate::corpus_fingerprint(&[(source.to_string(), text.as_bytes().to_vec())]);
+    format!("{source}\0{}", fingerprint.sha256)
+}
+
+/// チャンク point からチェックポイントキーを作る（本文は payload.text）。
+fn point_checkpoint_key(point: &Value) -> Option<String> {
+    let source = point["payload"]["source"].as_str()?;
+    let text = point["payload"]["text"].as_str()?;
+    Some(checkpoint_key(source, text))
+}
+
+/// チェックポイント JSON を読み、壊れていれば `None`（fail-open＝全量に戻す）。
+/// 失敗の詳細はログに出さない（パス・内容を漏らさないため）。
+fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
+    let text = fs::read_to_string(path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    if value.get("version").and_then(Value::as_u64) != Some(CHECKPOINT_VERSION) {
+        return None;
+    }
+    let entries = value.get("keys")?.as_array()?;
+    let mut keys = HashSet::with_capacity(entries.len());
+    for entry in entries {
+        keys.insert(entry.as_str()?.to_string());
+    }
+    Some(keys)
+}
+
+/// 一時ファイルへ書き、flush + sync + rename で原子的に置換する。
+/// コーパス内ではなくリポジトリ内の出力先に置くため、コーパスは汚さない。
+fn write_checkpoint_atomic(path: &Path, keys: &HashSet<String>) -> Result<(), String> {
+    let mut sorted: Vec<&String> = keys.iter().collect();
+    sorted.sort();
+    let values: Vec<&str> = sorted.iter().map(|key| key.as_str()).collect();
+    let text = serde_json::to_string(&json!({
+        "version": CHECKPOINT_VERSION,
+        "keys": values,
+    }))
+    .map_err(|_| "checkpoint serialization failed".to_string())?;
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|_| "checkpoint directory create failed".to_string())?;
+    }
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("checkpoint");
+    let temp = path.with_file_name(format!(".{name}.tmp"));
+    {
+        let mut file =
+            fs::File::create(&temp).map_err(|_| "checkpoint temp create failed".to_string())?;
+        file.write_all(text.as_bytes())
+            .map_err(|_| "checkpoint temp write failed".to_string())?;
+        file.flush()
+            .map_err(|_| "checkpoint temp flush failed".to_string())?;
+        file.sync_all()
+            .map_err(|_| "checkpoint temp sync failed".to_string())?;
+    }
+    fs::rename(&temp, path).map_err(|_| "checkpoint rename failed".to_string())
+}
+
+/// 差分対象だけを残す。チェックポイントが読めなかった場合は全件を対象にする
+/// （fail-open）。キーが取れない point も安全側で再埋め込み対象にする。
+fn filter_unchanged(points: &[Value], checkpoint: Option<&HashSet<String>>) -> Vec<Value> {
+    let Some(done) = checkpoint else {
+        return points.to_vec();
+    };
+    points
+        .iter()
+        .filter(|point| {
+            point_checkpoint_key(point)
+                .map(|key| !done.contains(&key))
+                .unwrap_or(true)
+        })
+        .cloned()
+        .collect()
+}
+
+/// 現在の point 群からチェックポイントのキー集合を作る（欠損キーは除外）。
+fn current_keys(points: &[Value]) -> HashSet<String> {
+    points.iter().filter_map(point_checkpoint_key).collect()
+}
+
+/// チェックポイントの既定パス。リポジトリ内の `ragcore/target/` 配下に置き、
+/// コーパス dir（外部 opt-in の可能性がある）には一切書き込まない。
+fn default_checkpoint_path() -> PathBuf {
+    crate::config::repo_root()
+        .join("ragcore")
+        .join("target")
+        .join(INGEST_CHECKPOINT_FILE)
+}
+
+/// 埋め込み対象バッチをまとめて embed し、point に vector を設定する。
+fn embed_points(embedder: &Embedder, config: &Config, batch: &mut [Value]) -> Result<(), String> {
+    let texts: Vec<String> = batch
+        .iter()
+        .map(|point| {
+            point["payload"]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect();
+    let inputs: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let vectors = embedder.embed(
+        &inputs,
+        Some(&config.embed_prefix_passage),
+        crate::embedder::validate_dim_for(config),
+    )?;
+    if vectors.len() != batch.len() {
+        return Err("embedded vector count mismatch".to_string());
+    }
+    for (point, vector) in batch.iter_mut().zip(vectors) {
+        point["vector"] = json!(vector);
+    }
+    Ok(())
+}
 
 /// 文件内容・パス・認証情報を出さずに、失敗件数だけを伝える固定文言。
 fn read_dir_error(count: usize) -> String {
@@ -577,6 +700,26 @@ fn resolved_vector_size(config: &Config) -> usize {
 }
 
 pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Result<(), String> {
+    let checkpoint_path = config.ingest_checkpoint.then(default_checkpoint_path);
+    run_with_checkpoint(
+        config,
+        corpus_dir,
+        recreate,
+        yes,
+        checkpoint_path.as_deref(),
+    )
+}
+
+/// チェックポイントの出力先を直接指定できる ingest 本体。
+/// `None` を渡すとチェックポイント機能を明示的に無効化する（`run` は
+/// `config.ingest_checkpoint` が有効なときだけ既定パスを渡す）。
+pub fn run_with_checkpoint(
+    config: &Config,
+    corpus_dir: &Path,
+    recreate: bool,
+    yes: bool,
+    checkpoint_path: Option<&Path>,
+) -> Result<(), String> {
     // 旧 Python resolve_corpus_dir() 相当の範囲制限。main.rs は --corpus-dir の
     // 上書き値を config.corpus_dir へ反映してから渡すため、実効パスをここで検証
     // すれば環境変数由来・CLI 上書き由来の両方をカバーできる。
@@ -610,38 +753,73 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
         config.qdrant_timeout_secs,
     );
 
-    for batch in points.chunks_mut(EMBED_BATCH_SIZE) {
-        let texts: Vec<String> = batch
-            .iter()
-            .map(|point| {
-                point["payload"]["text"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string()
-            })
-            .collect();
-        let inputs: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let vectors = embedder.embed(
-            &inputs,
-            Some(&config.embed_prefix_passage),
-            crate::embedder::validate_dim_for(config),
-        )?;
-        if vectors.len() != batch.len() {
-            return Err("embedded vector count mismatch".to_string());
+    // チェックポイントは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
+    // `--recreate` は staging で全 point のベクトル照合を fail-close で行うため、
+    // 未変更チャンクの埋め込みをスキップすると検証契約が変わる。recreate は
+    // 従来どおり全件再埋め込みし、完了時にチェックポイントを全キーで更新する。
+    let checkpoint_enabled = checkpoint_path.is_some() && config.ingest_checkpoint;
+    let mut use_checkpoint = checkpoint_enabled && !recreate;
+    if use_checkpoint {
+        // チェックポイントだけが残り Qdrant 側のコレクションが消えている場合、
+        // 全件スキップして空コレクションを作らないよう無視する。
+        match original.collection_exists() {
+            Ok(true) => {}
+            Ok(false) => {
+                eprintln!("[ingest] checkpoint ignored: collection is missing");
+                use_checkpoint = false;
+            }
+            Err(_) => {
+                eprintln!("[ingest] checkpoint ignored: collection check failed");
+                use_checkpoint = false;
+            }
         }
-        for (point, vector) in batch.iter_mut().zip(vectors) {
-            point["vector"] = json!(vector);
+    }
+    let checkpoint = if use_checkpoint {
+        // use_checkpoint が真なら path は必ず Some。
+        let path = checkpoint_path.expect("checkpoint path is required when enabled");
+        let loaded = read_checkpoint(path);
+        if loaded.is_none() {
+            eprintln!("[ingest] checkpoint ignored: full re-ingest");
         }
+        loaded
+    } else {
+        None
+    };
+    let total = points.len();
+    let updated_keys = if checkpoint_enabled {
+        // チェックポイント更新用のキーは元の points 全件から作る。
+        current_keys(&points)
+    } else {
+        HashSet::new()
+    };
+    let mut embedded = if use_checkpoint {
+        filter_unchanged(&points, checkpoint.as_ref())
+    } else {
+        points
+    };
+    let skipped = total - embedded.len();
+    eprintln!("[ingest] embed={} skipped={}", embedded.len(), skipped);
+
+    for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
+        embed_points(&embedder, config, batch)?;
     }
 
     if !recreate {
         if !original.collection_exists()? {
             original.create_collection(vector_size)?;
         }
-        for batch in points.chunks(UPSERT_BATCH_SIZE) {
+        // 未変更チャンクは Qdrant 側に残っているため upsert しない。
+        for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
             original.upsert(batch)?;
         }
-        eprintln!("[ingest] done: {} points", points.len());
+        if checkpoint_enabled {
+            let path = checkpoint_path.expect("checkpoint path is required when enabled");
+            if let Err(err) = write_checkpoint_atomic(path, &updated_keys) {
+                // チェックポイントは最適化なので、書き込み失敗で ingest は止めない。
+                eprintln!("[ingest] checkpoint write skipped: {err}");
+            }
+        }
+        eprintln!("[ingest] done: {} points", total);
         return Ok(());
     }
 
@@ -664,7 +842,7 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
         .map_err(|_| staging_failure_error())?;
 
     let mut staging_upserted = true;
-    for batch in points.chunks(UPSERT_BATCH_SIZE) {
+    for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
         if staging.upsert(batch).is_err() {
             staging_upserted = false;
             break;
@@ -680,9 +858,9 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
     // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
     let scroll_complete = !scrolled.truncated;
     // Qdrant に保存されたベクトルの次元・有限性・メモリ上のベクトルとの一致を検証する。
-    let stored_vectors_ok = stored_vectors_match(&scrolled.points, &points, vector_size);
-    let promoted = attach_vectors(&scrolled.points, &points)
-        .filter(|merged| merged.len() == scrolled.points.len() && merged.len() == points.len());
+    let stored_vectors_ok = stored_vectors_match(&scrolled.points, &embedded, vector_size);
+    let promoted = attach_vectors(&scrolled.points, &embedded)
+        .filter(|merged| merged.len() == scrolled.points.len() && merged.len() == embedded.len());
     let vectors_matched = promoted.is_some() && stored_vectors_ok;
     // 3 条件が揃ったときだけ元への昇格を実行する（純粋判定をゲートに使う）。
     if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
@@ -722,7 +900,13 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
     // 昇格が完了した後にのみ staging を片付ける。
     staging.delete_collection()?;
 
-    eprintln!("[ingest] done: {} points (recreated)", points.len());
+    if checkpoint_enabled {
+        let path = checkpoint_path.expect("checkpoint path is required when enabled");
+        if let Err(err) = write_checkpoint_atomic(path, &updated_keys) {
+            eprintln!("[ingest] checkpoint write skipped: {err}");
+        }
+    }
+    eprintln!("[ingest] done: {} points (recreated)", total);
     Ok(())
 }
 
@@ -735,6 +919,8 @@ mod tests {
         Config {
             corpus_dir: PathBuf::from("docs"),
             allow_external_corpus: false,
+            ingest_checkpoint: false,
+            chat_session_id: "ragcore-session".to_string(),
             collection: "c".to_string(),
             llama_server_url: "http://127.0.0.1:8090".to_string(),
             llama_chat_url: "http://127.0.0.1:8090".to_string(),
@@ -961,5 +1147,96 @@ mod tests {
         let mut broken = embedded.clone();
         broken[0]["vector"] = json!([]);
         assert!(attach_vectors(&scrolled, &broken).is_none());
+    }
+
+    /// キーは source と本文の両方に依存し、本文が 1 文字変われば変わる。
+    #[test]
+    fn checkpoint_key_changes_when_body_changes() {
+        let source = "docs/a.md";
+        let key = checkpoint_key(source, "本文です");
+        assert_eq!(key, checkpoint_key(source, "本文です"));
+        // 同一本文・別 source は別キー。
+        assert_ne!(key, checkpoint_key("docs/b.md", "本文です"));
+        // 本文変更でキーが変わる（差分投入の検出条件）。
+        assert_ne!(key, checkpoint_key(source, "本文でした"));
+        // キーには source と SHA-256 hex（64 文字）が含まれる。
+        let (prefix, digest) = key.split_once('\0').unwrap();
+        assert_eq!(prefix, source);
+        assert_eq!(digest.len(), 64);
+        assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    /// 壊れたチェックポイントは無視され、全件が再埋め込み対象になる（fail-open）。
+    #[test]
+    fn corrupted_checkpoint_is_ignored_and_all_points_are_reembedded() {
+        let dir = std::env::temp_dir().join("ragcore-checkpoint-corrupt-test");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join(INGEST_CHECKPOINT_FILE);
+        fs::write(&path, "{not valid json").unwrap();
+        assert!(read_checkpoint(&path).is_none());
+
+        let point = json!({
+            "id": 1u64,
+            "payload": { "source": "docs/a.md", "text": "本文です" },
+            "vector": Vec::<f64>::new(),
+        });
+        let all = filter_unchanged(
+            std::slice::from_ref(&point),
+            read_checkpoint(&path).as_ref(),
+        );
+        assert_eq!(all.len(), 1, "壊れたファイルでは全件を再投入する");
+
+        // 正しいファイルなら既知キーはスキップされる。
+        let key = point_checkpoint_key(&point).unwrap();
+        let valid = json!({ "version": CHECKPOINT_VERSION, "keys": [key] });
+        fs::write(&path, valid.to_string()).unwrap();
+        let done = read_checkpoint(&path).unwrap();
+        assert!(filter_unchanged(&[point], Some(&done)).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// バージョン違反・不正エントリも壊れたチェックポイントとして扱う。
+    #[test]
+    fn read_checkpoint_rejects_wrong_version_and_bad_entries() {
+        let dir = std::env::temp_dir().join("ragcore-checkpoint-version-test");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join(INGEST_CHECKPOINT_FILE);
+        for text in [
+            json!({ "version": 0, "keys": [] }).to_string(),
+            json!({ "version": CHECKPOINT_VERSION, "keys": [123] }).to_string(),
+            json!({ "version": CHECKPOINT_VERSION }).to_string(),
+            String::new(),
+        ] {
+            fs::write(&path, &text).unwrap();
+            assert!(read_checkpoint(&path).is_none(), "input: {text}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 一時ファイル＋rename で原子的に置換され、残骸が残らない。
+    #[test]
+    fn write_checkpoint_atomic_replaces_without_temp_leftover() {
+        let dir = std::env::temp_dir().join("ragcore-checkpoint-atomic-test");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("nested").join(INGEST_CHECKPOINT_FILE);
+        let first: HashSet<String> = [checkpoint_key("a.md", "old")].into_iter().collect();
+        write_checkpoint_atomic(&path, &first).unwrap();
+        let second: HashSet<String> = [checkpoint_key("a.md", "new")].into_iter().collect();
+        write_checkpoint_atomic(&path, &second).unwrap();
+        let loaded = read_checkpoint(&path).unwrap();
+        assert_eq!(loaded, second);
+        let temp = path.with_file_name(format!(".{INGEST_CHECKPOINT_FILE}.tmp"));
+        assert!(!temp.exists(), "一時ファイルが残っていないこと");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// チェックポイントが有効なときの既定パスはコーパス外（ragcore/target/）にある。
+    #[test]
+    fn default_checkpoint_path_is_under_repo_target_not_corpus() {
+        let path = default_checkpoint_path();
+        assert!(path.ends_with(INGEST_CHECKPOINT_FILE));
+        assert!(path.components().any(|c| c.as_os_str() == "target"));
+        let corpus = crate::config::repo_root().join("docs");
+        assert!(!path.starts_with(corpus));
     }
 }

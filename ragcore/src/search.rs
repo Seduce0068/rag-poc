@@ -176,10 +176,14 @@ pub fn rrf_fuse(rankings: &[Vec<Value>], top_k: usize) -> Vec<Value> {
     for ranking in rankings {
         for (index, point) in ranking.iter().enumerate() {
             let rank = index + 1;
-            let key = point
-                .get("id")
-                .map(Value::to_string)
-                .unwrap_or_else(|| "null".to_string());
+            // Python の str(id) 相当に正規化する。Value::to_string は文字列 ID を
+            // 引用符付き JSON にしてしまい、数値 ID と別キーになるため。
+            let key = match point.get("id") {
+                Some(Value::String(value)) => value.clone(),
+                Some(Value::Number(value)) => value.to_string(),
+                Some(Value::Null) | None => "null".to_string(),
+                Some(value) => value.to_string(),
+            };
             *scores.entry(key.clone()).or_insert(0.0) += 1.0 / (RRF_K + rank as f64);
             items.entry(key).or_insert_with(|| point.clone());
         }

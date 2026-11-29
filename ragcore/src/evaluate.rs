@@ -484,6 +484,8 @@ where
                 .iter()
                 .map(|hit| hit["source"].as_str().unwrap_or_default().to_string())
                 .collect();
+            // simple_queries の expected は検索語（qrels.json の Semantics）なので
+            // 部分一致を維持する。heldout のファイル名照合（source_matches）とは別契約。
             let matched: Vec<String> = sources
                 .iter()
                 .filter(|source| {
@@ -635,6 +637,8 @@ mod tests {
             llama_chat_url: "http://127.0.0.1:8090".to_string(),
             qdrant_url: "http://127.0.0.1:6333".to_string(),
             allow_remote_endpoints: false,
+            ingest_checkpoint: false,
+            chat_session_id: "ragcore-session".to_string(),
             allowed_endpoint_hosts: Vec::new(),
             embed_model: "qwen2.5:3b".to_string(),
             chat_model: "qwen2.5:3b".to_string(),

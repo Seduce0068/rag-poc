@@ -231,7 +231,6 @@ fn retry_after(value: &str) -> Option<Duration> {
         .parse::<u64>()
         .ok()
         .map(|secs| Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)))
-        .or(Some(Duration::from_secs(MAX_RETRY_AFTER_SECS)))
 }
 
 /// retry ログの op 定数。固定文字列のみを使い、入力値を文字列として受け取らない。
@@ -978,6 +977,8 @@ mod tests {
             llama_chat_url: "http://127.0.0.1:8090".to_string(),
             qdrant_url: "http://127.0.0.1:6333".to_string(),
             allow_remote_endpoints: true,
+            ingest_checkpoint: false,
+            chat_session_id: "ragcore-session".to_string(),
             allow_external_corpus: false,
             allowed_endpoint_hosts: vec!["example.invalid".to_string()],
             embed_model: "qwen2.5:3b".to_string(),
@@ -1436,10 +1437,7 @@ mod tests {
         assert_eq!(retry_backoff(2).as_secs_f64(), 1.0);
         assert_eq!(retry_backoff(3).as_secs_f64(), 2.0);
         assert_eq!(retry_after("7"), Some(Duration::from_secs(7)));
-        assert_eq!(
-            retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
-            Some(Duration::from_secs(MAX_RETRY_AFTER_SECS))
-        );
+        assert_eq!(retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
     }
 
     #[test]

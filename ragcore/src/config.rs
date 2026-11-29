@@ -4,6 +4,10 @@ use std::env;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
+/// チェックポイントファイルの既定名（リポジトリ内の出力先に置く）。
+/// コーパス内には置かないため、コーパスの fingerprint には影響しない。
+pub const INGEST_CHECKPOINT_FILE: &str = "ingest-checkpoint.json";
+
 /// opencodeGO（クラウド）の設定。既定では一切有効化されない。
 #[derive(Clone)]
 pub struct CloudConfig {
@@ -60,6 +64,9 @@ pub struct Config {
     pub corpus_dir: PathBuf,
     /// コーパスディレクトリがリポジトリ外の場合だけ許可する（既定は拒否）。
     pub allow_external_corpus: bool,
+    /// ingest のチェックポイント再開／差分投入（既定は無効・全量再投入）。
+    pub ingest_checkpoint: bool,
+    pub chat_session_id: String,
     pub collection: String,
     pub llama_server_url: String,
     pub llama_chat_url: String,
@@ -255,6 +262,9 @@ impl Config {
         let config = Self {
             corpus_dir: PathBuf::from(env_str("RAG_CORPUS_DIR", "passkey-gateway/docs")),
             allow_external_corpus: env_flag("RAG_ALLOW_EXTERNAL_CORPUS"),
+            // bool なので validate() は不要（値が不正なら単に無効として扱う）。
+            ingest_checkpoint: env_flag("RAG_INGEST_CHECKPOINT"),
+            chat_session_id: env_str("RAG_CHAT_SESSION_ID", "ragcore-session"),
             collection: env_str("RAG_COLLECTION", "rag_poc_docs"),
             llama_server_url,
             llama_chat_url,
@@ -493,6 +503,8 @@ mod tests {
         Config {
             corpus_dir: PathBuf::from("docs"),
             allow_external_corpus: false,
+            ingest_checkpoint: false,
+            chat_session_id: "ragcore-session".to_string(),
             collection: "c".to_string(),
             llama_server_url: "http://127.0.0.1:8090".to_string(),
             llama_chat_url: "http://127.0.0.1:8090".to_string(),
@@ -854,5 +866,23 @@ mod tests {
         let mut config = base();
         config.rerank_max_docs = 0;
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn ingest_checkpoint_flag_is_opt_in_and_env_backed() {
+        // 既定（未設定／"0"）は無効、"1" で有効。bool なので validate() は不要。
+        let previous = env::var_os("RAG_INGEST_CHECKPOINT");
+        env::remove_var("RAG_INGEST_CHECKPOINT");
+        assert!(!env_flag("RAG_INGEST_CHECKPOINT"));
+        env::set_var("RAG_INGEST_CHECKPOINT", "0");
+        assert!(!env_flag("RAG_INGEST_CHECKPOINT"));
+        env::set_var("RAG_INGEST_CHECKPOINT", "1");
+        assert!(env_flag("RAG_INGEST_CHECKPOINT"));
+        // from_env() 経由でも同じ値が読めること（他項目は loopback 既定のため検証通過）。
+        assert!(Config::from_env().unwrap().ingest_checkpoint);
+        match previous {
+            Some(value) => env::set_var("RAG_INGEST_CHECKPOINT", value),
+            None => env::remove_var("RAG_INGEST_CHECKPOINT"),
+        }
     }
 }

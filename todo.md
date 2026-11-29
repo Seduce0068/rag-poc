@@ -26,13 +26,8 @@ status: draft
 ### 優先度: 中
 
 - [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
-- [ ] **ingest にチェックポイント再開／差分投入を opt-in で追加** — `docs/explanation.md:426,105` / discovery
 - [ ] **`--recreate` の削除保証と docs 記述を統一** — `docs/explanation.md:432`, `ingest.rs:707-725` / discovery
 - [ ] **evaluate に usage / レイテンシ / repeat を記録** — `evaluate.rs:576`, `docs/explanation.md:443` / discovery
-- [ ] **chat の session_id を実行単位で設定可能に** — `query.rs:188,344` / discovery / 既定は `ragcore-session` 維持
-- [ ] **`retry_after` の HTTP-date で 60 秒固定待ちを解消** — `cloud.rs:228-235,832-834` / discovery / backoff フォールバック
-- [ ] **RRF の fusion キーを `str(id)` 相当へ正規化** — `search.rs:179` / review
-- [ ] **`simple_queries` の expected 照合を `source_matches` に統一** — `evaluate.rs:487` / review
 - [ ] **`collect_markdown` に走査上限と VCS ディレクトリ除外を追加** — `ingest.rs:430` / review
 - [ ] **`--recreate` 昇格の複数 HTTP 途中失敗を検出可能に** — `ingest.rs:695` / review
 - [ ] **`check_eval_results` にファイルサイズ上限を追加** — `main.rs:324` / review
@@ -47,6 +42,7 @@ status: draft
 
 ## 完了
 
+- [x] ingest チェックポイント（opt-in）・retry_after backoff・chat session_id・RRF キー正規化（184 tests）
 - [x] ingest / query の Embedder を共通モジュールへ集約（178 tests / CI 条件 clippy 0）
 - [x] source_matches 厳格化・loopback mock 統合テスト・マスク拡張・SearchError.attempts 伝播（178 tests）
 - [x] 評価成果物の実効モデル・qrels 厳密化・atomic 書き込み・条件記録、recreate 保存ベクトル検証と古い point 削除（166 tests）
@@ -80,3 +76,4 @@ status: draft
 - `push_error` の mode 無視は旧 Python の dedup 契約（既存テストが明示）のため却下
 - 2026-11-30 2回目バックログ補充: discovery = `hy4-flash-free`、review = `beam-free`（各 10 件、0 USD）
 - qrels 非文字列黙殺と別名関数乱立は既に対応済み（`strict_string_array` / `#[cfg(test)]`）のため却下
+- `simple_queries` の `source_matches` 統一は却下（qrels.json の expected は検索語で heldout のファイル名とは意味が異なるため、部分一致契約を維持）

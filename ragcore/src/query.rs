@@ -185,7 +185,7 @@ fn chat(config: &Config, system: &str, user: &str, temperature: f64) -> Result<S
     let messages = llm_messages(system, user);
     if config.cloud.chat_enabled {
         let client = CloudClient::from_config(config)?;
-        client.chat(&messages, temperature, "ragcore-session")
+        client.chat(&messages, temperature, &config.chat_session_id)
     } else {
         let client = LlamaClient::new(
             &config.llama_chat_endpoint()?,
@@ -341,8 +341,11 @@ pub fn search(
                 if config.cloud.chat_enabled {
                     match CloudClient::from_config(config) {
                         Ok(client) => {
-                            match client.chat(&llm_messages(&system, &user), 0.0, "ragcore-session")
-                            {
+                            match client.chat(
+                                &llm_messages(&system, &user),
+                                0.0,
+                                &config.chat_session_id,
+                            ) {
                                 Ok(content) => {
                                     unchanged = apply_rerank_scores(
                                         &mut ranked,
@@ -428,6 +431,8 @@ mod tests {
             llama_chat_url: "http://127.0.0.1:8090".to_string(),
             qdrant_url: "http://127.0.0.1:6333".to_string(),
             allow_remote_endpoints: false,
+            ingest_checkpoint: false,
+            chat_session_id: "ragcore-session".to_string(),
             allow_external_corpus: false,
             allowed_endpoint_hosts: Vec::new(),
             embed_model: "qwen2.5:3b".to_string(),
