@@ -864,7 +864,7 @@ mod tests {
         assert_eq!(recall_at(&bare, &wrong, 1), 0.0);
 
         // 完全一致は従来どおり成立する。
-        assert_eq!(recall_at(&bare, &vec!["doc.md".to_string()], 1), 1.0);
+        assert_eq!(recall_at(&bare, &["doc.md".to_string()], 1), 1.0);
     }
 
     #[test]
