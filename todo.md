@@ -23,9 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **staging 昇格時の重複 ID を拒否** — `ingest.rs:61-80` / R4 レビュー / 欠落と重複が相殺されると別 ID 欠落が通過し得る
-- [ ] **埋め込みレスポンスの `data[].index` 検証（cloud / llama）** — `cloud.rs:103-139`, `llama.rs:157-179` / R2-ER / out-of-order で文書とベクトルが入れ替わる
-- [ ] **LLM スコア不全時の黙った 0 点化を廃止** — `search.rs:341-346,493-496` / R3-IV, R4-OB / 一部スコアで順序が変わる
 - [ ] **時限・件数の入力検証を `Config::validate` と `search()` へ集約** — `config.rs:254-256`, `query.rs:262-300` / R3-IV, R2-FG / 負 timeout・空質問・rerank_max_docs=0 が通る
 - [ ] **citations_in_range を fail-close 化** — `query.rs:197-220` / R3-IV / `[ 4 ]` や巨大整数が検証を迂回
 - [ ] **docs と Rust CLI の差分を解消** — `docs/reference.md:104-107,122,150-165`, `main.rs:44-50` / R2-FG / 未実装オプションと旧 env が残る
@@ -64,6 +61,7 @@ status: draft
 
 ## 完了
 
+- [x] staging 重複 ID 拒否・埋め込み index 検証・LLM スコア不全扱いを修正（133 tests）
 - [x] 検証済み Endpoint 型を全 HTTP アダプタへ適用（redirect 無効化含む / 120 tests）
 - [x] `--recreate` を staging コレクション方式へ変更（116 tests）
 - [x] ingest の読み取り・チャンク化失敗を fail-close 化（112 tests）

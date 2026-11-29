@@ -244,11 +244,26 @@ fn to_score(value: &Value) -> Option<f64> {
 /// `index/id`（既定 0）を int 化し、`strict_1based` では 1..=expected のみ有効、
 /// legacy では 0 が含まれれば 0-based と推定する。欠損スロットは `None`。
 pub fn parse_scores(raw: &str, expected: usize, strict_1based: bool) -> Vec<Option<f64>> {
+    parse_scores_inner(raw, expected, strict_1based).scores
+}
+
+struct ParsedScores {
+    scores: Vec<Option<f64>>,
+    complete: bool,
+}
+
+/// `parse_scores` と同じ解釈でスコアを組み立て、再ランクに必要な完全性も判定する。
+/// 数値配列は位置を index とみなし、object 配列は `index/id` を index とする。
+fn parse_scores_inner(raw: &str, expected: usize, strict_1based: bool) -> ParsedScores {
+    let incomplete = || ParsedScores {
+        scores: vec![None; expected],
+        complete: false,
+    };
     let data: Value = match serde_json::from_str(raw) {
         Ok(value) => value,
         Err(_) => match extract_json(raw) {
             Some(value) => value,
-            None => return vec![None; expected],
+            None => return incomplete(),
         },
     };
 
@@ -259,7 +274,7 @@ pub fn parse_scores(raw: &str, expected: usize, strict_1based: bool) -> Vec<Opti
             .or_else(|| data.get("items"))
         {
             Some(value) => value.clone(),
-            None => return vec![None; expected],
+            None => return incomplete(),
         }
     } else {
         data
@@ -267,15 +282,23 @@ pub fn parse_scores(raw: &str, expected: usize, strict_1based: bool) -> Vec<Opti
 
     let array = match data.as_array() {
         Some(items) if !items.is_empty() => items,
-        _ => return vec![None; expected],
+        _ => return incomplete(),
     };
 
     // 数値のみの配列は位置そのものをスコアとして扱う（bool は除外）。
     if array.len() == expected && array.iter().all(Value::is_number) {
-        return array
+        let mut complete = true;
+        let scores = array
             .iter()
-            .map(|item| Some(clamp01(item.as_f64().unwrap_or(0.0))))
+            .map(|item| {
+                let score = item.as_f64();
+                if !score.is_some_and(f64::is_finite) {
+                    complete = false;
+                }
+                Some(clamp01(score.unwrap_or(0.0)))
+            })
             .collect();
+        return ParsedScores { scores, complete };
     }
 
     let parsed_indices: Vec<Option<i64>> = array
@@ -303,6 +326,8 @@ pub fn parse_scores(raw: &str, expected: usize, strict_1based: bool) -> Vec<Opti
     let one_based = (strict_1based && !dict_indices.is_empty() && !has_zero) || inferred;
 
     let mut scores: Vec<Option<f64>> = vec![None; expected];
+    let mut seen_indices = HashSet::new();
+    let mut complete = array.len() == expected;
     for (position, item) in array.iter().enumerate() {
         match item {
             Value::Object(_) => {
@@ -312,11 +337,20 @@ pub fn parse_scores(raw: &str, expected: usize, strict_1based: bool) -> Vec<Opti
                     .or_else(|| item.get("value"));
                 let score = match raw_score.and_then(to_score) {
                     Some(score) => score,
-                    None => continue,
+                    None => {
+                        complete = false;
+                        continue;
+                    }
                 };
+                if !score.is_finite() {
+                    complete = false;
+                }
                 let index = match parsed_indices[position] {
                     Some(index) => index,
-                    None => continue,
+                    None => {
+                        complete = false;
+                        continue;
+                    }
                 };
                 let index = if one_based {
                     index.saturating_sub(1)
@@ -324,16 +358,31 @@ pub fn parse_scores(raw: &str, expected: usize, strict_1based: bool) -> Vec<Opti
                     index
                 };
                 if index >= 0 && (index as usize) < expected {
+                    if !seen_indices.insert(index as usize) {
+                        complete = false;
+                    }
                     scores[index as usize] = Some(clamp01(score));
+                } else {
+                    complete = false;
                 }
             }
             value if value.is_number() && position < expected => {
-                scores[position] = Some(clamp01(value.as_f64().unwrap_or(0.0)));
+                let score = value.as_f64();
+                if !score.is_some_and(f64::is_finite) {
+                    complete = false;
+                }
+                if !seen_indices.insert(position) {
+                    complete = false;
+                }
+                scores[position] = Some(clamp01(score.unwrap_or(0.0)));
             }
-            _ => {}
+            _ => {
+                complete = false;
+            }
         }
     }
-    scores
+    complete &= seen_indices.len() == expected && scores.iter().all(Option::is_some);
+    ParsedScores { scores, complete }
 }
 
 /// 各 point に `base_score` / `llm_score` / `final_score` / `score` /
@@ -490,10 +539,11 @@ pub fn apply_rerank_scores(
     }
 
     let strict_1based = normalize_rerank_style(style) == "strict";
-    let scores = parse_scores(&extracted.to_string(), target_count, strict_1based);
-    if scores.iter().all(Option::is_none) {
+    let parsed = parse_scores_inner(&extracted.to_string(), target_count, strict_1based);
+    if !parsed.complete {
         return None;
     }
+    let scores = parsed.scores;
 
     let before: Vec<String> = points
         .iter()
@@ -835,6 +885,76 @@ mod tests {
         let invalid = r#"{"scores":[{"index":9,"score":0.5}]}"#;
         assert_eq!(apply_rerank_scores(&mut points, invalid, 2, "strict"), None);
         assert_eq!(points, original);
+    }
+
+    #[test]
+    fn apply_rerank_scores_rejects_incomplete_or_invalid_scores_without_changes() {
+        let cases = [
+            (
+                "missing score slot",
+                r#"{"scores":[{"index":1,"score":0.9}]}"#,
+            ),
+            (
+                "duplicate index",
+                r#"{"scores":[{"index":1,"score":0.9},{"index":1,"score":0.1}]}"#,
+            ),
+            (
+                "out-of-range index",
+                r#"{"scores":[{"index":1,"score":0.9},{"index":3,"score":0.1}]}"#,
+            ),
+            (
+                "extra element",
+                r#"{"scores":[{"index":1,"score":0.9},{"index":2,"score":0.8},{"index":3,"score":0.7}]}"#,
+            ),
+            (
+                "missing score value",
+                r#"{"scores":[{"index":1,"score":0.9},{"index":2}]}"#,
+            ),
+            (
+                "non-finite score",
+                r#"{"scores":[{"index":1,"score":0.9},{"index":2,"score":"NaN"}]}"#,
+            ),
+            (
+                "infinite score",
+                r#"{"scores":[{"index":1,"score":0.9},{"index":2,"score":"inf"}]}"#,
+            ),
+        ];
+
+        for (case, content) in cases {
+            let mut points = vec![
+                json!({"id": "a", "score": 0.9}),
+                json!({"id": "b", "score": 0.8}),
+            ];
+            let original = points.clone();
+            assert_eq!(
+                apply_rerank_scores(&mut points, content, 2, "strict"),
+                None,
+                "{case}"
+            );
+            assert_eq!(points, original, "{case}");
+        }
+    }
+
+    #[test]
+    fn apply_rerank_scores_accepts_complete_numeric_array_and_reorders() {
+        let mut points = vec![
+            json!({"id": "a", "score": 0.9}),
+            json!({"id": "b", "score": 0.8}),
+        ];
+        assert_eq!(
+            apply_rerank_scores(&mut points, "[0.1, 0.5]", 2, "strict"),
+            Some(false)
+        );
+        assert_eq!(points[0]["id"].as_str(), Some("b"));
+        assert_eq!(points[0]["llm_score"].as_f64(), Some(0.5));
+        assert_eq!(points[1]["id"].as_str(), Some("a"));
+        assert_eq!(points[1]["llm_score"].as_f64(), Some(0.1));
+    }
+
+    #[test]
+    fn parse_scores_keeps_nonfinite_score_clamping_behavior() {
+        let raw = r#"[{"index":1,"score":"NaN"},{"index":2,"score":"inf"}]"#;
+        assert_eq!(parse_scores(raw, 2, true), vec![Some(0.0), Some(0.0)]);
     }
 
     #[test]

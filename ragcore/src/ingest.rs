@@ -1,6 +1,7 @@
 //! コーパスをチャンク化し埋め込み Qdrant へ投入する。
 //! 埋め込み器はローカル llama.cpp / クラウド opencodeGO を設定で切り替える。
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -66,18 +67,26 @@ fn attach_vectors(scrolled: &[Value], embedded: &[Value]) -> Option<Vec<Value>> 
         if vector.as_array().is_none_or(|v| v.is_empty()) {
             return None;
         }
-        by_id.insert(id, vector);
+        // embedded 側の重複はベクトルの取り違えになるため拒否する。
+        if by_id.insert(id, vector).is_some() {
+            return None;
+        }
     }
-    scrolled
-        .iter()
-        .map(|point| {
-            let id = point.get("id")?.as_u64()?;
-            let vector = (*by_id.get(&id)?).clone();
-            let mut merged = point.clone();
-            merged["vector"] = vector.clone();
-            Some(merged)
-        })
-        .collect()
+
+    let mut seen: HashSet<u64> = HashSet::with_capacity(scrolled.len());
+    let mut merged_points = Vec::with_capacity(scrolled.len());
+    for point in scrolled {
+        let id = point.get("id")?.as_u64()?;
+        // scroll 側の重複と欠落が相殺されると別 id の欠落が見逃されるため拒否する。
+        if !seen.insert(id) {
+            return None;
+        }
+        let vector = (*by_id.get(&id)?).clone();
+        let mut merged = point.clone();
+        merged["vector"] = vector;
+        merged_points.push(merged);
+    }
+    Some(merged_points)
 }
 
 fn is_heading(line: &str) -> bool {

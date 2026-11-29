@@ -100,7 +100,13 @@ fn validate_finite_vector(
     Ok(values)
 }
 
-/// `data[].embedding` を配列順（＝入力順）で取り出す純粋ロジック。
+/// `data[].embedding` を `data[].index` に従って入力順へ並べ替えて取り出す純粋ロジック。
+///
+/// - `data[].index` が全件省略されている場合は従来どおり配列順を採用する
+///   （OpenAI 互換で index を返さない実装への互換性のため）。
+/// - 一部だけ index がある場合は拒否する。
+/// - index がある場合は 0..expected_count の整数がちょうど 1 回ずつ現れることを検証し、
+///   検証後に index 順へ並べ替える。
 ///
 /// エラー文言には `payload` の内容を一切含めない。
 fn parse_embeddings(
@@ -119,22 +125,63 @@ fn parse_embeddings(
         return Err("embeddings response count mismatch".to_string());
     }
 
-    let mut vectors = Vec::with_capacity(data.len());
-    for (index, item) in data.iter().enumerate() {
+    // index の有無を確認する。全件省略時のみ配列順を許容し、
+    // 一部だけ存在する場合は拒否する。
+    let has_index: Vec<bool> = data
+        .iter()
+        .map(|item| item.get("index").is_some())
+        .collect();
+    let any_index = has_index.iter().any(|present| *present);
+    let all_index = has_index.iter().all(|present| *present);
+    if any_index && !all_index {
+        return Err("embeddings response index presence is inconsistent".to_string());
+    }
+
+    // index がある場合は 0..expected_count の整数がちょうど 1 回ずつ現れることを検証する。
+    let indices: Vec<usize> = if all_index {
+        let mut parsed = Vec::with_capacity(data.len());
+        for item in data {
+            let index_value = item.get("index").expect("index presence checked above");
+            let index = match index_value {
+                Value::Number(number) => number.as_i64(),
+                _ => None,
+            }
+            .ok_or_else(|| "embedding index is not an integer".to_string())?;
+            if index < 0 || index as usize >= expected_count {
+                return Err("embedding index is out of range".to_string());
+            }
+            parsed.push(index as usize);
+        }
+        // 重複検出。
+        let mut seen = vec![false; expected_count];
+        for &index in &parsed {
+            if seen[index] {
+                return Err("duplicate embedding index".to_string());
+            }
+            seen[index] = true;
+        }
+        parsed
+    } else {
+        (0..expected_count).collect()
+    };
+
+    // ベクトル検証は従来どおり維持し、index 順へ並べ替える。
+    let mut vectors = vec![Vec::new(); data.len()];
+    for (position, item) in data.iter().enumerate() {
         let values = item
             .get("embedding")
             .and_then(Value::as_array)
-            .ok_or_else(|| format!("embedding at index {index} is missing or not an array"))?;
+            .ok_or_else(|| format!("embedding at index {position} is missing or not an array"))?;
         let mut numbers = Vec::with_capacity(values.len());
         for value in values {
             let number = value
                 .as_f64()
-                .ok_or_else(|| format!("embedding at index {index} has a non-numeric value"))?;
+                .ok_or_else(|| format!("embedding at index {position} has a non-numeric value"))?;
             numbers.push(number);
         }
         let vector = validate_finite_vector(numbers, expected_dim)
-            .map_err(|error| format!("embedding at index {index}: {error}"))?;
-        vectors.push(vector);
+            .map_err(|error| format!("embedding at index {position}: {error}"))?;
+        vectors[indices[position]] = vector;
     }
     Ok(vectors)
 }
@@ -1032,6 +1079,71 @@ mod tests {
                 vec![2.1, 2.2, 2.3],
             ]
         );
+    }
+
+    #[test]
+    fn response_reorders_out_of_order_indices() {
+        let payload = serde_json::json!({
+            "data": [
+                {"index": 2, "embedding": [2.1, 2.2, 2.3]},
+                {"index": 0, "embedding": [0.1, 0.2, 0.3]},
+                {"index": 1, "embedding": [1.1, 1.2, 1.3]}
+            ]
+        });
+        let vectors = parse_embeddings(&payload, 3, Some(3)).expect("valid response");
+        assert_eq!(
+            vectors,
+            vec![
+                vec![0.1, 0.2, 0.3],
+                vec![1.1, 1.2, 1.3],
+                vec![2.1, 2.2, 2.3],
+            ]
+        );
+    }
+
+    #[test]
+    fn response_rejects_duplicate_index() {
+        let payload = serde_json::json!({
+            "data": [
+                {"index": 0, "embedding": [0.1, 0.2, 0.3]},
+                {"index": 0, "embedding": [1.1, 1.2, 1.3]}
+            ]
+        });
+        assert!(parse_embeddings(&payload, 2, Some(3)).is_err());
+    }
+
+    #[test]
+    fn response_rejects_out_of_range_index() {
+        let payload = serde_json::json!({
+            "data": [
+                {"index": 0, "embedding": [0.1, 0.2, 0.3]},
+                {"index": 5, "embedding": [1.1, 1.2, 1.3]}
+            ]
+        });
+        assert!(parse_embeddings(&payload, 2, Some(3)).is_err());
+    }
+
+    #[test]
+    fn response_rejects_partial_index() {
+        let payload = serde_json::json!({
+            "data": [
+                {"index": 0, "embedding": [0.1, 0.2, 0.3]},
+                {"embedding": [1.1, 1.2, 1.3]}
+            ]
+        });
+        assert!(parse_embeddings(&payload, 2, Some(3)).is_err());
+    }
+
+    #[test]
+    fn response_allows_all_omitted_indices() {
+        let payload = serde_json::json!({
+            "data": [
+                {"embedding": [0.1, 0.2, 0.3]},
+                {"embedding": [1.1, 1.2, 1.3]}
+            ]
+        });
+        let vectors = parse_embeddings(&payload, 2, Some(3)).expect("valid response");
+        assert_eq!(vectors, vec![vec![0.1, 0.2, 0.3], vec![1.1, 1.2, 1.3]]);
     }
 
     #[test]

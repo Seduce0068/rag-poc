@@ -157,6 +157,12 @@ fn check_dimension(vector: &[f64], validate_dim: Option<usize>) -> Result<(), St
 }
 
 /// OpenAI 互換のレスポンスを解釈する（`data[].embedding`）。
+///
+/// - `data[].index` が全件省略されている場合は従来どおり配列順を採用する
+///   （OpenAI 互換で index を返さない実装への互換性のため）。
+/// - 一部だけ index がある場合は拒否する。
+/// - index がある場合は 0..expected の整数がちょうど 1 回ずつ現れることを検証し、
+///   検証後に index 順へ並べ替える。
 fn parse_embed_response(
     data: &Value,
     expected: usize,
@@ -169,14 +175,55 @@ fn parse_embed_response(
     if items.len() != expected {
         return Err("埋め込み件数が入力と一致しません".to_string());
     }
-    let mut result = Vec::with_capacity(items.len());
-    for item in items {
+
+    // index の有無を確認する。全件省略時のみ配列順を許容し、
+    // 一部だけ存在する場合は拒否する。
+    let has_index: Vec<bool> = items
+        .iter()
+        .map(|item| item.get("index").is_some())
+        .collect();
+    let any_index = has_index.iter().any(|present| *present);
+    let all_index = has_index.iter().all(|present| *present);
+    if any_index && !all_index {
+        return Err("埋め込みレスポンスの index 指定が不完全です".to_string());
+    }
+
+    // index がある場合は 0..expected の整数がちょうど 1 回ずつ現れることを検証する。
+    let indices: Vec<usize> = if all_index {
+        let mut parsed = Vec::with_capacity(items.len());
+        for item in items {
+            let index_value = item.get("index").expect("index presence checked above");
+            let index = match index_value {
+                Value::Number(number) => number.as_i64(),
+                _ => None,
+            }
+            .ok_or_else(|| "埋め込みレスポンスの index が整数ではありません".to_string())?;
+            if index < 0 || index as usize >= expected {
+                return Err("埋め込みレスポンスの index が範囲外です".to_string());
+            }
+            parsed.push(index as usize);
+        }
+        // 重複検出。
+        let mut seen = vec![false; expected];
+        for &index in &parsed {
+            if seen[index] {
+                return Err("埋め込みレスポンスの index が重複しています".to_string());
+            }
+            seen[index] = true;
+        }
+        parsed
+    } else {
+        (0..expected).collect()
+    };
+
+    let mut result = vec![Vec::new(); items.len()];
+    for (position, item) in items.iter().enumerate() {
         let vector = item
             .get("embedding")
             .and_then(vector_from_value)
             .ok_or_else(|| "embedding を取得できませんでした".to_string())?;
         check_dimension(&vector, validate_dim)?;
-        result.push(vector);
+        result[indices[position]] = vector;
     }
     Ok(result)
 }
@@ -257,6 +304,67 @@ mod tests {
         assert!(vector_from_values(&[json!("1")]).is_none());
         assert!(finite_number(f64::NAN).is_none());
         assert!(finite_number(f64::INFINITY).is_none());
+    }
+
+    #[test]
+    fn parse_reorders_out_of_order_indices() {
+        let data = json!({
+            "data": [
+                {"index": 1, "embedding": [3.0, 4.0]},
+                {"index": 0, "embedding": [1.0, 2.0]},
+            ]
+        });
+        assert_eq!(
+            parse_embed_response(&data, 2, None).unwrap(),
+            vec![vec![1.0, 2.0], vec![3.0, 4.0]]
+        );
+    }
+
+    #[test]
+    fn parse_rejects_duplicate_index() {
+        let data = json!({
+            "data": [
+                {"index": 0, "embedding": [1.0, 2.0]},
+                {"index": 0, "embedding": [3.0, 4.0]},
+            ]
+        });
+        assert!(parse_embed_response(&data, 2, None).is_err());
+    }
+
+    #[test]
+    fn parse_rejects_out_of_range_index() {
+        let data = json!({
+            "data": [
+                {"index": 0, "embedding": [1.0, 2.0]},
+                {"index": 5, "embedding": [3.0, 4.0]},
+            ]
+        });
+        assert!(parse_embed_response(&data, 2, None).is_err());
+    }
+
+    #[test]
+    fn parse_rejects_partial_index() {
+        let data = json!({
+            "data": [
+                {"index": 0, "embedding": [1.0, 2.0]},
+                {"embedding": [3.0, 4.0]},
+            ]
+        });
+        assert!(parse_embed_response(&data, 2, None).is_err());
+    }
+
+    #[test]
+    fn parse_allows_all_omitted_indices() {
+        let data = json!({
+            "data": [
+                {"embedding": [1.0, 2.0]},
+                {"embedding": [3.0, 4.0]},
+            ]
+        });
+        assert_eq!(
+            parse_embed_response(&data, 2, None).unwrap(),
+            vec![vec![1.0, 2.0], vec![3.0, 4.0]]
+        );
     }
 
     #[test]
