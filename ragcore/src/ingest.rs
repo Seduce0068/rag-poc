@@ -1212,7 +1212,7 @@ mod tests {
         let err = staging_failure_error();
         assert_eq!(
             err,
-            "再作成中に失敗しました。元コレクションは変更していません（staging を保持しています）"
+            "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging を保持しています）"
         );
         assert!(!err.contains('/'));
         assert!(!err.contains("http"));
