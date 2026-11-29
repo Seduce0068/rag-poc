@@ -47,6 +47,106 @@ pub struct CorpusFingerprint {
     pub sha256: String,
 }
 
+/// 検索エラーの型付き障害分類。
+///
+/// JSON 契約（`stage` / `mode` / `type` / `message`）には影響せず、
+/// `error_code` / `retryable` の根拠として使う。URL やレスポンス本体は
+/// 一切見ず、固定文言だけを手掛かりにする純粋判定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    Timeout,
+    Connection,
+    Auth,
+    InvalidResponse,
+    Validation,
+    Unknown,
+}
+
+impl ErrorKind {
+    /// JSON の `error_code` に出す固定文字列。
+    pub fn code(self) -> &'static str {
+        match self {
+            ErrorKind::Timeout => "timeout",
+            ErrorKind::Connection => "connection",
+            ErrorKind::Auth => "auth",
+            ErrorKind::InvalidResponse => "invalid_response",
+            ErrorKind::Validation => "validation",
+            ErrorKind::Unknown => "unknown",
+        }
+    }
+
+    /// 再試行が意味のある分類か（Auth / Validation は再試行しても成功しない）。
+    pub fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            ErrorKind::Timeout | ErrorKind::Connection | ErrorKind::InvalidResponse
+        )
+    }
+}
+
+/// 固定文言のマッチだけで障害分類を決める純粋関数。
+///
+/// URL・ホスト名・レスポンス本体は使わない（マスク境界の外側にある情報を
+/// 分類へ漏らさないため）。未該当は `Unknown`。
+/// 判定は具体的な文言から順に行い、より広い文言（`invalid` など）は最後に置く。
+pub fn classify_error_message(message: &str) -> ErrorKind {
+    const TIMEOUT: &[&str] = &["timed out", "timeout"];
+    const AUTH: &[&str] = &[
+        "unauthorized",
+        "forbidden",
+        "authentication failed",
+        "invalid api key",
+    ];
+    const CONNECTION: &[&str] = &[
+        "connection refused",
+        "connection reset",
+        "connect failed",
+        "connection error",
+    ];
+    const INVALID_RESPONSE: &[&str] = &[
+        "invalid cloud embeddings response",
+        "invalid cloud chat response",
+        "invalid response",
+        "failed to parse",
+        "unexpected response",
+    ];
+    const VALIDATION: &[&str] = &[
+        "unknown search mode",
+        "invalid parameter",
+        "invalid request",
+        "must be smaller",
+        "dimension mismatch",
+    ];
+
+    let lower = message.to_ascii_lowercase();
+    for phrase in TIMEOUT {
+        if lower.contains(phrase) {
+            return ErrorKind::Timeout;
+        }
+    }
+    for phrase in AUTH {
+        if lower.contains(phrase) {
+            return ErrorKind::Auth;
+        }
+    }
+    for phrase in CONNECTION {
+        if lower.contains(phrase) {
+            return ErrorKind::Connection;
+        }
+    }
+    for phrase in INVALID_RESPONSE {
+        if lower.contains(phrase) {
+            return ErrorKind::InvalidResponse;
+        }
+    }
+    for phrase in VALIDATION {
+        if lower.contains(phrase) {
+            return ErrorKind::Validation;
+        }
+    }
+    ErrorKind::Unknown
+}
+
 /// Python の `round(x, 6)` 相当の丸め。
 fn round6(value: f64) -> f64 {
     (value * 1_000_000.0).round() / 1_000_000.0
@@ -691,6 +791,51 @@ mod tests {
     }
 
     #[test]
+    fn classify_error_message_covers_all_kinds() {
+        use ErrorKind::*;
+        assert_eq!(classify_error_message("request timed out"), Timeout);
+        assert_eq!(classify_error_message("request timeout after 60s"), Timeout);
+        assert_eq!(classify_error_message("connection refused"), Connection);
+        assert_eq!(classify_error_message("HTTP connection error"), Connection);
+        assert_eq!(classify_error_message("401 unauthorized"), Auth);
+        assert_eq!(classify_error_message("invalid api key"), Auth);
+        assert_eq!(
+            classify_error_message("invalid cloud embeddings response"),
+            InvalidResponse
+        );
+        assert_eq!(
+            classify_error_message("failed to parse JSON"),
+            InvalidResponse
+        );
+        assert_eq!(
+            classify_error_message("unknown search mode: bogus"),
+            Validation
+        );
+        assert_eq!(
+            classify_error_message("overlap must be smaller than chunk_size"),
+            Validation
+        );
+        assert_eq!(classify_error_message("unexpected failure"), Unknown);
+    }
+
+    #[test]
+    fn error_kind_code_and_retryable_flags_are_stable() {
+        assert_eq!(ErrorKind::Timeout.code(), "timeout");
+        assert_eq!(ErrorKind::Connection.code(), "connection");
+        assert_eq!(ErrorKind::Auth.code(), "auth");
+        assert_eq!(ErrorKind::InvalidResponse.code(), "invalid_response");
+        assert_eq!(ErrorKind::Validation.code(), "validation");
+        assert_eq!(ErrorKind::Unknown.code(), "unknown");
+
+        assert!(ErrorKind::Timeout.is_retryable());
+        assert!(ErrorKind::Connection.is_retryable());
+        assert!(ErrorKind::InvalidResponse.is_retryable());
+        assert!(!ErrorKind::Auth.is_retryable());
+        assert!(!ErrorKind::Validation.is_retryable());
+        assert!(!ErrorKind::Unknown.is_retryable());
+    }
+
+    #[test]
     fn point_id_is_stable_and_source_sensitive() {
         assert_eq!(point_id("doc.md", 0), point_id("doc.md", 0));
         assert_ne!(point_id("doc.md", 0), point_id("other.md", 0));
@@ -718,6 +863,29 @@ mod tests {
         let report = check_eval_results(&files);
         assert!(report.ok);
         assert_eq!(report.checked, 2);
+        assert_eq!(report.failed, 0);
+        assert!(report.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn eval_results_gate_allows_new_error_classification_keys() {
+        // error_code / retryable / attempts は禁止キーではない。
+        let json = r#"{
+            "generated_at":"2026-11-26T00:00:00Z",
+            "schema_version":1,"qrels_schema_version":1,"qrels_label":"q",
+            "collection":"c","embed_model":"m","summary":{},
+            "results":[{
+                "id":"q0",
+                "errors":[{
+                    "stage":"dense","mode":"hybrid","type":"Error",
+                    "message":"request timed out",
+                    "error_code":"timeout","retryable":true,"attempts":0
+                }]
+            }]
+        }"#;
+        let files = vec![("eval-results.json".to_string(), json.to_string())];
+        let report = check_eval_results(&files);
+        assert!(report.ok, "diagnostics: {:?}", report.diagnostics);
         assert_eq!(report.failed, 0);
         assert!(report.diagnostics.is_empty());
     }

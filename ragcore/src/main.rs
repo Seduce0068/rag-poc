@@ -61,8 +61,7 @@ fn main() {
         match Cli::try_parse() {
             Ok(cli) => {
                 if let Err(err) = run_cli(cli) {
-                    eprintln!("error: {err}");
-                    std::process::exit(1);
+                    fail(&err);
                 }
             }
             Err(err) => err.exit(),
@@ -174,7 +173,7 @@ fn run_op_mode() {
 }
 
 fn fail(message: &str) -> ! {
-    println!("{}", json!({ "error": message }));
+    eprintln!("{}", json!({ "error": message }));
     std::process::exit(1);
 }
 

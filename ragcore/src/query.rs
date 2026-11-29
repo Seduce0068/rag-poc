@@ -11,6 +11,7 @@ use crate::search::{
     apply_default_layers, apply_rerank_scores, build_rerank_prompts, keyword_score,
     normalize_rerank_style, query_terms, rank_hybrid, rank_keyword, source_of, text_of,
 };
+use crate::{classify_error_message, ErrorKind};
 
 pub const SEARCH_MODES: [&str; 4] = ["dense", "keyword", "hybrid", "hybrid-rerank"];
 
@@ -117,6 +118,9 @@ fn keyword_points(
 }
 
 /// 検索中の部分失敗（旧 Python の last_search_errors 相当）。
+///
+/// 既存の 4 キー（`stage` / `mode` / `type` / `message`）は不変。
+/// 型付き分類のため 3 キー（`error_code` / `retryable` / `attempts`）を追加する。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SearchError {
     pub stage: String,
@@ -124,15 +128,29 @@ pub struct SearchError {
     #[serde(rename = "type")]
     pub error_type: String,
     pub message: String,
+    pub error_code: String,
+    pub retryable: bool,
+    pub attempts: u32,
 }
 
 impl SearchError {
-    fn new(stage: &str, mode: &str, message: &str) -> Self {
+    /// 既存シグネチャを維持したコンストラクタ。分類はメッセージから推定する。
+    pub fn new(stage: &str, mode: &str, message: &str) -> Self {
+        Self::from_kind(classify_error_message(message), stage, mode, message)
+    }
+
+    /// 明示的な分類を与えて構築する。
+    ///
+    /// `attempts` は現状いずれの経路でも 0（記録時点で再試行回数を保持しない）。
+    fn from_kind(kind: ErrorKind, stage: &str, mode: &str, message: &str) -> Self {
         Self {
             stage: stage.to_string(),
             mode: mode.to_string(),
             error_type: "Error".to_string(),
             message: message.to_string(),
+            error_code: kind.code().to_string(),
+            retryable: kind.is_retryable(),
+            attempts: 0,
         }
     }
 }
@@ -140,8 +158,9 @@ impl SearchError {
 /// 同一 (stage, type, message) は一度だけ記録し、stderr にも警告を出す。
 fn push_error(errors: &mut Vec<SearchError>, stage: &str, mode: &str, message: &str) {
     // エラーと stderr の両方を同じマスク境界で通す（呼び出し側の分散を廃止）。
+    // 分類もマスク済みメッセージから行い、未マスク文言を記録に残さない。
     let masked = mask_error_message(message);
-    let error = SearchError::new(stage, mode, &masked);
+    let error = SearchError::from_kind(classify_error_message(&masked), stage, mode, &masked);
     let duplicate = errors.iter().any(|existing| {
         existing.stage == error.stage
             && existing.error_type == error.error_type
@@ -513,6 +532,60 @@ mod tests {
         assert_eq!(value["mode"], "hybrid");
         assert_eq!(value["type"], "Error");
         assert_eq!(value["message"], "request failed");
+        // 既存 4 キーに加え、型付き分類の 3 キーが存在する。
+        assert_eq!(value.as_object().unwrap().len(), 7);
+        assert_eq!(value["error_code"], "unknown");
+        assert_eq!(value["retryable"], false);
+        assert_eq!(value["attempts"], 0);
+    }
+
+    #[test]
+    fn search_error_new_classifies_message() {
+        let timeout = SearchError::new("rerank", "hybrid-rerank", "request timed out");
+        let value = serde_json::to_value(&timeout).unwrap();
+        assert_eq!(value["error_code"], "timeout");
+        assert_eq!(value["retryable"], true);
+        assert_eq!(value["attempts"], 0);
+
+        let auth = SearchError::new("dense", "hybrid", "invalid api key");
+        let value = serde_json::to_value(&auth).unwrap();
+        assert_eq!(value["error_code"], "auth");
+        assert_eq!(value["retryable"], false);
+    }
+
+    #[test]
+    fn search_error_from_kind_uses_explicit_classification() {
+        let error = SearchError::from_kind(
+            ErrorKind::Connection,
+            "keyword",
+            "hybrid",
+            "connection refused",
+        );
+        let value = serde_json::to_value(&error).unwrap();
+        assert_eq!(value["stage"], "keyword");
+        assert_eq!(value["mode"], "hybrid");
+        assert_eq!(value["type"], "Error");
+        assert_eq!(value["message"], "connection refused");
+        assert_eq!(value["error_code"], "connection");
+        assert_eq!(value["retryable"], true);
+        assert_eq!(value["attempts"], 0);
+    }
+
+    #[test]
+    fn push_error_classifies_after_masking() {
+        let mut errors = Vec::new();
+        push_error(
+            &mut errors,
+            "dense",
+            "hybrid",
+            "request timed out with Bearer DUMMY_TOKEN",
+        );
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].error_code, "timeout");
+        assert!(errors[0].retryable);
+        assert_eq!(errors[0].attempts, 0);
+        assert!(!errors[0].message.contains("DUMMY_TOKEN"));
+        assert!(errors[0].message.contains("<masked>"));
     }
 
     #[test]

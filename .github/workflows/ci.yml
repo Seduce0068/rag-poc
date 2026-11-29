@@ -26,6 +26,7 @@ jobs:
       extra_gates: |
         cargo build --locked
         ./target/debug/ragcore --help
+        ./target/debug/ragcore evaluate --help
         echo '{"op":"cosine","a":[1.0],"b":[1.0]}' | ./target/debug/ragcore
         echo '{"op":"check_eval_results","paths":["../eval-results-baseline.json","../eval-results-ruri-subset.json"]}' | ./target/debug/ragcore
 

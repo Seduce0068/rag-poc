@@ -23,15 +23,12 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **型付き RagError（error_code / retryable / attempts）を導入** — `lib.rs`, `query.rs:124-131`, `qdrant.rs:81-86` / R1-AR, R4-OB / 障害分類が文字列依存
-- [ ] **evaluate::run の統合テストと CI op カバレッジを追加** — `evaluate.rs:43-155`, `ci.yml:25-26` / R3-TQ / 評価本体が未テスト
 - [ ] **lib.rs をファサードへ縮小しドメインモジュールへ分離** — `lib.rs:10-591` / R1-AR / 責務と変更波及が不明確
 - [ ] **rerank 失敗と回答生成失敗の説明を分離** — `README.md:46-51`, `query.rs:292-315` / R5-DC / errors と answer_error の別経路が誤解される
 - [ ] **PENDING.md の現行 CI 説明を更新** — `PENDING.md:34-38,60-76`, `ci.yml:16-29` / R5-DC / Python ゲートが現行と誤記
 - [ ] **`docs/reference.md` の usage 記録に関する矛盾を解消** — `docs/reference.md:382-386,408-431` / R5-DC
 - [ ] **CI に cargo audit / cargo deny を追加** — `ci.yml:16-29` / R4-DP / 未保守依存を検出できない
 - [ ] **sha2 / blake2 の 0.11 移行を計画** — `Cargo.toml:10-11`, `lib.rs:269-278` / R4-DP / API 変更を伴うため分離 PR
-- [ ] **CLI と op モードのエラー出力先・形式を統一** — `main.rs:63-65,174-176` / R5-VU
 
 ### 優先度: 低
 
@@ -47,6 +44,7 @@ status: draft
 
 ## 完了
 
+- [x] 型付き RagError・evaluate 統合テスト・CLI/op エラー出力統一（156 tests）
 - [x] Usage CLI JSON 公開・cloud retry 構造化ログ・マスク境界共通化（147 tests）
 - [x] CI audit input 追加・reqwest rustls-tls 化・OKF メタデータ/PENDING 現行化（141 tests / audit 通過）
 - [x] fingerprint 境界・unreachable 置換・孤立 pyc 削除とクイックスタート修正（141 tests）
