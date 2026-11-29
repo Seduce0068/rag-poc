@@ -10,10 +10,10 @@ generated:
   by: "lead/swarm-coding"
   at: "2026-11-26T21:25:00+09:00"
 verified:
-  - by: "lead/r6-aggregation"
-    at: "2026-11-26T21:25:00+09:00"
+  - by: "agent:metadata-cleanup-impl"
+    at: "2026-11-29T14:40:06+09:00"
 status: "stable"
-stale_after: "2026-12-26"
+stale_after: "2026-12-26T00:00:00+09:00"
 ---
 
 ## 目的
@@ -34,8 +34,11 @@ stale_after: "2026-12-26"
 | # | 項目 | 必要な承認 | 実施したコマンド / 手順 | 現状 |
 | --- | --- | --- | --- | --- |
 | 1 | `rag_poc` の git 管理と `.gitignore` 追加 | 版管理方針（成果物をコミットするか、最新コピーのみとするか）の決定 | `git init` → `.gitignore`（`__pycache__/` / `*.pyc` / `ragcore/target/` / `.recreate-audit.json` / `.ingest-checkpoint.json`）→ 成果物の選別 → 初回コミット | 完了。git 管理と `.gitignore` 追加済み（public リポジトリで運用中） |
-| 2 | クラウド埋め込みの実計測経路 | API キー（シークレット管理）と外部送信の明示承認 | `rust_bridge` とは別の専用計測経路を追加し、API キーを `dsh.env` から読み込む。端点オプトインは既定拒否を維持（`RAG_ALLOW_REMOTE_ENDPOINTS=1` + `RAG_ALLOWED_ENDPOINT_HOSTS` + https） | 完了。`cloud_bench.py` / `cloud_ingest.py` で実計測経路を追加済み |
-| 3 | CI ゲートの追加（#1 に依存） | #1 の git 化方針が前提 | `.github/workflows/ci.yml` を追加し、`Seduce0068/workflows` の `rust-gates.yml@v1` を呼び出す。Python は `python3 test_rag.py`、JSON 必須キー検査は成果物別テーブルで実施 | 完了。CI 追加済み（JSON ゲートを成果物別必須キー表へ更新） |
+| 2 | クラウド埋め込みの実計測経路 | API キー（シークレット管理）と外部送信の明示承認 | 旧実装で `cloud_bench.py` / `cloud_ingest.py` を追加し、API キーを `dsh.env` から読み込む専用計測経路を実装。端点オプトインは既定拒否を維持（`RAG_ALLOW_REMOTE_ENDPOINTS=1` + `RAG_ALLOWED_ENDPOINT_HOSTS` + https） | 完了（旧実装の履歴）。これらの Python スクリプトは削除済みで、現行は Rust 実装へ移行 |
+| 3 | CI ゲートの追加（#1 に依存） | #1 の git 化方針が前提 | `.github/workflows/ci.yml` に `Seduce0068/workflows` の `rust-gates.yml@v1` と `secret-gates.yml@v1` を追加。`rust-gates` の `extra_gates` は `cargo build --locked`、CLI スモーク、`check_eval_results`（`eval-results-baseline.json` / `eval-results-ruri-subset.json` の2件）を実行 | 完了。現行 CI は Rust ゲートとシークレットゲートの2系統。旧実装の `python3 test_rag.py` は削除済み |
+
+`cloud_bench.py` / `cloud_ingest.py` / `test_rag.py` は 2026-11-28 の Rust 再実装で削除された
+旧実装の履歴であり、現行 CI の実行経路ではない。
 
 ## 他ドキュメントとの対応
 
@@ -57,23 +60,32 @@ HEAD だけでなく全コミットを対象にし、画像を含む場合は OC
 echo '--- 1. Betterleaks 全履歴スキャン（ローカル / 公開リポジトリ） ---'
 betterleaks git
 
-echo '--- 2. ローカルゲート（Rust gates 相当） ---'
-cargo fmt --manifest-path rag_poc/ragcore/Cargo.toml -- --check
-cargo check --manifest-path rag_poc/ragcore/Cargo.toml
-cargo test --manifest-path rag_poc/ragcore/Cargo.toml
-cargo clippy --manifest-path rag_poc/ragcore/Cargo.toml -- -D warnings -D clippy::undocumented_unsafe_blocks
+echo '--- 2. ローカル Rust ゲート ---'
+cargo fmt --manifest-path ragcore/Cargo.toml -- --check
+cargo check --manifest-path ragcore/Cargo.toml
+cargo test --manifest-path ragcore/Cargo.toml
+cargo clippy --manifest-path ragcore/Cargo.toml -- -D warnings -D clippy::undocumented_unsafe_blocks
+cargo build --manifest-path ragcore/Cargo.toml --locked
+ragcore/target/debug/ragcore --help
+echo '{"op":"cosine","a":[1.0],"b":[1.0]}' | ragcore/target/debug/ragcore
+echo '{"op":"check_eval_results","paths":["eval-results-baseline.json","eval-results-ruri-subset.json"]}' \
+  | ragcore/target/debug/ragcore
 
-echo '--- 3. 検証ループの正本は CONTRIBUTING.md の「検証ループ」を参照（Python 手順は旧実装） ---'
+echo '--- 3. ドキュメント lint ---'
+markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md ragcore/README.md docs/*.md
+
+echo '--- 4. 差分確認 ---'
+git diff --check
 
 echo '--- 5. push 後の CI ゲート通過確認（GitHub CLI） ---'
-git diff --check
 git push
 gh run list --limit 5
 gh run watch --exit-status
 ```
 
-`gh run watch` が成功するまでマージしない。CI は `Seduce0068/workflows` の
-`rust-gates.yml@v1` へ委譲しているため、ローカルの 2 / 3 と同じゲートが走る。
+`gh run watch` が成功するまでマージしない。CI は `rust-gates.yml@v1` の Rust ゲート
+（ローカル 2 相当）と `secret-gates.yml@v1` のシークレットゲートを別ジョブで実行する。
+markdownlint は現時点では CI 委譲先に含まれないため、ローカル 3 を必須とする。
 
 ## 完了記録（クラウド cost の実測記録 / 2026-11-27）
 
@@ -117,7 +129,7 @@ swarm-coding（完全無制限プロファイル）の R1〜R6 で次の対応�
 1. 3件はいずれも完了（`todo.md` の完了項目と git 履歴を参照）。
 2. 破壊的操作（git 履歴改変 / force push）は今後も事前確認が必要。
 3. 次アクションは公開済みリポジトリの継続運用。変更時に Betterleaks 全履歴
-   スキャンと CI ゲート（Rust gates + JSON 必須キー）の通過を確認する。
+   スキャンと CI ゲート（Rust gates + secret gates）の通過を確認する。
    ローカル検証用の eval-results-cloud-answer.json は追跡対象外のため、
    公開スキャンの対象外とする（生成 answer にローカル識別子が残り得る）。
    具体コマンドは「次アクション（公開済みリポジトリの継続運用）」を参照。

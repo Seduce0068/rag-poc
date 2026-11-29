@@ -1,4 +1,17 @@
-# rag_poc — Rust のみのローカル RAG
+---
+type: Reference
+title: "rag_poc — Rust のみのローカル RAG"
+description: "Rust と llama-server / Qdrant によるローカル RAG のセットアップ、CLI、検証手順。"
+tags: [rag, rust, cli]
+generated:
+  by: "team:rag-poc"
+  at: "2026-11-29T14:38:11+09:00"
+verified:
+  - by: "agent:metadata-cleanup-impl"
+    at: "2026-11-29T14:40:06+09:00"
+status: "stable"
+stale_after: "2027-02-28T00:00:00+09:00"
+---
 
 > - **何か**: llama.cpp (llama-server) または opencodeGO の埋め込み + Qdrant を使う RAG を Rust だけで実装したもの。
 > - **前提**: 既定は llama-server / Qdrant がローカル起動済み、Rust toolchain。
@@ -48,8 +61,10 @@ Qdrant に保存し、質問に対して関連する文章と回答を返す。P
 `query --json` の `answer` / `sources` に回答と出典を返す。
 chat / 回答生成は既定ではローカル llama.cpp（`LLAMA_CHAT_URL`、既定
 `http://127.0.0.1:8090`）、`RAG_CLOUD_CHAT_ENABLED=1` のときだけ opencodeGO を使う。
-LLM 失敗時は元順・元スコアへフォールバックし、検索 `errors` を汚さず
-`answer_error` に分離する。回答中の出典番号 `[n]` が hits 範囲外なら生成失敗扱い。
+rerank の chat 失敗時は元順・元スコアへフォールバックし、検索 `errors` に
+`stage: rerank` のエラーを記録する。回答生成の失敗は別経路で、検索 `errors` には
+混在せず `answer` / `answer_error` に分離して返す（空応答は `answer_error` なし）。
+回答中の出典番号 `[n]` が hits 範囲外なら `answer_error` を設定する。
 
 コーパスは既定でリポジトリ配下のみ。外部ディレクトリを投入する場合は
 `RAG_ALLOW_EXTERNAL_CORPUS=1` を明示する。`RAG_REPO_ROOT` は信頼境界の基準を

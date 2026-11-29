@@ -15,7 +15,7 @@ verified:
   - by: "dsh-subagent/jb-readme"
     at: "2026-11-26T22:47:35+09:00"
 status: "stable"
-stale_after: "2026-12-26"
+stale_after: "2026-12-26T00:00:00+09:00"
 ---
 
 ## 目次（主要章）

@@ -17,7 +17,7 @@ verified:
   - by: "human:lead"
     at: "2026-11-26T21:41:00+09:00"
 status: "stable"
-stale_after: "2026-12-26"
+stale_after: "2026-12-26T00:00:00+09:00"
 ---
 
 ## この文書の目的と位置づけ

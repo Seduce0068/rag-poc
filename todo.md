@@ -30,12 +30,9 @@ status: draft
 - [ ] **evaluate::run の統合テストと CI op カバレッジを追加** — `evaluate.rs:43-155`, `ci.yml:25-26` / R3-TQ / 評価本体が未テスト
 - [ ] **lib.rs をファサードへ縮小しドメインモジュールへ分離** — `lib.rs:10-591` / R1-AR / 責務と変更波及が不明確
 - [ ] **rerank 失敗と回答生成失敗の説明を分離** — `README.md:46-51`, `query.rs:292-315` / R5-DC / errors と answer_error の別経路が誤解される
-- [ ] **OKF メタデータ（status / stale_after / verified.at）を現行スキーマへ修正** — `ragcore/README.md:9`, `PENDING.md:11-16`, `SECURITY.md:12-13` / R5-DC
 - [ ] **PENDING.md の現行 CI 説明を更新** — `PENDING.md:34-38,60-76`, `ci.yml:16-29` / R5-DC / Python ゲートが現行と誤記
 - [ ] **`docs/reference.md` の usage 記録に関する矛盾を解消** — `docs/reference.md:382-386,408-431` / R5-DC
-- [ ] **CI に `cargo fmt --check` と `cargo clippy -D warnings` を追加** — `ci.yml:19-27`, `CONTRIBUTING.md:29-36` / R4-DP
 - [ ] **CI に cargo audit / cargo deny を追加** — `ci.yml:16-29` / R4-DP / 未保守依存を検出できない
-- [ ] **reqwest を `rustls-tls` へ変更し OpenSSL 依存を排除** — `Cargo.toml:12` / R4-DP
 - [ ] **sha2 / blake2 の 0.11 移行を計画** — `Cargo.toml:10-11`, `lib.rs:269-278` / R4-DP / API 変更を伴うため分離 PR
 - [ ] **CLI と op モードのエラー出力先・形式を統一** — `main.rs:63-65,174-176` / R5-VU
 
@@ -53,6 +50,7 @@ status: draft
 
 ## 完了
 
+- [x] CI audit input 追加・reqwest rustls-tls 化・OKF メタデータ/PENDING 現行化（141 tests / audit 通過）
 - [x] fingerprint 境界・unreachable 置換・孤立 pyc 削除とクイックスタート修正（141 tests）
 - [x] staging 重複 ID 拒否・埋め込み index 検証・LLM スコア不全扱いを修正（133 tests）
 - [x] 検証済み Endpoint 型を全 HTTP アダプタへ適用（redirect 無効化含む / 120 tests）

@@ -19,6 +19,10 @@ jobs:
     with:
       working_directory: ragcore
       clippy_args: -D clippy::undocumented_unsafe_blocks
+      # 委譲先 rust-gates.yml@v1 に fmt(--check) / clippy(-D warnings + clippy_args) の
+      # 固定ゲートがあるため、extra_gates への重複追加はしない（CONTRIBUTING と同等）。
+      # cargo-audit は委譲先の audit input でツール導入ごと実行する（ragcore/Cargo.lock あり）。
+      audit: true
       extra_gates: |
         cargo build --locked
         ./target/debug/ragcore --help

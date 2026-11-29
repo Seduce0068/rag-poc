@@ -9,8 +9,11 @@ tags:
 generated:
   by: "team:rag-poc"
   at: "2026-11-26T23:00:00+09:00"
+verified:
+  - by: "agent:metadata-cleanup-impl"
+    at: "2026-11-29T14:40:06+09:00"
 status: "stable"
-stale_after: "2026-12-26"
+stale_after: "2026-12-26T00:00:00+09:00"
 ---
 
 ## 公開リポジトリについて
