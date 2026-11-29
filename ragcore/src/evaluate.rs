@@ -428,7 +428,10 @@ fn write_atomic(output: &Path, text: &str) -> Result<(), String> {
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("output");
-    let temp = output.with_file_name(format!(".{name}.tmp"));
+    // PID + 単調カウンタで一意化し、同一プロセスの並列呼び出しでも衝突しない。
+    static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nonce = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = output.with_file_name(format!(".{name}.{}.{nonce}.tmp", std::process::id()));
     {
         let mut file =
             fs::File::create(&temp).map_err(|_| "temp output create failed".to_string())?;
@@ -1035,7 +1038,12 @@ mod tests {
         std::fs::write(&output, "old").unwrap();
         write_atomic(&output, "new").unwrap();
         assert_eq!(std::fs::read_to_string(&output).unwrap(), "new");
-        assert!(!dir.join(".result.json.tmp").exists());
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary file was left behind");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

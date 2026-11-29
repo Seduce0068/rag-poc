@@ -28,7 +28,6 @@ status: draft
 - [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
 - [ ] **`--recreate` の削除保証と docs 記述を統一** — `docs/explanation.md:432`, `ingest.rs:707-725` / discovery
 - [ ] **evaluate に usage / レイテンシ / repeat を記録** — `evaluate.rs:576`, `docs/explanation.md:443` / discovery
-- [ ] **`collect_markdown` に走査上限と VCS ディレクトリ除外を追加** — `ingest.rs:430` / review
 - [ ] **`--recreate` 昇格の複数 HTTP 途中失敗を検出可能に** — `ingest.rs:695` / review
 - [ ] **`check_eval_results` にファイルサイズ上限を追加** — `main.rs:324` / review
 - [ ] **keyword 検索の日本語トークナイズを opt-in で追加** — `search.rs:30-65` / discovery / 採用可否は ai-selection で調査
@@ -36,12 +35,11 @@ status: draft
 ### 優先度: 低
 
 - [ ] **`encoding_format` をクラウド埋め込みリクエストへ追加** — `cloud.rs:43-52` / discovery
-- [ ] **`Config::validate` に collection / モデル名 / rerank style の非空検証を追加** — `config.rs:404` / review
-- [ ] **`write_atomic` の一時ファイル名を PID/nonce 付きへ** — `evaluate.rs:431` / review
 - [ ] **Qdrant scroll のページサイズ・上限を設定可能化** — `qdrant.rs:25` / review
 
 ## 完了
 
+- [x] collect_markdown 走査上限・Config 非空検証・write_atomic 一意化（193 tests）
 - [x] ingest チェックポイント（opt-in）・retry_after backoff・chat session_id・RRF キー正規化（184 tests）
 - [x] ingest / query の Embedder を共通モジュールへ集約（178 tests / CI 条件 clippy 0）
 - [x] source_matches 厳格化・loopback mock 統合テスト・マスク拡張・SearchError.attempts 伝播（178 tests）

@@ -74,6 +74,37 @@ const UPSERT_BATCH_SIZE: usize = 64;
 const HEADING_RE: &str = "#";
 const CHECKPOINT_VERSION: u64 = 1;
 
+/// Markdown 走査の深さ上限（ルートを 0 とし、この値に達した階層は走査しない）。
+/// `gate.rs` の走査上限と同じく、到達時は fail-close で `Err` にする。
+const MAX_MARKDOWN_SCAN_DEPTH: u32 = 16;
+/// Markdown 走査で集めるファイル数の上限（この数を超えた時点で fail-close）。
+const MAX_MARKDOWN_FILES: usize = 10_000;
+/// 非コーパスディレクトリ名。これらの配下のサブツリーは走査しない。
+const EXCLUDED_SCAN_DIRS: &[&str] = &[".git", "target", "node_modules", "__pycache__"];
+
+/// 深さ上限に達したかどうかの純粋判定（ルート = 0）。
+fn markdown_depth_exceeded(depth: u32) -> bool {
+    depth >= MAX_MARKDOWN_SCAN_DEPTH
+}
+
+/// ファイル数上限に達したかどうかの純粋判定。
+fn markdown_file_limit_exceeded(count: usize) -> bool {
+    count > MAX_MARKDOWN_FILES
+}
+
+/// ディレクトリ名が非コーパス（除外対象）かどうかの純粋判定。
+/// パス全体ではなくファイル名の完全一致で判定する。
+fn is_excluded_scan_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| EXCLUDED_SCAN_DIRS.contains(&name))
+}
+
+/// 走査上限到達時の固定エラー文言（パス・件数の詳細を出さない）。
+fn scan_limit_error(limit: &str) -> String {
+    format!("Markdown 走査の上限に到達しました（{limit}）")
+}
+
 /// チェックポイントのキー = `source + "\0" + 本文 SHA-256 hex`。
 /// `crate::corpus_fingerprint` のハッシュ手順（長さ付き path + 本文）を
 /// 1 エントリに適用して再利用する。本文が 1 文字でも変わればキーが変わる。
@@ -550,12 +581,25 @@ fn heading_text(line: &str) -> &str {
     line.trim_start_matches('#').trim()
 }
 
+/// コーパス配下の Markdown を再帰走査する。
+///
+/// 深さ・件数に上限を設け、到達時は部分結果を返さず `Err` で fail-close する
+/// （`gate.rs` の走査上限 diagnostics と同じ契約）。非コーパスディレクトリ
+/// （`.git` / `target` / `node_modules` / `__pycache__`）はサブツリーごとスキップする。
+/// symlink は従来どおり追わない。
 fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
+    // (ディレクトリ, 深さ) をスタックに積む。ルートの深さは 0。
+    let mut stack = vec![(root.to_path_buf(), 0u32)];
     let mut read_dir_errors = 0usize;
     let mut file_type_errors = 0usize;
-    while let Some(dir) = stack.pop() {
+    let mut depth_limited = false;
+    let mut file_limited = false;
+    while let Some((dir, depth)) = stack.pop() {
+        if markdown_depth_exceeded(depth) {
+            depth_limited = true;
+            continue;
+        }
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(_) => {
@@ -581,10 +625,20 @@ fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
                 }
             }
             if path.is_dir() {
-                stack.push(path);
+                if is_excluded_scan_dir(&path) {
+                    continue;
+                }
+                stack.push((path, depth + 1));
             } else if path.extension().and_then(|v| v.to_str()) == Some("md") {
                 files.push(path);
+                if markdown_file_limit_exceeded(files.len()) {
+                    file_limited = true;
+                    break;
+                }
             }
+        }
+        if file_limited {
+            break;
         }
     }
     // 一件でも失敗があれば、内容を返さず明示的に失敗を伝播させる。
@@ -593,6 +647,13 @@ fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
     }
     if file_type_errors > 0 {
         return Err(file_type_error(file_type_errors));
+    }
+    // 上限到達は部分結果を返さず fail-close（走査上限 diagnostics と同契約）。
+    if file_limited {
+        return Err(scan_limit_error("file count"));
+    }
+    if depth_limited {
+        return Err(scan_limit_error("depth"));
     }
     files.sort();
     Ok(files)
@@ -1238,5 +1299,60 @@ mod tests {
         assert!(path.components().any(|c| c.as_os_str() == "target"));
         let corpus = crate::config::repo_root().join("docs");
         assert!(!path.starts_with(corpus));
+    }
+
+    /// 深さ上限の純粋判定（ルート = 0、上限 16）。
+    #[test]
+    fn markdown_depth_limit_uses_pure_helper() {
+        assert_eq!(MAX_MARKDOWN_SCAN_DEPTH, 16);
+        assert!(!markdown_depth_exceeded(0));
+        assert!(!markdown_depth_exceeded(15));
+        // 上限値に達した階層は走査しない（gate.rs と同じ境界）。
+        assert!(markdown_depth_exceeded(16));
+        assert!(markdown_depth_exceeded(17));
+    }
+
+    /// ファイル数上限の純粋判定（上限 10000）。
+    #[test]
+    fn markdown_file_limit_uses_pure_helper() {
+        assert_eq!(MAX_MARKDOWN_FILES, 10_000);
+        assert!(!markdown_file_limit_exceeded(0));
+        assert!(!markdown_file_limit_exceeded(10_000));
+        // 上限を 1 件超えた時点で fail-close。
+        assert!(markdown_file_limit_exceeded(10_001));
+        assert!(markdown_file_limit_exceeded(20_000));
+    }
+
+    /// 非コーパスディレクトリ除外の純粋判定（ファイル名の完全一致）。
+    #[test]
+    fn excluded_scan_dirs_match_only_known_names() {
+        for name in [".git", "target", "node_modules", "__pycache__"] {
+            assert!(is_excluded_scan_dir(Path::new(name)), "name: {name}");
+            assert!(is_excluded_scan_dir(&Path::new("corpus").join(name)));
+        }
+        // 通常のディレクトリ名・似た名前・ファイルは除外しない。
+        for name in [
+            "docs",
+            "corpus-subset",
+            ".github",
+            "targets",
+            "my_node_modules",
+            "doc.md",
+        ] {
+            assert!(!is_excluded_scan_dir(Path::new(name)), "name: {name}");
+        }
+    }
+
+    /// 上限到達エラーは固定文言で、パスや件数の詳細を含まない。
+    #[test]
+    fn scan_limit_error_is_fixed_and_sanitized() {
+        let depth = scan_limit_error("depth");
+        let files = scan_limit_error("file count");
+        assert_eq!(depth, "Markdown 走査の上限に到達しました（depth）");
+        assert_eq!(files, "Markdown 走査の上限に到達しました（file count）");
+        for err in [&depth, &files] {
+            assert!(!err.contains('/'));
+            assert!(!err.contains("secret"));
+        }
     }
 }

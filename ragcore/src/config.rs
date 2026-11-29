@@ -412,6 +412,22 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if self.collection.trim().is_empty() {
+            return Err("RAG_COLLECTION (collection) must not be empty".to_string());
+        }
+        if self.embed_model.trim().is_empty() {
+            return Err("EMBED_MODEL (embed_model) must not be empty".to_string());
+        }
+        if self.chat_model.trim().is_empty() {
+            return Err("CHAT_MODEL (chat_model) must not be empty".to_string());
+        }
+        let style = self.rerank_prompt_style.trim().to_lowercase();
+        if style != "strict" && style != "legacy" {
+            return Err(
+                "RAG_RERANK_PROMPT_STYLE (rerank_prompt_style) must be 'strict' or 'legacy'"
+                    .to_string(),
+            );
+        }
         if self.chunk_size == 0 {
             return Err("CHUNK_SIZE must be positive".to_string());
         }
@@ -462,7 +478,7 @@ impl Config {
         if endpoint.scheme() != "https" {
             return Err("RAG_CLOUD_BASE_URL must use https".to_string());
         }
-        if self.cloud.embed_model.is_empty() {
+        if self.cloud.embed_model.trim().is_empty() {
             return Err("RAG_CLOUD_EMBED_MODEL must be set explicitly".to_string());
         }
         let Some(dim) = self.cloud_embed_dimension() else {
@@ -884,5 +900,66 @@ mod tests {
             Some(value) => env::set_var("RAG_INGEST_CHECKPOINT", value),
             None => env::remove_var("RAG_INGEST_CHECKPOINT"),
         }
+    }
+
+    #[test]
+    fn collection_must_not_be_empty() {
+        for value in ["", "   ", "\t\n"] {
+            let mut config = base();
+            config.collection = value.to_string();
+            let err = config.validate().unwrap_err();
+            assert!(err.contains("RAG_COLLECTION"), "missing name in: {err}");
+        }
+    }
+
+    #[test]
+    fn embed_model_must_not_be_empty() {
+        for value in ["", "   "] {
+            let mut config = base();
+            config.embed_model = value.to_string();
+            let err = config.validate().unwrap_err();
+            assert!(err.contains("EMBED_MODEL"), "missing name in: {err}");
+        }
+    }
+
+    #[test]
+    fn chat_model_must_not_be_empty() {
+        for value in ["", "   "] {
+            let mut config = base();
+            config.chat_model = value.to_string();
+            let err = config.validate().unwrap_err();
+            assert!(err.contains("CHAT_MODEL"), "missing name in: {err}");
+        }
+    }
+
+    #[test]
+    fn rerank_prompt_style_must_be_strict_or_legacy() {
+        for value in ["", "   ", "foo", "StrictX"] {
+            let mut config = base();
+            config.rerank_prompt_style = value.to_string();
+            let err = config.validate().unwrap_err();
+            assert!(
+                err.contains("RAG_RERANK_PROMPT_STYLE"),
+                "missing name in: {err}"
+            );
+        }
+        for value in ["strict", "legacy", "  LEGACY \n", "Strict"] {
+            let mut config = base();
+            config.rerank_prompt_style = value.to_string();
+            assert!(config.validate().is_ok(), "rejected valid style: {value}");
+        }
+    }
+
+    #[test]
+    fn cloud_enabled_requires_non_empty_embed_model() {
+        let mut config = base();
+        config.cloud.enabled = true;
+        config.cloud.embed_model = "   ".to_string();
+        config.cloud.api_key = Some("dummy".to_string());
+        let err = config.validate().unwrap_err();
+        assert!(
+            err.contains("RAG_CLOUD_EMBED_MODEL"),
+            "missing name in: {err}"
+        );
     }
 }
