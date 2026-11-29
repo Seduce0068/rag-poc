@@ -29,7 +29,6 @@ status: draft
 
 （すべて対応済み。完了セクションを参照）
 
-
 ## 完了
 
 - [x] RFC3339 実在日時・非有限値拒否・未使用 pub 整理・Cargo メタデータ・pre-commit（163 tests）
