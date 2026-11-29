@@ -7,10 +7,325 @@ use serde_json::{json, Value};
 
 use crate::config::Config;
 use crate::query::{search, SearchResult, SEARCH_MODES};
-use crate::{ndcg_at, recall_at};
 
 const RECALL_K: [usize; 4] = [1, 3, 5, 10];
 const NDCG_K: [usize; 2] = [3, 10];
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// スコア分布（min / max / mean / stdev、6 桁丸め）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Distribution {
+    pub min: f64,
+    pub max: f64,
+    pub mean: f64,
+    pub stdev: f64,
+}
+
+/// レイテンシ統計（`count` はサンプル数、統計値は 6 桁丸め）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LatencyStats {
+    pub count: usize,
+    pub avg: f64,
+    pub median: f64,
+    pub min: f64,
+    pub max: f64,
+    pub stdev: f64,
+}
+
+/// コーパスの fingerprint（ファイル数と本文連結の SHA-256 hex）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorpusFingerprint {
+    pub count: usize,
+    pub sha256: String,
+}
+
+/// Python の `round(x, 6)` 相当の丸め。
+///
+/// `value * 1_000_000.0` が overflow する巨大値では丸め自体が意味を持たない
+/// ため、そのまま返す（非有限値は呼び出し側で拒否する）。
+fn round6(value: f64) -> f64 {
+    if !value.is_finite() || value.abs() > f64::MAX / 1_000_000.0 {
+        return value;
+    }
+    (value * 1_000_000.0).round() / 1_000_000.0
+}
+
+/// 入力スライスに非有限値（NaN / ±Infinity）があれば `Err` を返す。
+fn reject_non_finite(values: &[f64], label: &str) -> Result<(), String> {
+    if let Some(index) = values.iter().position(|value| !value.is_finite()) {
+        return Err(format!("{label}[{index}] must be finite"));
+    }
+    Ok(())
+}
+
+/// 統計値の Scaled 計算用の幅度。直接計算が安全な範囲かを判定する。
+/// `1e150 * 1e150 == 1e300` なので二乗和が overflow しない。
+const DIRECT_STAT_LIMIT: f64 = 1e150;
+
+/// 統計計算のスケールを返す（全値が 0 の場合は 0）。
+fn stat_scale(values: &[f64]) -> f64 {
+    values
+        .iter()
+        .fold(0.0_f64, |acc, value| acc.max(value.abs()))
+}
+
+/// コサイン類似度。次元不一致・非有限値・結果の非有限は `Err`、
+/// いずれかのノルムが 0 なら 0.0。
+///
+/// 各ベクトルを最大絶対値で正規化してから計算するため、巨大有限値でも
+/// 二乗和が overflow しない。
+pub fn cosine(a: &[f64], b: &[f64]) -> Result<f64, String> {
+    if a.len() != b.len() {
+        return Err(format!("dimension mismatch: {} vs {}", a.len(), b.len()));
+    }
+    reject_non_finite(a, "a")?;
+    reject_non_finite(b, "b")?;
+
+    let scale_a = stat_scale(a);
+    let scale_b = stat_scale(b);
+    if scale_a == 0.0 || scale_b == 0.0 {
+        return Ok(0.0);
+    }
+
+    let mut dot = 0.0;
+    let mut norm_a_sq = 0.0;
+    let mut norm_b_sq = 0.0;
+    for (x, y) in a.iter().zip(b.iter()) {
+        let xn = x / scale_a;
+        let yn = y / scale_b;
+        dot += xn * yn;
+        norm_a_sq += xn * xn;
+        norm_b_sq += yn * yn;
+    }
+    let denominator = norm_a_sq.sqrt() * norm_b_sq.sqrt();
+    if denominator == 0.0 {
+        return Ok(0.0);
+    }
+    let result = dot / denominator;
+    if !result.is_finite() {
+        return Err("cosine result must be finite".to_string());
+    }
+    Ok(result)
+}
+
+/// min / max / mean / 母集団標準偏差（ddof=0）。空入力・非有限値・
+/// 結果の非有限は `Err`。巨大有限値ではスケールを切り出して計算する。
+pub fn distribution(scores: &[f64]) -> Result<Distribution, String> {
+    if scores.is_empty() {
+        return Err("scores must not be empty".to_string());
+    }
+    reject_non_finite(scores, "scores")?;
+    let scale = stat_scale(scores);
+    let (min, max, mean, stdev) = if scale == 0.0 {
+        (0.0, 0.0, 0.0, 0.0)
+    } else if scale <= DIRECT_STAT_LIMIT {
+        let min = scores.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mean = scores.iter().sum::<f64>() / scores.len() as f64;
+        let variance =
+            scores.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / scores.len() as f64;
+        (min, max, mean, variance.sqrt())
+    } else {
+        let n = scores.len() as f64;
+        let scaled: Vec<f64> = scores.iter().map(|x| x / scale).collect();
+        let min = scaled.iter().copied().fold(f64::INFINITY, f64::min) * scale;
+        let max = scaled.iter().copied().fold(f64::NEG_INFINITY, f64::max) * scale;
+        let mean = scaled.iter().sum::<f64>() / n * scale;
+        let variance = scaled
+            .iter()
+            .map(|x| {
+                let diff = x - mean / scale;
+                diff * diff / n
+            })
+            .sum::<f64>();
+        (min, max, mean, variance.sqrt() * scale)
+    };
+    for value in [min, max, mean, stdev] {
+        if !value.is_finite() {
+            return Err("distribution result must be finite".to_string());
+        }
+    }
+    Ok(Distribution {
+        min: round6(min),
+        max: round6(max),
+        mean: round6(mean),
+        stdev: round6(stdev),
+    })
+}
+
+/// パス区切り `'/'` 以降を basename として取り出す。
+fn basename(value: &str) -> &str {
+    value.rsplit('/').next().unwrap_or(value)
+}
+
+/// 照合用に `\\` → `/`、前後空白除去、小文字化を行う。
+fn normalize(value: &str) -> String {
+    value.replace('\\', "/").trim().to_lowercase()
+}
+
+/// Python `evaluate._source_matches` 相当の照合。
+/// 完全一致・相対パス suffix・basename の一致を許容する。
+fn source_matches(source: &str, expected: &str) -> bool {
+    let normalized = normalize(source);
+    let target = normalize(expected);
+    if normalized.is_empty() || target.is_empty() {
+        return false;
+    }
+    if normalized == target {
+        return true;
+    }
+    let suffix = format!("/{}", target.trim_start_matches('/'));
+    if normalized.ends_with(&suffix) {
+        return true;
+    }
+    basename(&normalized) == basename(&target)
+}
+
+/// query-level hit@k。先頭 `k` 件に正解が 1 件でもあれば 1.0、否则 0.0。
+pub fn recall_at(relevant: &[String], retrieved: &[String], k: usize) -> f64 {
+    let head = &retrieved[..retrieved.len().min(k)];
+    let hit = head.iter().any(|source| {
+        relevant
+            .iter()
+            .any(|expected| source_matches(source, expected))
+    });
+    if hit {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// nDCG@k。gain=1 / discount=log2(rank+1)、同一正解は最初の 1 回だけ計上。
+/// 丸めは行わない（呼び出し側で行う）。
+pub fn ndcg_at(relevant: &[String], retrieved: &[String], k: usize) -> f64 {
+    let head = &retrieved[..retrieved.len().min(k)];
+    let mut dcg = 0.0;
+    let mut credited: Vec<String> = Vec::new();
+    for (index, source) in head.iter().enumerate() {
+        let rank = index + 1;
+        for expected in relevant {
+            let key = expected.to_lowercase();
+            if credited.contains(&key) {
+                continue;
+            }
+            if source_matches(source, expected) {
+                credited.push(key);
+                dcg += 1.0 / (rank as f64 + 1.0).log2();
+                break;
+            }
+        }
+    }
+
+    let ideal = relevant.len().min(k);
+    if ideal == 0 {
+        return 0.0;
+    }
+    let idcg: f64 = (1..=ideal)
+        .map(|rank| 1.0 / (rank as f64 + 1.0).log2())
+        .sum();
+    if idcg > 0.0 {
+        dcg / idcg
+    } else {
+        0.0
+    }
+}
+
+/// レイテンシ統計。空入力・非有限値・結果の非有限は `Err`。
+/// median は偶数件で中央 2 件の平均。巨大有限値ではスケールを切り出して計算する。
+pub fn latency_stats(samples: &[f64]) -> Result<LatencyStats, String> {
+    if samples.is_empty() {
+        return Err("samples must not be empty".to_string());
+    }
+    reject_non_finite(samples, "samples")?;
+    let count = samples.len();
+    let mut sorted = samples.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let scale = stat_scale(samples);
+    let (avg, median, min, max, stdev) = if scale == 0.0 {
+        (0.0, 0.0, 0.0, 0.0, 0.0)
+    } else if scale <= DIRECT_STAT_LIMIT {
+        let avg = samples.iter().sum::<f64>() / count as f64;
+        let median = if count % 2 == 1 {
+            sorted[count / 2]
+        } else {
+            (sorted[count / 2 - 1] + sorted[count / 2]) / 2.0
+        };
+        let variance = samples.iter().map(|x| (x - avg) * (x - avg)).sum::<f64>() / count as f64;
+        (avg, median, sorted[0], sorted[count - 1], variance.sqrt())
+    } else {
+        let n = count as f64;
+        let scaled: Vec<f64> = sorted.iter().map(|x| x / scale).collect();
+        let mean_scaled = scaled.iter().sum::<f64>() / n;
+        let avg = mean_scaled * scale;
+        let median_scaled = if count % 2 == 1 {
+            scaled[count / 2]
+        } else {
+            (scaled[count / 2 - 1] + scaled[count / 2]) / 2.0
+        };
+        let variance = scaled
+            .iter()
+            .map(|x| {
+                let diff = x - mean_scaled;
+                diff * diff / n
+            })
+            .sum::<f64>();
+        (
+            avg,
+            median_scaled * scale,
+            scaled[0] * scale,
+            scaled[count - 1] * scale,
+            variance.sqrt() * scale,
+        )
+    };
+    for value in [avg, median, min, max, stdev] {
+        if !value.is_finite() {
+            return Err("latency_stats result must be finite".to_string());
+        }
+    }
+    Ok(LatencyStats {
+        count,
+        avg: round6(avg),
+        median: round6(median),
+        min: round6(min),
+        max: round6(max),
+        stdev: round6(stdev),
+    })
+}
+
+/// バイト列を小文字 hex に変換する（外部 crate なし）。
+fn hex_encode(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+/// パス文字列でソートし、各エントリの path 長・path・本文長・本文を順に
+/// hasher に更新した SHA-256 hex と件数を返す。
+pub fn corpus_fingerprint(paths: &[(String, Vec<u8>)]) -> CorpusFingerprint {
+    let mut ordered: Vec<&(String, Vec<u8>)> = paths.iter().collect();
+    ordered.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut hasher = Sha256::new();
+    let mut count = 0;
+    for (path, body) in ordered {
+        hasher.update((path.len() as u64).to_le_bytes());
+        hasher.update(path.as_bytes());
+        hasher.update((body.len() as u64).to_le_bytes());
+        hasher.update(body.as_slice());
+        count += 1;
+    }
+    let digest = hasher.finalize();
+    CorpusFingerprint {
+        count,
+        sha256: hex_encode(digest.as_slice()),
+    }
+}
 
 /// 検索中の部分失敗を旧 Python の record.error 相当の文字列へまとめる。
 fn merge_errors(errors: &[crate::query::SearchError]) -> Value {
@@ -214,6 +529,7 @@ search_injection_alias!(run_with_search_callback);
 mod tests {
     use super::*;
     use crate::config::CloudConfig;
+    use crate::point_id;
     use crate::query::SearchResult;
     use std::path::PathBuf;
 
@@ -414,5 +730,157 @@ mod tests {
 
         let _ = fs::remove_file(&qrels_path);
         let _ = fs::remove_file(&output_path);
+    }
+
+    #[test]
+    fn cosine_matches_expected_cases() {
+        assert!((cosine(&[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0]).unwrap() - 1.0).abs() < 1e-12);
+        assert_eq!(cosine(&[0.0, 0.0], &[1.0, 2.0]).unwrap(), 0.0);
+        assert!(cosine(&[1.0], &[1.0, 2.0]).is_err());
+    }
+
+    #[test]
+    fn distribution_rounds_to_six_digits() {
+        let dist = distribution(&[1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!(dist.min, 1.0);
+        assert_eq!(dist.max, 4.0);
+        assert_eq!(dist.mean, 2.5);
+        assert_eq!(dist.stdev, 1.118034);
+        assert!(distribution(&[]).is_err());
+    }
+
+    #[test]
+    fn recall_accepts_basename_and_exact() {
+        let relevant = vec!["doc.md".to_string()];
+        let retrieved = vec!["dir/doc.md".to_string(), "other.md".to_string()];
+        assert_eq!(recall_at(&relevant, &retrieved, 2), 1.0);
+        assert_eq!(recall_at(&relevant, &retrieved, 0), 0.0);
+        assert_eq!(recall_at(&relevant, &retrieved[1..], 1), 0.0);
+    }
+
+    #[test]
+    fn ndcg_uses_log_discount() {
+        let relevant = vec!["doc.md".to_string()];
+        let hit = vec!["doc.md".to_string()];
+        let miss = vec!["other.md".to_string()];
+        assert_eq!(ndcg_at(&relevant, &hit, 3), 1.0);
+        assert_eq!(ndcg_at(&relevant, &miss, 3), 0.0);
+        let second = ndcg_at(&relevant, &[miss[0].clone(), hit[0].clone()], 2);
+        assert!((second - 1.0 / 3.0f64.log2()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn latency_stats_covers_median() {
+        let stats = latency_stats(&[0.1, 0.3, 0.5]).unwrap();
+        assert_eq!(stats.count, 3);
+        assert_eq!(stats.min, 0.1);
+        assert_eq!(stats.median, 0.3);
+        assert_eq!(stats.max, 0.5);
+        assert!(latency_stats(&[]).is_err());
+    }
+
+    #[test]
+    fn fingerprint_sorts_by_path() {
+        let paths = vec![
+            ("b.md".to_string(), b"BB".to_vec()),
+            ("a.md".to_string(), b"A".to_vec()),
+        ];
+        let forward = corpus_fingerprint(&paths);
+        let reversed = corpus_fingerprint(&[paths[1].clone(), paths[0].clone()]);
+        assert_eq!(forward.count, 2);
+        assert_eq!(forward.sha256.len(), 64);
+        assert_eq!(forward.sha256, reversed.sha256);
+    }
+
+    #[test]
+    fn fingerprint_detects_body_boundary_change() {
+        let left = corpus_fingerprint(&[
+            ("a.md".to_string(), b"ab".to_vec()),
+            ("b.md".to_string(), b"c".to_vec()),
+        ]);
+        let right = corpus_fingerprint(&[
+            ("a.md".to_string(), b"a".to_vec()),
+            ("b.md".to_string(), b"bc".to_vec()),
+        ]);
+        assert_ne!(left.sha256, right.sha256);
+    }
+
+    /// blake2 0.10 の `Blake2bVar::new(8)` / sha2 0.10 時代の出力値を固定する。
+    /// 0.11 移行で値が変わると既存 point_id / fingerprint と非互換になるための回帰ガード。
+    #[test]
+    fn migration_preserves_baseline_hash_outputs() {
+        let fp = corpus_fingerprint(&[
+            ("a.md".to_string(), b"ab".to_vec()),
+            ("b.md".to_string(), b"c".to_vec()),
+        ]);
+        assert_eq!(fp.count, 2);
+        assert_eq!(
+            fp.sha256,
+            "ac69bd0fdf3afae826bf724959af8aba372ca5d0728628352579cffbf93a3a71"
+        );
+        assert_eq!(fp.sha256.len(), 64);
+        assert_eq!(point_id("doc.md", 0), 17933464709777497857);
+        assert_eq!(point_id("doc.md", 1), 11475186498610836234);
+        assert_eq!(point_id("other.md", 0), 7244527352317403866);
+        assert_eq!(point_id("a.md", 42), 15643928558584120576);
+    }
+
+    #[test]
+    fn stats_reject_non_finite_inputs() {
+        assert!(cosine(&[f64::NAN], &[1.0]).is_err());
+        assert!(cosine(&[1.0], &[f64::INFINITY]).is_err());
+        assert!(cosine(&[f64::NEG_INFINITY], &[1.0]).is_err());
+        assert!(distribution(&[1.0, f64::NAN]).is_err());
+        assert!(distribution(&[f64::INFINITY]).is_err());
+        assert!(distribution(&[f64::NEG_INFINITY]).is_err());
+        assert!(latency_stats(&[1.0, f64::NAN]).is_err());
+        assert!(latency_stats(&[f64::INFINITY]).is_err());
+        assert!(latency_stats(&[f64::NEG_INFINITY]).is_err());
+    }
+
+    #[test]
+    fn stats_handle_huge_finite_values_without_overflow() {
+        // 多数の同値巨大入力でも平均が overflow しないこと（sum(x/n) を避ける回帰）。
+        let many = vec![f64::MAX; 100];
+        let many_dist = distribution(&many).unwrap();
+        assert!(many_dist.mean.is_finite(), "distribution mean overflowed");
+        assert!(many_dist.stdev.is_finite());
+        let many_stats = latency_stats(&many).unwrap();
+        assert!(many_stats.avg.is_finite(), "latency avg overflowed");
+        assert!(many_stats.stdev.is_finite());
+
+        let huge = 1e308;
+        let cosine_result = cosine(&[huge, huge], &[huge, huge]).unwrap();
+        assert!((cosine_result - 1.0).abs() < 1e-12);
+        assert!(cosine(&[huge, 0.0], &[0.0, huge]).unwrap().abs() < 1e-12);
+
+        let dist = distribution(&[huge, huge]).unwrap();
+        assert!(dist.min.is_finite() && dist.max.is_finite());
+        assert!(dist.mean.is_finite() && dist.stdev.is_finite());
+        assert_eq!(dist.mean, huge);
+        assert_eq!(dist.stdev, 0.0);
+
+        let stats = latency_stats(&[huge, huge]).unwrap();
+        assert!(stats.avg.is_finite() && stats.median.is_finite());
+        assert!(stats.min.is_finite() && stats.max.is_finite());
+        assert!(stats.stdev.is_finite());
+        assert_eq!(stats.avg, huge);
+        assert_eq!(stats.stdev, 0.0);
+
+        // 符号が反転しても中間計算が overflow せず有限値が返る。
+        let spread = distribution(&[huge, -huge]).unwrap();
+        assert!(spread.min.is_finite() && spread.max.is_finite());
+        assert!(spread.mean.is_finite() && spread.stdev.is_finite());
+        assert_eq!(spread.min, -huge);
+        assert_eq!(spread.max, huge);
+        assert_eq!(spread.mean, 0.0);
+        assert_eq!(spread.stdev, huge);
+    }
+
+    #[test]
+    fn round6_preserves_extreme_finite_values() {
+        assert_eq!(round6(1e308), 1e308);
+        assert_eq!(round6(1e300), 1e300);
+        assert_eq!(round6(1.23456789), 1.234568);
     }
 }

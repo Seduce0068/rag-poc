@@ -9,7 +9,63 @@ use serde_json::{json, Value};
 
 use crate::config::Config;
 use crate::qdrant::QdrantClient;
-use crate::{chunk_text, point_id};
+
+/// 文字（Unicode scalar value）単位のウィンドウで分割する。
+///
+/// Python `ingest._split_long_text` と同じウィンドウ幅・ステップを使う。
+/// `overlap >= chunk_size` のときはステップが正にならないため `Err`。
+/// 各断片は `trim` し、空文字は結果に含めない。
+pub fn chunk_text(text: &str, chunk_size: usize, overlap: usize) -> Result<Vec<String>, String> {
+    if overlap >= chunk_size {
+        return Err(format!(
+            "overlap ({overlap}) must be smaller than chunk_size ({chunk_size})"
+        ));
+    }
+    let step = chunk_size - overlap;
+    let chars: Vec<char> = text.chars().collect();
+    let length = chars.len();
+
+    if length <= chunk_size {
+        let piece = text.trim();
+        return Ok(if piece.is_empty() {
+            Vec::new()
+        } else {
+            vec![piece.to_string()]
+        });
+    }
+
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while start < length {
+        let end = (start + chunk_size).min(length);
+        let window: String = chars[start..end].iter().collect();
+        let piece = window.trim();
+        if !piece.is_empty() {
+            pieces.push(piece.to_string());
+        }
+        if end >= length {
+            break;
+        }
+        start += step;
+    }
+    Ok(pieces)
+}
+
+/// `source + "\\0" + chunk_index` の BLAKE2b 64bit digest を big-endian u64 にする。
+/// Python `ingest._point_id` と同一値。
+///
+/// blake2 0.11 では `Blake2bVar` が廃止され、出力長を型パラメータで指定する
+/// `Blake2b<OutSize>` に置き換わった。BLAKE2b は出力長をヘッダブロックの
+/// パラメータとして扱うため、`Blake2b<U8>`（固定 8 バイト）は旧
+/// `Blake2bVar::new(8)` と同じ digest を生成する（下の互換性テストで確認）。
+pub fn point_id(source: &str, chunk_index: u64) -> u64 {
+    use blake2::digest::consts::U8;
+    use blake2::{Blake2b, Digest};
+
+    let input = format!("{source}\0{chunk_index}");
+    let digest = Blake2b::<U8>::digest(input.as_bytes());
+    u64::from_be_bytes(digest.into())
+}
 
 const EMBED_BATCH_SIZE: usize = 16;
 const UPSERT_BATCH_SIZE: usize = 64;
@@ -612,6 +668,31 @@ mod tests {
         assert!(!err.contains('/'));
         assert!(!err.contains("http"));
         assert!(!err.contains("secret"));
+    }
+
+    #[test]
+    fn chunk_uses_character_windows() {
+        assert_eq!(
+            chunk_text("abcdefghij", 4, 2).unwrap(),
+            vec!["abcd", "cdef", "efgh", "ghij"]
+        );
+        assert_eq!(
+            chunk_text("あいうえおかきく", 3, 1).unwrap(),
+            vec!["あいう", "うえお", "おかき", "きく"]
+        );
+    }
+
+    #[test]
+    fn chunk_rejects_nonpositive_step_and_empty_pieces() {
+        assert!(chunk_text("abc", 3, 3).is_err());
+        assert!(chunk_text("abc", 0, 0).is_err());
+        assert!(chunk_text("   ", 3, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn point_id_is_stable_and_source_sensitive() {
+        assert_eq!(point_id("doc.md", 0), point_id("doc.md", 0));
+        assert_ne!(point_id("doc.md", 0), point_id("other.md", 0));
     }
 
     /// scroll 結果にメモリ上のベクトルを id で付与する（再埋め込みなし・HTTP なし）。

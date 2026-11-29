@@ -12,9 +12,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
-// 同一 crate の関数を Python 側と同じ `ragcore::` パスで参照する。
-extern crate self as ragcore;
-use ragcore::rrf_fuse;
+use std::collections::HashMap;
 
 const TEXT_KEYS: &[&str] = &["text", "content", "chunk", "body"];
 const SOURCE_KEYS: &[&str] = &[
@@ -166,6 +164,50 @@ pub fn rank_keyword(points: &[Value], terms: &[String], top_k: usize) -> Vec<Val
     });
     scored.truncate(top_k);
     scored
+}
+
+/// Reciprocal Rank Fusion（k=60）。順位のみを統合し、各 point の score を上書きする。
+/// Python `query.rrf_fuse` と同じく、タイブレークは `str(id)` の辞書順。
+pub fn rrf_fuse(rankings: &[Vec<Value>], top_k: usize) -> Vec<Value> {
+    const RRF_K: f64 = 60.0;
+    let mut scores: HashMap<String, f64> = HashMap::new();
+    let mut items: HashMap<String, Value> = HashMap::new();
+
+    for ranking in rankings {
+        for (index, point) in ranking.iter().enumerate() {
+            let rank = index + 1;
+            let key = point
+                .get("id")
+                .map(Value::to_string)
+                .unwrap_or_else(|| "null".to_string());
+            *scores.entry(key.clone()).or_insert(0.0) += 1.0 / (RRF_K + rank as f64);
+            items.entry(key).or_insert_with(|| point.clone());
+        }
+    }
+
+    for (key, score) in &scores {
+        if let Some(item) = items.get_mut(key) {
+            if let Some(object) = item.as_object_mut() {
+                object.insert("score".to_string(), json!(score));
+            }
+        }
+    }
+
+    let mut fused: Vec<Value> = items.into_values().collect();
+    fused.sort_by(|a, b| {
+        let score_a = a.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+        let score_b = b.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+        score_b
+            .partial_cmp(&score_a)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| {
+                let id_a = a.get("id").map(Value::to_string).unwrap_or_default();
+                let id_b = b.get("id").map(Value::to_string).unwrap_or_default();
+                id_a.cmp(&id_b)
+            })
+    });
+    fused.truncate(top_k);
+    fused
 }
 
 /// dense / keyword の順位を既存の `rrf_fuse` (k=60) で統合する。
@@ -585,6 +627,23 @@ pub fn rerank_unchanged_status(value: Option<bool>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rrf_fuse_uses_k60_and_top_k() {
+        let first = vec![json!({"id": "x"})];
+        let second = vec![json!({"id": "y"}), json!({"id": "x"})];
+        let fused = rrf_fuse(&[first, second], 5);
+        assert_eq!(fused.len(), 2);
+        let x = fused
+            .iter()
+            .find(|item| item.get("id").and_then(serde_json::Value::as_str) == Some("x"))
+            .unwrap();
+        let score = x.get("score").and_then(serde_json::Value::as_f64).unwrap();
+        assert!((score - (1.0 / 61.0 + 1.0 / 62.0)).abs() < 1e-12);
+
+        let five: Vec<serde_json::Value> = (0..5).map(|index| json!({"id": index})).collect();
+        assert_eq!(rrf_fuse(&[five], 2).len(), 2);
+    }
 
     #[test]
     fn query_terms_splits_unicode_and_drops_underscore() {

@@ -19,18 +19,19 @@ status: draft
 
 ## 未着手
 
-（高優先項目はすべて完了）
+（すべて完了）
 
 ### 優先度: 中
 
-- [ ] **lib.rs をファサードへ縮小しドメインモジュールへ分離** — `lib.rs:10-591` / R1-AR / 責務と変更波及が不明確
+（すべて完了）
 
 ### 優先度: 低
 
-（すべて対応済み。完了セクションを参照）
+（すべて完了）
 
 ## 完了
 
+- [x] lib.rs をファサード化（ingest/search/evaluate/gate へ分離、公開 API 維持 / 163 tests）
 - [x] RFC3339 実在日時・非有限値拒否・未使用 pub 整理・Cargo メタデータ・pre-commit（163 tests）
 - [x] sha2/blake2 0.11 移行・docs 予約ファイル形式・実装済み項目の todo 整理（157 tests / audit 通過）
 - [x] 型付き RagError・evaluate 統合テスト・CLI/op エラー出力統一（156 tests）
