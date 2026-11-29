@@ -157,13 +157,11 @@ pub struct SearchError {
 impl SearchError {
     /// 既存シグネチャを維持したコンストラクタ。分類はメッセージから推定する。
     pub fn new(stage: &str, mode: &str, message: &str) -> Self {
-        Self::from_kind(classify_error_message(message), stage, mode, message)
+        Self::from_kind(classify_error_message(message), stage, mode, message, 0)
     }
 
-    /// 明示的な分類を与えて構築する。
-    ///
-    /// `attempts` は現状いずれの経路でも 0（記録時点で再試行回数を保持しない）。
-    fn from_kind(kind: ErrorKind, stage: &str, mode: &str, message: &str) -> Self {
+    /// 明示的な分類と試行回数を与えて構築する。
+    fn from_kind(kind: ErrorKind, stage: &str, mode: &str, message: &str, attempts: u32) -> Self {
         Self {
             stage: stage.to_string(),
             mode: mode.to_string(),
@@ -171,7 +169,7 @@ impl SearchError {
             message: message.to_string(),
             error_code: kind.code().to_string(),
             retryable: kind.is_retryable(),
-            attempts: 0,
+            attempts,
         }
     }
 }
@@ -181,7 +179,7 @@ fn push_error(errors: &mut Vec<SearchError>, stage: &str, mode: &str, message: &
     // エラーと stderr の両方を同じマスク境界で通す（呼び出し側の分散を廃止）。
     // 分類もマスク済みメッセージから行い、未マスク文言を記録に残さない。
     let masked = mask_error_message(message);
-    let error = SearchError::from_kind(classify_error_message(&masked), stage, mode, &masked);
+    let error = SearchError::from_kind(classify_error_message(&masked), stage, mode, &masked, 0);
     let duplicate = errors.iter().any(|existing| {
         existing.stage == error.stage
             && existing.error_type == error.error_type
@@ -193,6 +191,32 @@ fn push_error(errors: &mut Vec<SearchError>, stage: &str, mode: &str, message: &
     eprintln!(
         "[warn] {} に失敗しました [{}]: {}",
         stage, error.error_type, masked
+    );
+    errors.push(error);
+}
+
+/// cloud の試行回数と分類を添えて記録する。
+fn push_error_with_attempts(
+    errors: &mut Vec<SearchError>,
+    stage: &str,
+    mode: &str,
+    message: &str,
+    attempts: u32,
+    kind: ErrorKind,
+) {
+    let masked = mask_error_message(message);
+    let error = SearchError::from_kind(kind, stage, mode, &masked, attempts);
+    let duplicate = errors.iter().any(|existing| {
+        existing.stage == error.stage
+            && existing.error_type == error.error_type
+            && existing.message == error.message
+    });
+    if duplicate {
+        return;
+    }
+    eprintln!(
+        "[warn] {} に失敗しました [{}] ({} attempts): {}",
+        stage, error.error_type, attempts, masked
     );
     errors.push(error);
 }
@@ -391,11 +415,13 @@ pub fn search(
                                 }
                                 Err(message) => {
                                     apply_default_layers(&mut ranked);
-                                    push_error(
+                                    push_error_with_attempts(
                                         &mut errors,
                                         "rerank",
                                         mode,
-                                        &mask_error_message(&message),
+                                        &message,
+                                        client.last_attempts(),
+                                        client.last_error_kind(),
                                     );
                                 }
                             }
@@ -581,6 +607,7 @@ mod tests {
             "keyword",
             "hybrid",
             "connection refused",
+            0,
         );
         let value = serde_json::to_value(&error).unwrap();
         assert_eq!(value["stage"], "keyword");

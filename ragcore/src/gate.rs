@@ -60,6 +60,11 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "connection reset",
         "connect failed",
         "connection error",
+        "cloud embeddings request failed",
+        "cloud chat request failed",
+        // reqwest の送信後失敗（5xx と接続失敗）を retryable に分類する。
+        // 値としてのステータス番号はマッチに使わない。
+        "http 5",
     ];
     const INVALID_RESPONSE: &[&str] = &[
         "invalid cloud embeddings response",

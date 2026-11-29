@@ -16,6 +16,7 @@
 //!   URL・キー値・ヘッダ値・レスポンス本文・入力テキストは出さない。
 
 use crate::config::Config;
+use crate::{classify_error_message, ErrorKind};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::fmt;
@@ -250,18 +251,50 @@ fn retry_recovered_log_line(op: &'static str, total_attempts: usize) -> String {
     format!("[info] cloud retry recovered: op={op} attempts={total_attempts}")
 }
 
-/// URL / `file://` / ホーム以下はじめの絶対パスを `<masked>` へ置換する。
+/// `start` 位置に URL スキーム（`scheme://`）が始まるかを判定する。
+///
+/// スキーム名は RFC 3986 の `ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )`。
+/// `mailto:` のような `//` を伴わない形式は対象にしない（誤マスクを避ける）。
+fn url_scheme_starts_at(text: &str, start: usize) -> bool {
+    let bytes = text.as_bytes();
+    if !bytes
+        .get(start)
+        .is_some_and(|byte| byte.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    let mut end = start + 1;
+    while end < bytes.len()
+        && (bytes[end].is_ascii_alphanumeric()
+            || bytes[end] == b'+'
+            || bytes[end] == b'-'
+            || bytes[end] == b'.')
+    {
+        end += 1;
+    }
+    bytes.get(end) == Some(&b':')
+        && bytes.get(end + 1) == Some(&b'/')
+        && bytes.get(end + 2) == Some(&b'/')
+}
+
+/// `text` 内で最初に現れる絶対パス（`/` 始まり）または URL スキームの開始位置を返す。
+fn next_url_or_path_start(text: &str) -> Option<usize> {
+    for (offset, ch) in text.char_indices() {
+        if ch == '/' || url_scheme_starts_at(text, offset) {
+            return Some(offset);
+        }
+    }
+    None
+}
+
+/// URL（全スキーム）/ 絶対パス（`/` 始まり）を `<masked>` へ置換する。
+///
+/// 既に `<masked>` が入っていても再マスクはしない（冪等）。
 fn mask_urls_and_paths(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     loop {
-        let starts = [
-            rest.find("http://"),
-            rest.find("https://"),
-            rest.find("file://"),
-            rest.find("/home/"),
-        ];
-        let Some(start) = starts.into_iter().flatten().min() else {
+        let Some(start) = next_url_or_path_start(rest) else {
             out.push_str(rest);
             break;
         };
@@ -376,6 +409,103 @@ pub fn mask_error_message(message: &str) -> String {
         rest = &after[token_len..];
     }
     out
+}
+
+/// 直近の embed / chat の試行回数と障害分類のスナップショット。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CallSnapshot {
+    attempts: u32,
+    error_kind: ErrorKind,
+}
+
+impl Default for CallSnapshot {
+    fn default() -> Self {
+        Self {
+            attempts: 0,
+            error_kind: ErrorKind::Unknown,
+        }
+    }
+}
+
+/// 呼び出しの最終結果。成功は `Unknown`、失敗は分類済み `ErrorKind` を記録する。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallOutcome {
+    Success,
+    Failure(ErrorKind),
+}
+
+/// 1 回の試行を記録した状態を返す純粋関数（失敗時も `attempts` は落とさない）。
+fn with_attempt(current: CallSnapshot) -> CallSnapshot {
+    CallSnapshot {
+        attempts: current.attempts.saturating_add(1),
+        error_kind: current.error_kind,
+    }
+}
+
+/// 最終結果を記録した状態を返す純粋関数。成功時は `Unknown` に戻す。
+fn with_outcome(current: CallSnapshot, outcome: CallOutcome) -> CallSnapshot {
+    let error_kind = match outcome {
+        CallOutcome::Success => ErrorKind::Unknown,
+        CallOutcome::Failure(kind) => kind,
+    };
+    CallSnapshot {
+        attempts: current.attempts,
+        error_kind,
+    }
+}
+
+/// 呼び出し状態。`&self` から更新できるよう内部を `Mutex` にしている。
+#[derive(Debug)]
+struct CallState {
+    inner: Mutex<CallSnapshot>,
+}
+
+impl Default for CallState {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(CallSnapshot::default()),
+        }
+    }
+}
+
+impl CallState {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn snapshot(&self) -> std::sync::MutexGuard<'_, CallSnapshot> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn update(&self, change: impl FnOnce(CallSnapshot) -> CallSnapshot) {
+        let mut snapshot = self.snapshot();
+        *snapshot = change(*snapshot);
+    }
+
+    /// 呼び出し開始時に状態を初期値へ戻す。
+    fn begin(&self) {
+        *self.snapshot() = CallSnapshot::default();
+    }
+
+    fn note_attempt(&self) {
+        self.update(with_attempt);
+    }
+
+    fn note_outcome(&self, outcome: CallOutcome) {
+        self.update(|snapshot| with_outcome(snapshot, outcome));
+    }
+
+    fn read(&self) -> CallSnapshot {
+        *self.snapshot()
+    }
+
+    /// HTTP なしで公開 getter を検証するためのテスト専用 setter。
+    #[cfg(test)]
+    fn set(&self, snapshot: CallSnapshot) {
+        *self.snapshot() = snapshot;
+    }
 }
 
 /// `billing_source` の既知列挙値。これ以外の文字列は破棄する。
@@ -575,6 +705,7 @@ pub struct CloudClient {
     chat_timeout: Duration,
     api_key: String,
     usage: Usage,
+    call_state: CallState,
 }
 
 /// API キー値と接続先 URL を出力しないカスタム `Debug`。
@@ -586,6 +717,8 @@ impl fmt::Debug for CloudClient {
             .field("dimensions", &self.dimensions)
             .field("chat_enabled", &self.chat_enabled)
             .field("usage", &self.usage)
+            .field("last_attempts", &self.last_attempts())
+            .field("last_error_kind", &self.last_error_kind())
             .field("api_key", &"<redacted>")
             .finish()
     }
@@ -629,6 +762,7 @@ impl CloudClient {
             chat_timeout: request_timeout(config.effective_answer_timeout()),
             api_key: api_key.to_string(),
             usage: Usage::new(),
+            call_state: CallState::new(),
         })
     }
 
@@ -638,6 +772,12 @@ impl CloudClient {
     /// エラー文言にせず固定文言へ変換する。レスポンス本文も一切保持しない。
     pub fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
         self.usage.begin_request();
+        self.call_state.begin();
+        let result = self.embed_inner(texts);
+        self.finish_call(result)
+    }
+
+    fn embed_inner(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
@@ -645,6 +785,7 @@ impl CloudClient {
         let body = build_request_body(&self.model, texts, self.dimensions);
         let mut failures = 0usize;
         loop {
+            self.call_state.note_attempt();
             let response = self
                 .http
                 .post(&self.endpoint)
@@ -707,6 +848,17 @@ impl CloudClient {
         session_id: &str,
     ) -> Result<String, String> {
         self.usage.begin_request();
+        self.call_state.begin();
+        let result = self.chat_inner(messages, temperature, session_id);
+        self.finish_call(result)
+    }
+
+    fn chat_inner(
+        &self,
+        messages: &[serde_json::Value],
+        temperature: f64,
+        session_id: &str,
+    ) -> Result<String, String> {
         if !self.chat_enabled {
             return Err("cloud chat is disabled".to_string());
         }
@@ -722,6 +874,7 @@ impl CloudClient {
         let body = build_chat_body(&self.chat_model, messages, temperature);
         let mut failures = 0usize;
         loop {
+            self.call_state.note_attempt();
             let response = self
                 .http
                 .post(&self.chat_endpoint)
@@ -776,6 +929,26 @@ impl CloudClient {
             failures += 1;
             std::thread::sleep(delay);
         }
+    }
+
+    /// 直近の結果を呼び出し状態へ記録する。成功は `Unknown`、失敗は固定文言から分類する。
+    fn finish_call<T>(&self, result: Result<T, String>) -> Result<T, String> {
+        let outcome = match &result {
+            Ok(_) => CallOutcome::Success,
+            Err(err) => CallOutcome::Failure(classify_error_message(err)),
+        };
+        self.call_state.note_outcome(outcome);
+        result
+    }
+
+    /// 直近の embed / chat で実際に行った試行回数。未呼び出し時は 0。
+    pub fn last_attempts(&self) -> u32 {
+        self.call_state.read().attempts
+    }
+
+    /// 直近の障害分類。成功時・未呼び出し時は `ErrorKind::Unknown`。
+    pub fn last_error_kind(&self) -> crate::ErrorKind {
+        self.call_state.read().error_kind
     }
 
     /// 直近の chat / embed で蓄積した usage。
@@ -1274,6 +1447,78 @@ mod tests {
         let masked = mask_error_message("日本語のエラー Bearer DUMMY_TOKEN と sk-DUMMY を含みます");
         assert!(masked.contains("<masked>"));
         assert!(!masked.contains("DUMMY_TOKEN"));
+    }
+
+    #[test]
+    fn mask_error_message_redacts_all_absolute_paths_and_url_schemes() {
+        // 従来の /home/・http(s)・file に加え、任意の絶対パスと全スキームを落とす。
+        assert_eq!(
+            mask_error_message("failed at /home/user/doc.txt"),
+            "failed at <masked>"
+        );
+        assert_eq!(
+            mask_error_message("failed at /tmp/scratch.log"),
+            "failed at <masked>"
+        );
+        assert_eq!(mask_error_message("file:///tmp/foo.txt"), "<masked>");
+        assert_eq!(mask_error_message("ftp://example.invalid/pub"), "<masked>");
+        assert_eq!(mask_error_message("http://example.invalid/v1"), "<masked>");
+        assert_eq!(mask_error_message("https://example.invalid/v1"), "<masked>");
+    }
+
+    #[test]
+    fn mask_error_message_is_idempotent_with_placeholders() {
+        let once =
+            mask_error_message("https://example.invalid/x Bearer DUMMY_TOKEN /tmp/y sk-DUMMY");
+        let twice = mask_error_message(&once);
+        assert_eq!(once, twice);
+        assert!(once.contains("<masked>"));
+        assert!(!once.contains("example.invalid"));
+        assert!(!once.contains("DUMMY"));
+    }
+
+    #[test]
+    fn call_state_pure_helpers_track_attempts_and_error_kind() {
+        let initial = CallSnapshot::default();
+        assert_eq!(initial.attempts, 0);
+        assert_eq!(initial.error_kind, ErrorKind::Unknown);
+
+        let first = with_attempt(initial);
+        assert_eq!(first.attempts, 1);
+        let second = with_attempt(first);
+        assert_eq!(second.attempts, 2);
+        assert_eq!(second.error_kind, ErrorKind::Unknown);
+
+        // 失敗時も試行回数は保持され、分類が記録される。
+        let failed = with_outcome(second, CallOutcome::Failure(ErrorKind::Connection));
+        assert_eq!(failed.attempts, 2);
+        assert_eq!(failed.error_kind, ErrorKind::Connection);
+
+        // 成功時は Unknown へ戻るが試行回数は維持される。
+        let recovered = with_outcome(failed, CallOutcome::Success);
+        assert_eq!(recovered.attempts, 2);
+        assert_eq!(recovered.error_kind, ErrorKind::Unknown);
+    }
+
+    #[test]
+    fn cloud_client_exposes_last_attempts_and_last_error_kind_without_http() {
+        let config = test_config();
+        let client = CloudClient::from_config(&config).expect("enabled config");
+        assert_eq!(client.last_attempts(), 0);
+        assert_eq!(client.last_error_kind(), ErrorKind::Unknown);
+
+        // HTTP を使わず pure ヘルパーの結果を状態へ反映して getter を検証する。
+        let snapshot = with_outcome(
+            with_attempt(CallSnapshot::default()),
+            CallOutcome::Failure(ErrorKind::Timeout),
+        );
+        client.call_state.set(snapshot);
+        assert_eq!(client.last_attempts(), 1);
+        assert_eq!(client.last_error_kind(), ErrorKind::Timeout);
+
+        client.call_state.begin();
+        assert_eq!(client.last_attempts(), 0);
+        assert_eq!(client.last_error_kind(), ErrorKind::Unknown);
     }
 
     #[test]

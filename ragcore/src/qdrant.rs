@@ -429,6 +429,157 @@ fn count_from_response(data: &Value) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{CloudConfig, Config};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::thread;
+
+    fn loopback_config(url: &str) -> Config {
+        Config {
+            corpus_dir: PathBuf::from("docs"),
+            allow_external_corpus: false,
+            collection: "c".to_string(),
+            llama_server_url: "http://127.0.0.1:8090".to_string(),
+            llama_chat_url: "http://127.0.0.1:8090".to_string(),
+            qdrant_url: url.to_string(),
+            allow_remote_endpoints: false,
+            allowed_endpoint_hosts: Vec::new(),
+            embed_model: "qwen2.5:3b".to_string(),
+            chat_model: "qwen2.5:3b".to_string(),
+            vector_size: 2048,
+            chunk_size: 800,
+            chunk_overlap: 100,
+            top_k: 10,
+            question_max_chars: 2000,
+            rerank_max_docs: 5,
+            rerank_prompt_style: "strict".to_string(),
+            embed_prefix_query: String::new(),
+            embed_prefix_passage: String::new(),
+            llama_timeout_secs: 300.0,
+            qdrant_timeout_secs: 5.0,
+            answer_timeout_secs: 60.0,
+            cloud: CloudConfig {
+                enabled: false,
+                chat_enabled: false,
+                base_url: "https://opencode.ai/inference/go/openai/v1".to_string(),
+                embed_model: String::new(),
+                embed_dimension: None,
+                model: "deepseek-v4.1-flash".to_string(),
+                timeout_secs: 60.0,
+                api_key: None,
+                api_key_name: None,
+            },
+        }
+    }
+
+    /// ループバックで 1 リクエストだけ受け取り、固定レスポンスを返す。
+    /// 受け取った HTTP リクエスト全文（ヘッダー + ボディ）をスレッドの戻り値とする。
+    fn serve_once(
+        status_line: &'static str,
+        body: &'static str,
+    ) -> (String, thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback bind must succeed");
+        let url = format!(
+            "http://{}",
+            listener.local_addr().expect("local_addr must succeed")
+        );
+        let handle = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("exactly one request must arrive");
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            let header_end = loop {
+                let read = stream.read(&mut buffer).expect("request read must succeed");
+                assert!(read > 0, "connection closed before request headers");
+                request.extend_from_slice(&buffer[..read]);
+                if let Some(pos) = request.windows(4).position(|w| *w == *b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let header_text = String::from_utf8_lossy(&request[..header_end]).into_owned();
+            let content_length = header_text
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    if name.eq_ignore_ascii_case("content-length") {
+                        value.trim().parse::<usize>().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            while request.len() < header_end + content_length {
+                let read = stream
+                    .read(&mut buffer)
+                    .expect("request body read must succeed");
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+            }
+            let body_end = (header_end + content_length).min(request.len());
+            let request_body = String::from_utf8_lossy(&request[header_end..body_end]).into_owned();
+
+            let response = format!(
+                "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("response write must succeed");
+            stream.flush().expect("response flush must succeed");
+            drop(stream);
+
+            format!("{header_text}{request_body}")
+        });
+        (url, handle)
+    }
+
+    #[test]
+    fn query_dense_sends_expected_request_over_loopback() {
+        let (url, server) = serve_once("200 OK", r#"{"result":{"points":[{"id":1}]}}"#);
+        let config = loopback_config(&url);
+        let endpoint = config.qdrant_endpoint().unwrap();
+        let client = QdrantClient::new(&endpoint, "c", 5.0);
+
+        let points = client.query_dense(&[0.5, 0.25], 7).unwrap();
+        assert_eq!(points, vec![json!({ "id": 1 })]);
+
+        let request = server.join().expect("mock server must finish");
+        let request_line = request.lines().next().unwrap();
+        assert_eq!(request_line, "POST /collections/c/points/query HTTP/1.1");
+        let body = request.split("\r\n\r\n").nth(1).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!({ "query": [0.5, 0.25], "limit": 7, "with_payload": true })
+        );
+    }
+
+    #[test]
+    fn query_dense_rejects_malformed_response_over_loopback() {
+        let (url, server) = serve_once("200 OK", r#"{"result":{"points":"oops"}}"#);
+        let config = loopback_config(&url);
+        let endpoint = config.qdrant_endpoint().unwrap();
+        let client = QdrantClient::new(&endpoint, "c", 5.0);
+
+        let error = client.query_dense(&[0.1], 1).unwrap_err();
+        assert_eq!(error, points_parse_error());
+        server.join().expect("mock server must finish");
+    }
+
+    #[test]
+    fn query_dense_maps_status_error_over_loopback() {
+        let (url, server) = serve_once("503 Service Unavailable", "SECRET_BODY");
+        let config = loopback_config(&url);
+        let endpoint = config.qdrant_endpoint().unwrap();
+        let client = QdrantClient::new(&endpoint, "c", 5.0);
+
+        let error = client.query_dense(&[0.1], 1).unwrap_err();
+        assert_eq!(error, status_error("points query", 503));
+        assert!(!error.contains("SECRET_BODY"));
+        assert!(!error.contains("http://"));
+        server.join().expect("mock server must finish");
+    }
 
     #[test]
     fn collection_name_uses_percent_encoding_not_form_encoding() {

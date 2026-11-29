@@ -155,18 +155,14 @@ pub fn distribution(scores: &[f64]) -> Result<Distribution, String> {
     })
 }
 
-/// パス区切り `'/'` 以降を basename として取り出す。
-fn basename(value: &str) -> &str {
-    value.rsplit('/').next().unwrap_or(value)
-}
-
 /// 照合用に `\\` → `/`、前後空白除去、小文字化を行う。
 fn normalize(value: &str) -> String {
     value.replace('\\', "/").trim().to_lowercase()
 }
 
 /// Python `evaluate._source_matches` 相当の照合。
-/// 完全一致・相対パス suffix・basename の一致を許容する。
+/// 完全一致と相対パス suffix のみを許容する。
+/// basename だけの一致は別ディレクトリの同名ファイルを誤照合するため行わない。
 fn source_matches(source: &str, expected: &str) -> bool {
     let normalized = normalize(source);
     let target = normalize(expected);
@@ -176,11 +172,13 @@ fn source_matches(source: &str, expected: &str) -> bool {
     if normalized == target {
         return true;
     }
-    let suffix = format!("/{}", target.trim_start_matches('/'));
-    if normalized.ends_with(&suffix) {
-        return true;
+    // 単一 basename を suffix として扱うと `other/doc.md` が `doc.md` に
+    // 一致してしまうため、ディレクトリ区切りを含む expected だけを許容する。
+    if !target.contains('/') {
+        return false;
     }
-    basename(&normalized) == basename(&target)
+    let suffix = format!("/{}", target.trim_start_matches('/'));
+    normalized.ends_with(&suffix)
 }
 
 /// query-level hit@k。先頭 `k` 件に正解が 1 件でもあれば 1.0、否则 0.0。
@@ -845,12 +843,35 @@ mod tests {
     }
 
     #[test]
-    fn recall_accepts_basename_and_exact() {
-        let relevant = vec!["doc.md".to_string()];
-        let retrieved = vec!["dir/doc.md".to_string(), "other.md".to_string()];
+    fn recall_accepts_exact_and_path_suffix() {
+        let relevant = vec!["dir/doc.md".to_string()];
+        let retrieved = vec!["root/dir/doc.md".to_string(), "other.md".to_string()];
         assert_eq!(recall_at(&relevant, &retrieved, 2), 1.0);
         assert_eq!(recall_at(&relevant, &retrieved, 0), 0.0);
         assert_eq!(recall_at(&relevant, &retrieved[1..], 1), 0.0);
+    }
+
+    #[test]
+    fn recall_rejects_same_basename_in_different_directory() {
+        let wrong = vec!["other/doc.md".to_string()];
+
+        // basename フォールバックを廃止したため、別ディレクトリの同名は一致しない。
+        let relevant = vec!["dir/doc.md".to_string()];
+        assert_eq!(recall_at(&relevant, &wrong, 1), 0.0);
+
+        // expected が単一 basename の場合も suffix 一致を禁止するため一致しない。
+        let bare = vec!["doc.md".to_string()];
+        assert_eq!(recall_at(&bare, &wrong, 1), 0.0);
+
+        // 完全一致は従来どおり成立する。
+        assert_eq!(recall_at(&bare, &vec!["doc.md".to_string()], 1), 1.0);
+    }
+
+    #[test]
+    fn ndcg_rejects_same_basename_in_different_directory() {
+        let relevant = vec!["dir/doc.md".to_string()];
+        assert_eq!(ndcg_at(&relevant, &["other/doc.md".to_string()], 3), 0.0);
+        assert_eq!(ndcg_at(&relevant, &["root/dir/doc.md".to_string()], 3), 1.0);
     }
 
     #[test]

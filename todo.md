@@ -25,11 +25,7 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`SearchError.attempts` にクラウド retry 回数を伝播** — `query.rs:144-153`, `cloud.rs:656-695` / discovery + review
 - [ ] **markdownlint を CI ゲートへ追加** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery
-- [ ] **HTTP アダプタの実経路を loopback mock で統合テスト** — `qdrant.rs:525-530`, `ci.yml:26-31` / discovery
-- [ ] **`source_matches` の basename 一致を廃止** — `evaluate.rs:170` / review / 同名別ディレクトリの誤照合
-- [ ] **マスク対象を全絶対パス・全 URL スキームへ拡張** — `cloud.rs:254-262` / review
 
 ### 優先度: 低
 
@@ -37,6 +33,7 @@ status: draft
 
 ## 完了
 
+- [x] source_matches 厳格化・loopback mock 統合テスト・マスク拡張・SearchError.attempts 伝播（178 tests）
 - [x] 評価成果物の実効モデル・qrels 厳密化・atomic 書き込み・条件記録、recreate 保存ベクトル検証と古い point 削除（166 tests）
 - [x] ローカル埋め込みの次元を Qdrant 書き込み前に検証（166 tests）
 - [x] lib.rs をファサード化（ingest/search/evaluate/gate へ分離、公開 API 維持 / 163 tests）
