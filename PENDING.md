@@ -130,6 +130,32 @@ swarm-coding（完全無制限プロファイル）の R1〜R6 で次の対応�
 - 提供側 `Seduce0068/workflows` への推奨: ネイティブな `doc-gates.yml` /
   `markdown_gates` 入力の追加。現状は呼び出し側 `extra_gates` での暫定対応。
 
+## 保留: クラウド実 API の usage 照合（認証情報待ち）
+
+### 前提
+
+- `~/.config/opencode/dsh.env` に `OPENCODE_GO_API_KEY`（または `OPENCODE_API_KEY`）を設定する。
+  キー値はチャット・Issue・成果物のいずれにも書かない。
+- 実 RUN は外部送信と課金を伴うため、ユーザー明示のもとで 1 回だけ実行する。
+
+### 手順（キー設定後に実行）
+
+1. `RAG_CLOUD_ENABLED=1 RAG_CLOUD_CHAT_ENABLED=1` を指定して
+   `ragcore query <question> --json` を 1 回実行する。
+2. 出力の `usage` から `prompt_tokens` / `completion_tokens` / `cost` /
+   `cost_usd` / `billing_source` を読み、実測日時とともに記録する。
+   値そのものはリポジトリには書かない。
+3. OpenCode Console の Usage export から同時刻のモデル別 cost / tokens を取得し、
+   1 と 2 の差分を比較する。
+4. 結果は「実測日時・一致 / 不一致・許容誤差内か」だけを成果物へ残す。
+5. 429 が出た場合はレート制限を記録してそこで中止し、再試行しない。
+
+### 未検証
+
+- `console-google/gemini-2.5-flash-lite` と `console-nvidia/` の 2 モデルの
+  無料性は未検証。モデルレジストリにその旨を明記済み。
+  実 RUN の `cost_usd` と 429 を記録してから「0 USD」と断定する。
+
 ## 完了記録
 
 1. 3件はいずれも完了（`todo.md` の完了項目と git 履歴を参照）。
