@@ -85,7 +85,11 @@ gh run watch --exit-status
 
 `gh run watch` が成功するまでマージしない。CI は `rust-gates.yml@v1` の Rust ゲート
 （ローカル 2 相当）と `secret-gates.yml@v1` のシークレットゲートを別ジョブで実行する。
-markdownlint は現時点では CI 委譲先に含まれないため、ローカル 3 を必須とする。
+markdownlint は `rust-gates.yml@v1` の `extra_gates` に
+`npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md ragcore/README.md docs/*.md`
+として追加済み。OKF 検証はランナーに `rust-script` とスクリプトが無いため CI から外し、
+ローカル検証として残す。ローカルの `markdownlint-cli2` 検証は開発時の早期検出として
+引き続き必須とする。
 
 ## 完了記録（クラウド cost の実測記録 / 2026-11-27）
 
@@ -110,19 +114,21 @@ swarm-coding（完全無制限プロファイル）の R1〜R6 で次の対応�
    （`/console/api/v2/usage/export`）を使う。権限あるキーが必要なため
    ユーザー確認後に実施する（未完了）。
 
-## 次アクション（markdownlint の CI ゲート化）
+## 完了記録（markdownlint の CI ゲート化）
 
-2026-11-27 時点で、CI の `rust-gates.yml@v1` に markdownlint ゲートが無く、
-ローカルの `markdownlint-cli2` 検証と CI の間に差がある
-（Betterleaks は `secret-gates.yml@v1` の追加で CI 化済み）。
-§5 の方針（ゲートの複製を避ける）に従い、対応は次の順で行う。
+`rust-gates.yml@v1` にはネイティブの doc ゲートが無いため、呼び出し側の
+`extra_gates` に markdownlint を追加して対応した
+（共有ワークフロー側へは変更を加えていない）。
 
-1. 提供側 `Seduce0068/workflows` の `rust-gates.yml` に任意の
-   lint 入力（例 `markdown_gates`）を追加するか、新規再利用ワークフロー
-   （例 `doc-gates.yml`）を切る。
-2. `self-test.yml` の fixtures で回帰テストしてからタグ `v1` を付け替える
-   （互換更新のため。破壊的変更の場合は `v2` を切る）。
-3. 呼び出し側（本リポジトリほか）の参照を更新し、CI の通過を確認する。
+- markdownlint: `npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md ragcore/README.md docs/*.md`
+- ローカル pre-commit にも同コマンドの markdownlint-cli2 フックを追加した
+  （CI と二重管理にならないよう同一ファイル集合を使用）。
+- OKF 検証は CI から外した。GitHub ランナーに `rust-script` と
+  `~/.agents/skills/okf/scripts/okf_validate.rs` が無く実行不能なため。
+  ローカル検証として残し、共有ワークフロー側にネイティブな doc ゲートが
+  追加された時点で CI に組み込む。
+- 提供側 `Seduce0068/workflows` への推奨: ネイティブな `doc-gates.yml` /
+  `markdown_gates` 入力の追加。現状は呼び出し側 `extra_gates` での暫定対応。
 
 ## 完了記録
 

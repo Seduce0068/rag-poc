@@ -12,7 +12,7 @@ use crate::llama::LlamaClient;
 use crate::qdrant::QdrantClient;
 use crate::search::{
     apply_default_layers, apply_rerank_scores, build_rerank_prompts, keyword_score,
-    normalize_rerank_style, query_terms, rank_hybrid, rank_keyword, source_of, text_of,
+    normalize_rerank_style, query_terms_with_ngram, rank_hybrid, rank_keyword, source_of, text_of,
 };
 use crate::{classify_error_message, ErrorKind};
 
@@ -66,7 +66,7 @@ fn keyword_points(
         config.qdrant_timeout_secs,
     );
     let scroll = qdrant.scroll_all()?;
-    let terms = query_terms(question);
+    let terms = query_terms_with_ngram(question, config.keyword_ngram);
     let scored: Vec<Value> = scroll
         .points
         .into_iter()
@@ -432,6 +432,7 @@ mod tests {
             qdrant_url: "http://127.0.0.1:6333".to_string(),
             allow_remote_endpoints: false,
             ingest_checkpoint: false,
+            keyword_ngram: false,
             chat_session_id: "ragcore-session".to_string(),
             allow_external_corpus: false,
             allowed_endpoint_hosts: Vec::new(),

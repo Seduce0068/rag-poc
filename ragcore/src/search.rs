@@ -52,6 +52,37 @@ pub fn query_terms(question: &str) -> Vec<String> {
     terms
 }
 
+/// 日本語（ひらがな / カタカナ / CJK 統合漢字）の文字かどうか。
+fn is_japanese_script(ch: char) -> bool {
+    matches!(ch as u32, 0x3040..=0x309F | 0x30A0..=0x30FF | 0x4E00..=0x9FFF)
+}
+
+/// opt-in で日本語の 2-gram を term へ追加する（新規依存なし）。
+/// 既定（false）では `query_terms` と完全に同じ結果を返す。
+pub fn query_terms_with_ngram(question: &str, ngram: bool) -> Vec<String> {
+    let mut terms = query_terms(question);
+    if !ngram {
+        return terms;
+    }
+    let mut seen: HashSet<String> = terms.iter().cloned().collect();
+    let mut run = String::new();
+    for ch in question.chars().chain(std::iter::once('\0')) {
+        if is_japanese_script(ch) {
+            run.push(ch);
+        } else if !run.is_empty() {
+            let chars: Vec<char> = run.chars().collect();
+            for pair in chars.windows(2) {
+                let gram: String = pair.iter().collect();
+                if seen.insert(gram.clone()) {
+                    terms.push(gram);
+                }
+            }
+            run.clear();
+        }
+    }
+    terms
+}
+
 /// text を小文字化し、各 term が部分文字列として含まれる数を返す。
 /// 同じ term は 1 カウント（Python `search_keyword` の `matched` 相当）。
 pub fn keyword_score(text: &str, terms: &[String]) -> f64 {
@@ -658,6 +689,21 @@ mod tests {
             vec!["rust", "日本語", "テスト"]
         );
         assert_eq!(query_terms("___!!!"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn query_terms_with_ngram_is_opt_in_and_preserves_default() {
+        let question = "DSH 起動トークンの取得方法";
+        assert_eq!(
+            query_terms_with_ngram(question, false),
+            query_terms(question)
+        );
+        let terms = query_terms_with_ngram(question, true);
+        assert!(terms.contains(&"起動".to_string()));
+        assert!(terms.contains(&"動ト".to_string()));
+        assert!(terms.contains(&"取得".to_string()));
+        assert!(terms.contains(&"dsh".to_string()));
+        assert_eq!(query_terms_with_ngram("漠", true), vec!["漠"]);
     }
 
     #[test]

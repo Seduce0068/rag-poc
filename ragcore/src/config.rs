@@ -68,6 +68,7 @@ pub struct Config {
     pub allow_external_corpus: bool,
     /// ingest のチェックポイント再開／差分投入（既定は無効・全量再投入）。
     pub ingest_checkpoint: bool,
+    pub keyword_ngram: bool,
     pub chat_session_id: String,
     pub collection: String,
     pub llama_server_url: String,
@@ -270,6 +271,7 @@ impl Config {
             allow_external_corpus: env_flag("RAG_ALLOW_EXTERNAL_CORPUS"),
             // bool なので validate() は不要（値が不正なら単に無効として扱う）。
             ingest_checkpoint: env_flag("RAG_INGEST_CHECKPOINT"),
+            keyword_ngram: env_flag("RAG_KEYWORD_NGRAM"),
             chat_session_id: env_str("RAG_CHAT_SESSION_ID", "ragcore-session"),
             collection: env_str("RAG_COLLECTION", "rag_poc_docs"),
             llama_server_url,
@@ -535,6 +537,7 @@ mod tests {
             corpus_dir: PathBuf::from("docs"),
             allow_external_corpus: false,
             ingest_checkpoint: false,
+            keyword_ngram: false,
             chat_session_id: "ragcore-session".to_string(),
             collection: "c".to_string(),
             llama_server_url: "http://127.0.0.1:8090".to_string(),

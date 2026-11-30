@@ -45,10 +45,14 @@ echo '{"op":"cosine","a":[1.0],"b":[1.0]}' | ragcore/target/debug/ragcore
 echo '{"op":"check_eval_results","paths":["eval-results-baseline.json","eval-results-ruri-subset.json"]}' | ragcore/target/debug/ragcore
 
 # 5. ドキュメント lint
-markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md ragcore/README.md docs/*.md
+markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md ragcore/README.md docs/*.md
 
 # 6. シークレットスキャン（コミット履歴全体）
 betterleaks git
+
+# CI では `rust-gates.yml@v1` の `extra_gates` に同一の markdownlint コマンド
+# （`npx -y markdownlint-cli2 ...`）を追加済み。OKF 検証はローカル検証として残す。
+# ローカル pre-commit にも markdownlint-cli2 フックを追加済み。
 ```
 
 クラウド経路の設定が中途半端に残っていると、通常のローカル検証も fail-closed で停止する。

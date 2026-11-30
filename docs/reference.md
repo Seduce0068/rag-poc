@@ -160,6 +160,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `RAG_RERANK_MAX_DOCS` | `5` | 件。`0` も整数として許容される |
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `legacy` のみ別様式。未知値・空文字は `strict` |
 | `RAG_QUESTION_MAX_CHARS` | `2000` | 文字。`query` CLI が超過を拒否する |
+| `RAG_KEYWORD_NGRAM` | `0` | `1` で日本語の 2-gram を keyword term に追加（opt-in）。既定は現行契約 |
 | `RAG_EMBED_PREFIX_QUERY` | Ruri 系は `クエリ:` の末尾に半角空白1つ、それ以外は空 | 質問への prefix |
 | `RAG_EMBED_PREFIX_PASSAGE` | Ruri 系は `文章:` の末尾に半角空白1つ、それ以外は空 | 文章への prefix |
 | `LLAMA_TIMEOUT` | `300 秒` | llama-server HTTP タイムアウト |

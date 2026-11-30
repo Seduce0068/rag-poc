@@ -1064,6 +1064,7 @@ mod tests {
             corpus_dir: PathBuf::from("docs"),
             allow_external_corpus: false,
             ingest_checkpoint: false,
+            keyword_ngram: false,
             chat_session_id: "ragcore-session".to_string(),
             collection: "c".to_string(),
             llama_server_url: "http://127.0.0.1:8090".to_string(),
