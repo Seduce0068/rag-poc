@@ -51,6 +51,46 @@ enum Command {
     },
     /// 設定と接続先を読み取り専用で検査する
     Doctor {},
+    /// プリセットから .env を生成する
+    Init {
+        /// gemini / opencode-go / nvidia / local
+        #[arg(long)]
+        preset: String,
+        /// 出力先（既定 ./.env）
+        #[arg(long, default_value = ".env")]
+        output: String,
+        /// 既存ファイルを上書きする
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+/// `init --preset` が生成する `.env` の本文（純粋関数）。
+///
+/// 認証情報は `<SET_ME>` プレースホルダだけを書き、実際の値は書かない。
+pub fn preset_env(preset: &str) -> Result<String, String> {
+    let body = match preset {
+        "local" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nLLAMA_SERVER_URL=http://127.0.0.1:8090\nEMBED_MODEL=qwen2.5:3b\nCHAT_MODEL=qwen2.5:3b\nRAG_VECTOR_SIZE=2048\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\n",
+        "gemini" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=gemini\nRAG_CLOUD_EMBED_MODEL=gemini-embedding-2\nRAG_CLOUD_EMBED_DIMENSION=3072\nRAG_VECTOR_SIZE=3072\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com\nOPENCODE_API_KEY=<SET_ME>\n",
+        "nvidia" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=nvidia\nRAG_CLOUD_EMBED_MODEL=nvidia/nemotron-3.5-embed-1b\nRAG_CLOUD_EMBED_DIMENSION=2048\nRAG_VECTOR_SIZE=2048\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=integrate.api.nvidia.com\nOPENCODE_API_KEY=<SET_ME>\n",
+        "opencode-go" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=opencode-go\nRAG_CLOUD_MODEL=deepseek-v4.1-flash\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=opencode.ai\nOPENCODE_GO_API_KEY=<SET_ME>\n",
+        _ => return Err("unknown preset for init: use local | gemini | nvidia | opencode-go".to_string()),
+    };
+    Ok(body.to_string())
+}
+
+/// `.env` を生成する。既存ファイルは `force` が無い限り上書きしない。
+fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
+    let body = preset_env(preset)?;
+    let path = std::path::Path::new(output);
+    if path.exists() && !force {
+        return Err(format!(
+            "{output} already exists; pass --force to overwrite"
+        ));
+    }
+    std::fs::write(path, body).map_err(|_| format!("failed to write {output}"))?;
+    println!("wrote {output} for preset {preset}; replace <SET_ME> with your API key");
+    Ok(())
 }
 
 fn main() {
@@ -58,7 +98,7 @@ fn main() {
     let first = args.get(1).map(String::as_str).unwrap_or_default();
     let is_cli = matches!(
         first,
-        "ingest" | "query" | "evaluate" | "doctor" | "--help" | "-h" | "help"
+        "ingest" | "query" | "evaluate" | "doctor" | "init" | "--help" | "-h" | "help"
     );
     if is_cli {
         match Cli::try_parse() {
@@ -77,6 +117,14 @@ fn main() {
 fn run_cli(cli: Cli) -> Result<(), String> {
     if matches!(cli.command, Command::Doctor {}) {
         return doctor::run();
+    }
+    if let Command::Init {
+        preset,
+        output,
+        force,
+    } = &cli.command
+    {
+        return run_init(preset, output, *force);
     }
     let mut config = ragcore::config::Config::from_env()?;
     match cli.command {
@@ -146,6 +194,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))
         }
         Command::Doctor {} => doctor::run(),
+        Command::Init { .. } => unreachable!("init is handled before config loading"),
     }
 }
 
@@ -387,4 +436,41 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
         .collect::<Result<_, _>>()?;
     let top_k = require_usize(value, "top_k")?;
     to_json_string(&rrf_fuse(&rankings, top_k))
+}
+
+#[cfg(test)]
+mod init_tests {
+    use super::preset_env;
+
+    #[test]
+    fn preset_env_contains_required_keys() {
+        let body = preset_env("local").expect("local preset");
+        assert!(body.contains("RAG_CORPUS_DIR=corpus-subset"));
+        assert!(body.contains("RAG_VECTOR_SIZE=2048"));
+    }
+
+    #[test]
+    fn preset_env_never_embeds_a_real_key() {
+        for preset in ["gemini", "nvidia", "opencode-go"] {
+            let body = preset_env(preset).expect("cloud preset");
+            assert!(body.contains("<SET_ME>"), "{preset} must use placeholder");
+            assert!(!body.contains("sk-"));
+        }
+    }
+
+    #[test]
+    fn preset_env_pins_preset_name_for_cloud() {
+        assert!(preset_env("gemini").unwrap().contains("RAG_PRESET=gemini"));
+        assert!(preset_env("nvidia").unwrap().contains("RAG_PRESET=nvidia"));
+        assert!(preset_env("opencode-go")
+            .unwrap()
+            .contains("RAG_PRESET=opencode-go"));
+    }
+
+    #[test]
+    fn preset_env_rejects_unknown_preset_without_echoing_it() {
+        let err = preset_env("do-not-echo-me").expect_err("unknown preset");
+        assert!(err.contains("local | gemini | nvidia | opencode-go"));
+        assert!(!err.contains("do-not-echo-me"));
+    }
 }
