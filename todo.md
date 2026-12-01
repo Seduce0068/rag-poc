@@ -25,7 +25,6 @@ status: draft
 
 - [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
 - [ ] **メタデータフィルタの拡張（見出し・日付）** — `ingest.rs`, `search.rs` / design / source 接頭辞は実装済み
-- [ ] **評価の回帰比較（`--baseline` / しきい値ゲート）** — `evaluate.rs` / design
 
 ### 優先度: 低
 
@@ -33,6 +32,7 @@ status: draft
 
 ## 完了
 
+- [x] 評価の回帰比較（`evaluate --baseline` / `--max-recall-drop`、モード別 recall 率で fail-close、210 + 17 tests）
 - [x] `query --source-prefix` による source 接頭辞フィルタ（検索後・クライアント側）
 - [x] 引用の構造化（`extract_citations`、範囲外は fail-close、JSON の `citations` へ出力、210 tests）
 - [x] `query --format text|json|jsonl|markdown` を追加（`--json` は別名として維持、207 + 14 tests）

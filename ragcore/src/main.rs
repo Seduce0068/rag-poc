@@ -55,6 +55,12 @@ enum Command {
         qrels: String,
         #[arg(long)]
         output: String,
+        /// 比較対象の既存評価結果（回帰検出）
+        #[arg(long)]
+        baseline: Option<String>,
+        /// 許容する recall 低下幅（既定 0.05）
+        #[arg(long, default_value_t = 0.05)]
+        max_recall_drop: f64,
     },
     /// 設定と接続先を読み取り専用で検査する
     Doctor {},
@@ -87,6 +93,74 @@ pub fn preset_env(preset: &str) -> Result<String, String> {
 }
 
 /// `.env` を生成する。既存ファイルは `force` が無い限り上書きしない。
+fn read_json_file(path: &Path) -> Result<Value, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|_| "failed to read eval results".to_string())?;
+    serde_json::from_str(&text).map_err(|_| "eval results are not valid JSON".to_string())
+}
+
+/// モード別の recall 率（`recall` が true の行の割合）を返す。
+fn recall_rates(artifact: &Value) -> std::collections::BTreeMap<String, f64> {
+    let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::new();
+    if let Some(rows) = artifact["results"].as_array() {
+        for row in rows {
+            let Some(mode) = row["mode"].as_str() else {
+                continue;
+            };
+            let entry = counts.entry(mode.to_string()).or_insert((0, 0));
+            entry.1 += 1;
+            if row["recall"].as_bool() == Some(true) {
+                entry.0 += 1;
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(mode, (hit, total))| {
+            let rate = if total == 0 {
+                0.0
+            } else {
+                hit as f64 / total as f64
+            };
+            (mode, rate)
+        })
+        .collect()
+}
+
+/// 現行結果と baseline を比較し、`max_drop` を超える recall 低下があれば Err。
+///
+/// 戻り値は `(mode, baseline, current)` の一覧（比較できたモードのみ）。
+pub fn compare_recall(
+    current: &Value,
+    baseline: &Value,
+    max_drop: f64,
+) -> Result<Vec<(String, f64, f64)>, String> {
+    if !(0.0..=1.0).contains(&max_drop) {
+        return Err("--max-recall-drop must be between 0.0 and 1.0".to_string());
+    }
+    let before = recall_rates(baseline);
+    let after = recall_rates(current);
+    let mut rows = Vec::new();
+    let mut regressed = Vec::new();
+    for (mode, previous) in &before {
+        let Some(value) = after.get(mode) else {
+            continue;
+        };
+        rows.push((mode.clone(), *previous, *value));
+        if previous - value > max_drop {
+            regressed.push(mode.clone());
+        }
+    }
+    if !regressed.is_empty() {
+        return Err(format!(
+            "recall regression beyond {max_drop:.3} in modes: {}",
+            regressed.join(", ")
+        ));
+    }
+    Ok(rows)
+}
+
 fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
     let body = preset_env(preset)?;
     let path = std::path::Path::new(output);
@@ -257,8 +331,23 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             Ok(())
         }
-        Command::Evaluate { qrels, output } => {
-            ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))
+        Command::Evaluate {
+            qrels,
+            output,
+            baseline,
+            max_recall_drop,
+        } => {
+            ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))?;
+            let Some(baseline_path) = baseline else {
+                return Ok(());
+            };
+            let current = read_json_file(Path::new(&output))?;
+            let previous = read_json_file(Path::new(&baseline_path))?;
+            let rows = compare_recall(&current, &previous, max_recall_drop)?;
+            for (mode, before, after) in &rows {
+                println!("{mode}: baseline {before:.3} -> current {after:.3}");
+            }
+            Ok(())
         }
         Command::Doctor {} => doctor::run(),
         Command::Init { .. } => unreachable!("init is handled before config loading"),
@@ -507,6 +596,8 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
 
 #[cfg(test)]
 mod init_tests {
+    use serde_json::json;
+
     use super::preset_env;
 
     #[test]
@@ -522,6 +613,42 @@ mod init_tests {
     fn first_line_handles_empty() {
         assert_eq!(super::first_line(""), "");
         assert_eq!(super::first_line("\n\n"), "");
+    }
+
+    #[test]
+    fn compare_recall_detects_regression() {
+        let current = json!({"results": [
+            {"mode": "dense", "recall": false},
+            {"mode": "dense", "recall": false},
+        ]});
+        let baseline = json!({"results": [
+            {"mode": "dense", "recall": true},
+            {"mode": "dense", "recall": false},
+        ]});
+        let err = super::compare_recall(&current, &baseline, 0.05).expect_err("regression");
+        assert!(err.contains("dense"));
+    }
+
+    #[test]
+    fn compare_recall_allows_within_threshold() {
+        let current = json!({"results": [
+            {"mode": "hybrid", "recall": true},
+            {"mode": "hybrid", "recall": false},
+        ]});
+        let baseline = json!({"results": [
+            {"mode": "hybrid", "recall": true},
+            {"mode": "hybrid", "recall": true},
+        ]});
+        let rows = super::compare_recall(&current, &baseline, 0.6).expect("within threshold");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "hybrid");
+    }
+
+    #[test]
+    fn compare_recall_rejects_invalid_threshold() {
+        let artifact = json!({"results": []});
+        assert!(super::compare_recall(&artifact, &artifact, 1.5).is_err());
+        assert!(super::compare_recall(&artifact, &artifact, -0.1).is_err());
     }
 
     #[test]
