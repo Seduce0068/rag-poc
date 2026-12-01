@@ -810,8 +810,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             Ok(())
         }
-        Command::Doctor { .. } => unreachable!("doctor is handled before config loading"),
-        Command::Init { .. } => unreachable!("init is handled before config loading"),
+        // ここへ来るのは配線の退行時だけ。panic させるより明示エラーで返す。
+        Command::Doctor { .. } => {
+            Err("internal error: doctor must be handled before config loading".to_string())
+        }
+        Command::Init { .. } => {
+            Err("internal error: init must be handled before config loading".to_string())
+        }
     }
 }
 

@@ -217,3 +217,14 @@ end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `
 回避としてリポジトリ直下に空の workspace（`members = []`, `exclude = ["ragcore"]`）を置いた。
 `ragcore` は独立パッケージのままなので `ragcore/Cargo.lock` と cargo-audit の対象は変わらない。
 代償としてビルド成果物のキャッシュは効かず、依存クレートの取得キャッシュのみが効く。
+
+## テスト外の panic 候補（2026-12-02 点検）
+
+`unsafe` は無いが `expect` は残っている。いずれも直前の検査か不変条件で保証済み。
+
+- `qdrant.rs` / `llama.rs` の `Client::builder().build().expect(...)` は
+  TLS バックエンド初期化失敗時のみ panic し得る。設定ミスでは到達しない。
+- `cloud.rs` の 4 バイト変換、`evaluate.rs` の `repeat`、`llama.rs` の `index` は
+  直前で長さ・範囲を検査済み。
+- `main.rs` の `unreachable!` 2 箇所は `Err` を返す形へ変更した（配線退行時に
+  panic させない）。
