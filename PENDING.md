@@ -188,10 +188,11 @@ end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `
 
 ### 残る制約
 
-- NVIDIA NIM の埋め込みは内容安全性フィルタがあり、トークン関連の記述
-  （`corpus-subset/dsh-token-rd-fix-2026-11-25.md`）は 422
-  `input rejected by content safety screening` で拒否された。コーパス全体を投入する
-  場合はこの制約に当たる可能性がある。
+- NVIDIA NIM の埋め込みは内容安全性フィルタがある。2026-12-01 には
+  `corpus-subset/dsh-token-rd-fix-2026-11-25.md` が 422
+  `input rejected by content safety screening` で拒否されたが、2026-12-02 の再実行では
+  同じファイルが 10 チャンクとも通過した（フィルタは内容・分割に依存し再現性が無い）。
+  422 は `embed_failure_message` で分類し、対処（該当チャンクの除外か別モデル）を案内する。
 - `console-google/gemini-2.5-flash-lite` と `console-nvidia/` の 2 モデルの
   課金上の無料性は依然として未検証（モデルレジストリに明記済み）。
 

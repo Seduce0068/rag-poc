@@ -297,6 +297,16 @@ const RETRY_STATUSES: [u16; 5] = [429, 500, 502, 503, 504];
 /// Retry-After の上限（秒）。無限待ちを避ける。
 const MAX_RETRY_AFTER_SECS: u64 = 60;
 
+/// 埋め込み失敗のユーザー向け文言。応答本文は出さず、対処だけを案内する。
+///
+/// 422 はプロバイダの内容安全性フィルタで拒否された場合が多い（実測: NVIDIA NIM）。
+pub fn embed_failure_message(status: u16) -> String {
+    if status == 422 {
+        return "cloud embeddings rejected (HTTP 422, often content safety screening); remove or rewrite the offending chunk, or use another embedding model".to_string();
+    }
+    format!("cloud embeddings HTTP {status}")
+}
+
 pub fn retry_backoff(failure_count: usize) -> Duration {
     // ジッタ用の非決定的シード。rand は使わず、時刻ナノ秒 + 単調カウンタで分散させる。
     let nanos = std::time::SystemTime::now()
@@ -950,7 +960,7 @@ impl CloudClient {
 
             let code = status.as_u16();
             if !RETRY_STATUSES.contains(&code) || failures >= RETRY_TOTAL {
-                return Err(format!("cloud embeddings HTTP {code}"));
+                return Err(embed_failure_message(code));
             }
             eprintln!("{}", retry_log_line(OP_EMBED, failures + 1, code));
             let delay = response
@@ -1650,6 +1660,14 @@ mod tests {
         let error = parse_embeddings(&payload, 1, None).unwrap_err();
         assert!(!error.contains("SECRET_RESPONSE_BODY"));
         assert!(!error.contains("example.invalid"));
+    }
+
+    #[test]
+    fn embed_failure_message_explains_content_safety() {
+        let message = embed_failure_message(422);
+        assert!(message.contains("content safety"));
+        assert!(message.contains("another embedding model"));
+        assert_eq!(embed_failure_message(500), "cloud embeddings HTTP 500");
     }
 
     #[test]
