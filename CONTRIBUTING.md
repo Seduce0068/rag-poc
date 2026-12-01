@@ -36,7 +36,7 @@ Issue・PR・コミット・成果物へ記載しない。
 # 1. フォーマット
 cargo fmt --manifest-path ragcore/Cargo.toml -- --check
 
-# 2. テスト
+# 2. テスト（lib / bin / CLI 統合テスト tests/cli.rs）
 cargo test --manifest-path ragcore/Cargo.toml
 
 # 3. 静的解析（unsafe の新規使用を禁止）

@@ -1,0 +1,164 @@
+//! ビルド済みバイナリを直接叩く CLI 統合テスト。
+//!
+//! ネットワーク（Qdrant / llama-server）に依存しない経路だけを対象にする。
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_ragcore")
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!(
+        "ragcore-cli-test-{}-{name}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("temp dir");
+    path
+}
+
+#[test]
+fn help_lists_every_subcommand() {
+    let output = Command::new(bin()).arg("--help").output().expect("run");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for sub in ["ingest", "query", "evaluate", "doctor", "init", "gen-qrels"] {
+        assert!(stdout.contains(sub), "help should mention {sub}");
+    }
+}
+
+#[test]
+fn init_writes_env_and_refuses_overwrite() {
+    let dir = temp_dir("init");
+    let target = dir.join("out.env");
+    let shown = target.to_string_lossy().to_string();
+
+    let first = Command::new(bin())
+        .args(["init", "--preset", "local", "--output", &shown])
+        .output()
+        .expect("run");
+    assert!(first.status.success());
+    let body = std::fs::read_to_string(&target).expect("env written");
+    assert!(body.contains("RAG_CORPUS_DIR=corpus-subset"));
+
+    let second = Command::new(bin())
+        .args(["init", "--preset", "local", "--output", &shown])
+        .output()
+        .expect("run");
+    assert!(!second.status.success());
+    assert!(String::from_utf8_lossy(&second.stderr).contains("already exists"));
+
+    let forced = Command::new(bin())
+        .args(["init", "--preset", "gemini", "--output", &shown, "--force"])
+        .output()
+        .expect("run");
+    assert!(forced.status.success());
+    assert!(std::fs::read_to_string(&target)
+        .expect("env")
+        .contains("RAG_PRESET=gemini"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_writes_valid_skeleton() {
+    let dir = temp_dir("genqrels");
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).expect("corpus");
+    std::fs::write(corpus.join("one.md"), "# one\n\nbody\n").expect("write");
+    std::fs::write(corpus.join("two.txt"), "plain text\n").expect("write");
+    let out = dir.join("qrels.json");
+    let shown = out.to_string_lossy().to_string();
+
+    let output = Command::new(bin())
+        .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            &corpus.to_string_lossy(),
+            "--output",
+            &shown,
+        ])
+        .output()
+        .expect("run");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).expect("qrels")).expect("json");
+    assert_eq!(parsed["schema_version"], 1);
+    let heldout = parsed["heldout_queries"].as_array().expect("heldout");
+    assert_eq!(heldout.len(), 2);
+    let sources: Vec<&str> = heldout
+        .iter()
+        .filter_map(|entry| entry["relevant_sources"][0].as_str())
+        .collect();
+    assert!(sources.contains(&"one.md"));
+    assert!(sources.contains(&"two.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_rejects_empty_corpus() {
+    let dir = temp_dir("emptyqrels");
+    let corpus = dir.join("empty");
+    std::fs::create_dir_all(&corpus).expect("corpus");
+    let out = dir.join("qrels.json");
+    let output = Command::new(bin())
+        .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            &corpus.to_string_lossy(),
+            "--output",
+            &out.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no Markdown files"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn query_rejects_unknown_format() {
+    let output = Command::new(bin())
+        .args(["query", "hello", "--format", "xml"])
+        .output()
+        .expect("run");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unknown --format"));
+    assert!(stderr.contains("csv"));
+}
+
+#[test]
+fn evaluate_rejects_same_baseline_and_output() {
+    let dir = temp_dir("evalsame");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"schema_version":1,"simple_queries":[],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let out = dir.join("results.json");
+    let shown = out.to_string_lossy().to_string();
+    let output = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &shown,
+            "--baseline",
+            &shown,
+        ])
+        .output()
+        .expect("run");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("must differ from"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] `ragcore/tests/cli.rs`（CLI 統合テスト 6 件: help / init / gen-qrels / 未知 format / 同一パス評価）
 - [x] 未使用エイリアス 27 個の削除と `doctor` の終了コード集約（`Result<i32>` → main が exit）
 - [x] `doctor --qrels` の `qrels_sources` チェック（存在しない relevant_sources を実測で検出）
 - [x] ヒットの重複排除（source+text、最高スコアを残す）と `.txt` 対応（ingest と gen-qrels を実測）
