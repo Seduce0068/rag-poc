@@ -168,8 +168,10 @@ OpenCode Console のキーレス認証は、Console に登録したプロバイ�
 
 - NVIDIA NIM（console 接続 / ネイティブ双方）: `nvidia/nemotron-3.5-embed-1b`（2048 次元）、
   `nvidia/nemotron-3.5-embed-8b`（4096 次元）。`input_type` 必須。
-- Gemini API（OpenAI 互換 `v1beta/openai`）: `gemini-embedding-001`（3072 次元）。
-  `input_type` 不要。`text-embedding-004` は 404（提供終了）。
+- Gemini API（OpenAI 互換 `v1beta/openai`）: `gemini-embedding-2` と `gemini-embedding-001`。
+  既定は 3072 次元で、`dimensions` 指定により 768 次元でも動作した。`input_type` 不要。
+  `text-embedding-004` は 404（提供終了）。Gemini は応答の先頭だけ `index` を省略する。
+  無料枠は 429 に当たることがあり、待機後の再実行で成功した（実測）。
 
 いずれも `RAG_CLOUD_EMBED_DIMENSION` と `RAG_VECTOR_SIZE` を実次元に揃える必要がある。
 end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `hybrid-rerank` 検索まで成功した。
