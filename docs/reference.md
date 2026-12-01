@@ -106,7 +106,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | --- | --- |
 | `QUESTION` | 必須の位置引数。`RAG_QUESTION_MAX_CHARS` 超過は CLI が拒否する |
 | `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`） |
-| `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う |
+| `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う。上限は 1000 |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視） |
@@ -199,7 +199,7 @@ JSON を標準出力へ返す。オプションはない。
 | --- | --- | --- |
 | `CHUNK_SIZE` | `800` | 文字。Ruri 系は 512 以下 |
 | `CHUNK_OVERLAP` | `100` | 文字。`CHUNK_SIZE` より小さい値が必要 |
-| `RAG_TOP_K` | `10` | 件。`evaluate` は `max(RAG_TOP_K, 10)` を取得深度に使う |
+| `RAG_TOP_K` | `10` | 件。上限 1000。`evaluate` は `max(RAG_TOP_K, 10)` を取得深度に使う |
 | `RAG_RERANK_MAX_DOCS` | `5` | 件。`0` も整数として許容される |
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |
 | `RAG_QUESTION_MAX_CHARS` | `2000` | 文字。`query` CLI が超過を拒否する |

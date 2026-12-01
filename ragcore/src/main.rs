@@ -309,6 +309,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
             }
             let k = top_k.filter(|&value| value > 0).unwrap_or(config.top_k);
+            if k > ragcore::config::MAX_TOP_K {
+                return Err(format!(
+                    "--top-k must be at most {}; got {k}",
+                    ragcore::config::MAX_TOP_K
+                ));
+            }
             let result = ragcore::query::search(&config, &question, &mode, k)?;
             // メタデータフィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
             let hits = result

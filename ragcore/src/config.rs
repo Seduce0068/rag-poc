@@ -8,6 +8,9 @@ use std::path::{Component, Path, PathBuf};
 /// コーパス内には置かないため、コーパスの fingerprint には影響しない。
 pub const INGEST_CHECKPOINT_FILE: &str = "ingest-checkpoint.json";
 
+/// 取得件数の上限。過大な取得でメモリ・Qdrant 負荷が跳ねるのを防ぐ。
+pub const MAX_TOP_K: usize = 1000;
+
 /// opencodeGO（クラウド）の設定。既定では一切有効化されない。
 #[derive(Clone)]
 pub struct CloudConfig {
@@ -550,6 +553,11 @@ impl Config {
         if self.top_k == 0 {
             return Err("RAG_TOP_K must be positive".to_string());
         }
+        if self.top_k > MAX_TOP_K {
+            return Err(format!(
+                "RAG_TOP_K must be at most {MAX_TOP_K}; set RAG_TOP_K to a smaller value"
+            ));
+        }
         if self.question_max_chars == 0 {
             return Err("RAG_QUESTION_MAX_CHARS must be positive".to_string());
         }
@@ -736,6 +744,16 @@ mod tests {
 
         config.cloud.embed_dimension = Some(512);
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn top_k_is_capped() {
+        let mut config = base();
+        config.top_k = 1000;
+        assert!(config.validate().is_ok());
+        config.top_k = 1001;
+        let err = config.validate().expect_err("cap");
+        assert!(err.contains("at most 1000"));
     }
 
     #[test]
