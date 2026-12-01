@@ -16,7 +16,7 @@ stale_after: "2027-02-28T00:00:00+09:00"
 > - **何か**: llama.cpp (llama-server) または opencodeGO の埋め込み + Qdrant を使う RAG を Rust だけで実装したもの。
 > - **前提**: 既定は llama-server / Qdrant がローカル起動済み、Rust toolchain。
 > - **最初のコマンド**: `cargo build --manifest-path ragcore/Cargo.toml` → `ragcore/target/debug/ragcore ingest --corpus-dir <DIR>` → `ragcore/target/debug/ragcore query '質問' --json`
-> - **検証**: `cargo test --manifest-path ragcore/Cargo.toml` と `cargo clippy --manifest-path ragcore/Cargo.toml -- -D warnings -D clippy::undocumented_unsafe_blocks`
+> - **検証**: `cargo test --manifest-path ragcore/Cargo.toml` と `cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings -D clippy::undocumented_unsafe_blocks`
 
 ## まず動かす
 

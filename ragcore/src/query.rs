@@ -31,6 +31,23 @@ fn to_hit(point: &Value) -> Value {
     json!({
         "id": point.get("id").cloned().unwrap_or(Value::Null),
         "score": point.get("score").cloned().unwrap_or(Value::Null),
+        // スコア内訳（search 層が付与済み。無ければ null/false）。
+        // 内訳が無いモードでは最終スコアで埋め、常に読める形にする。
+        "base_score": point
+            .get("base_score")
+            .or_else(|| point.get("score"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "llm_score": point.get("llm_score").cloned().unwrap_or(Value::Null),
+        "final_score": point
+            .get("final_score")
+            .or_else(|| point.get("score"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "reranked_by_llm": point
+            .get("reranked_by_llm")
+            .cloned()
+            .unwrap_or(json!(false)),
         "source": source_of(point),
         "heading": point["payload"]["heading"].clone(),
         "modified": point["payload"]["modified"].clone(),

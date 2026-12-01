@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 空 workspace の罠対応（gitignore `/target/`・`.env`、pre-commit clippy を CI と同一、CONTRIBUTING に manifest-path 必須を明記）
+- [x] hit のスコア内訳（`base_score` / `llm_score` / `final_score` / `reranked_by_llm`）
 - [x] `evaluate --baseline` の nDCG@10 比較（`--max-ndcg-drop`、214 + 26 tests）
 - [x] `doctor --qrels`（スキーマと型の単独検証、不正時 exit 1）
 - [x] ingest の進捗表示（`embedded n/total` / `upserted n/total`）・`run_init` の CLI テスト・doctor のパス相対化（214 + 25 tests）

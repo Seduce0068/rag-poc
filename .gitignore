@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+/target/
 ragcore/target/
 .ingest-checkpoint.json
 .recreate-audit.json
@@ -18,3 +19,5 @@ eval-results-*.json
 !eval-results-cloud-gemini-subset.json
 eval-results.json
 .betterleaksignore
+.env
+*.env

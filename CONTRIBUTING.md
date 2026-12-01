@@ -25,6 +25,10 @@ Issue・PR・コミット・成果物へ記載しない。
 
 ## 検証ループ
 
+> リポジトリ直下の `Cargo.toml` は空の workspace（CI の `rust-cache` 用）で、
+> `ragcore` は `exclude` されている。**引数なしの `cargo test` / `cargo clippy` は
+> `ragcore` を検証しない**ため、必ず `--manifest-path ragcore/Cargo.toml` を付ける。
+
 変更後は次の順で実行する。コマンド名はプロジェクトで定義済みのものを使い、推測しない。
 リポジトリ直下を cwd とする。
 
@@ -36,7 +40,7 @@ cargo fmt --manifest-path ragcore/Cargo.toml -- --check
 cargo test --manifest-path ragcore/Cargo.toml
 
 # 3. 静的解析（unsafe の新規使用を禁止）
-cargo clippy --manifest-path ragcore/Cargo.toml -- -D warnings -D clippy::undocumented_unsafe_blocks
+cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings -D clippy::undocumented_unsafe_blocks
 
 # 4. ビルドと CLI スモーク
 cargo build --manifest-path ragcore/Cargo.toml
