@@ -206,3 +206,14 @@ end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `
    公開スキャンの対象外とする（生成 answer にローカル識別子が残り得る）。
    具体コマンドは「次アクション（公開済みリポジトリの継続運用）」を参照。
 4. 進捗は `todo.md` と本インデックスの「現状」列を合わせて更新する。
+
+## CI: rust-cache がリポジトリ直下で cargo metadata を呼ぶ
+
+`Seduce0068/workflows` の `rust-gates.yml@v1` は `Swatinem/rust-cache` を入力なしで
+呼ぶため、リポジトリ直下で `cargo metadata` を実行する。本リポジトリの Cargo.toml は
+`ragcore/` 配下にあり、rust のバージョン更新でキャッシュキーが変わると
+`could not find Cargo.toml` で失敗する（2026-12-02 に rustc 1.100.1 で発生）。
+
+回避としてリポジトリ直下に空の workspace（`members = []`, `exclude = ["ragcore"]`）を置いた。
+`ragcore` は独立パッケージのままなので `ragcore/Cargo.lock` と cargo-audit の対象は変わらない。
+代償としてビルド成果物のキャッシュは効かず、依存クレートの取得キャッシュのみが効く。

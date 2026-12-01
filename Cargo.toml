@@ -1,0 +1,7 @@
+# CI の Swatinem/rust-cache はリポジトリ直下で `cargo metadata` を呼ぶ。
+# 実体は ragcore/ 配下にあるため、ルートに空の workspace を置いて解決させる。
+# ragcore は exclude して独立パッケージのまま（ragcore/Cargo.lock を維持する）。
+[workspace]
+resolver = "2"
+members = []
+exclude = ["ragcore"]

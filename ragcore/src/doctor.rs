@@ -97,11 +97,7 @@ pub fn exit_code(checks: &[Check]) -> i32 {
     }
 }
 
-pub fn run() -> Result<(), String> {
-    run_with_qrels(None)
-}
-
-/// `--qrels` 付きの doctor。`Some` のときだけ qrels 検査を追加する。
+/// doctor 本体。`Some` のときだけ qrels 検査を追加する。
 pub fn run_with_qrels(qrels: Option<&str>) -> Result<(), String> {
     let mut checks = run_checks();
     if let Some(path) = qrels {
