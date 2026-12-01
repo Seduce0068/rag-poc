@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] 異常系の終了コード一巡（すべて 1 で一貫）と CLI テスト追加（エラー経路・heldout-limit 0、CLI 9 件）
 - [x] `op` モード 11 種の入出力表を docs に追加し、全種を実測。`rrf_fuse` がスカラー ID を `null` に潰す罠を修正
 - [x] 三者突き合わせ（環境変数 42/42、CLI オプション全 6 サブコマンド、op 11 種が一致）と終了コード節の追加
 - [x] `ragcore/tests/cli.rs`（CLI 統合テスト 6 件: help / init / gen-qrels / 未知 format / 同一パス評価）

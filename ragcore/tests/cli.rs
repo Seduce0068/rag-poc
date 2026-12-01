@@ -128,6 +128,68 @@ fn gen_qrels_rejects_empty_corpus() {
 }
 
 #[test]
+fn error_paths_exit_with_code_one() {
+    let cases: Vec<(&str, Vec<&str>, Option<&str>)> = vec![
+        (
+            "unknown preset",
+            vec![
+                "init",
+                "--preset",
+                "nope",
+                "--output",
+                "/tmp/ragcore-cli-nope.env",
+            ],
+            None,
+        ),
+        ("empty mode", vec!["query", "x", "--mode", ""], None),
+        ("unknown op", vec![], Some(r#"{"op":"nope"}"#)),
+    ];
+    for (name, args, stdin) in cases {
+        let mut cmd = Command::new(bin());
+        cmd.args(&args);
+        if let Some(payload) = stdin {
+            use std::io::Write as _;
+            use std::process::Stdio;
+            cmd.stdin(Stdio::piped());
+            let mut child = cmd.spawn().expect("spawn");
+            child
+                .stdin
+                .as_mut()
+                .expect("stdin")
+                .write_all(payload.as_bytes())
+                .expect("write");
+            let status = child.wait().expect("wait");
+            assert_eq!(status.code(), Some(1), "{name} should exit 1");
+            continue;
+        }
+        let output = cmd.output().expect("run");
+        assert_eq!(output.status.code(), Some(1), "{name} should exit 1");
+        assert!(
+            !String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{name} should report on stderr"
+        );
+    }
+}
+
+#[test]
+fn gen_qrels_rejects_zero_heldout_limit() {
+    let output = Command::new(bin())
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            "/tmp/ragcore-cli-heldout.json",
+            "--heldout-limit",
+            "0",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("must be positive"));
+}
+
+#[test]
 fn query_rejects_unknown_format() {
     let output = Command::new(bin())
         .args(["query", "hello", "--format", "xml"])
