@@ -109,16 +109,16 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`）。カンマ区切りで複数指定するとモード比較出力になる（`json` / `text` / `markdown` のみ） |
 | `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う。上限は 1000 |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
+| `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
+| `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視） |
 | `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
-| `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
 | `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
+| `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
 
 検索結果は `source` と `text` が同一の hit を 1 件に畳む（スコア最大を残す）。
 コーパスの対象拡張子は `.md` と `.txt`。
-| `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
-| `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
 各 hit には `score` に加えて `base_score` / `llm_score` / `final_score` / `reranked_by_llm` が入る。
 `hybrid-rerank` 以外では `llm_score` は `null`、`reranked_by_llm` は `false`。
@@ -224,7 +224,7 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 | `LLAMA_SERVER_URL` | `http://127.0.0.1:8090` | 埋め込み用 llama-server URL |
 | `LLAMA_CHAT_URL` | 未設定時は `LLAMA_SERVER_URL` と同値 | chat / 回答生成用 llama-server URL |
 | `QDRANT_URL` | `http://127.0.0.1:6333` | Qdrant URL |
-| `RAG_COLLECTION` | `rag_poc_docs` | コレクション名 |
+| `RAG_COLLECTION` | `rag_poc_docs` | コレクション名。`__staging` で終わる名前は `--recreate` 用に予約されており拒否する |
 | `RAG_CORPUS_DIR` | `corpus-subset` | ディレクトリパス（相対パスは `RAG_REPO_ROOT` 基準）。旧既定は `passkey-gateway/docs` |
 | `RAG_ALLOW_EXTERNAL_CORPUS` | `0` | `1` でリポジトリ外のコーパスを許可 |
 | `RAG_ALLOW_REMOTE_ENDPOINTS` | `0` | `1` でリモート endpoint をオプトイン |

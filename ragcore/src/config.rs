@@ -548,6 +548,14 @@ impl Config {
         if self.collection.trim().is_empty() {
             return Err("RAG_COLLECTION (collection) must not be empty".to_string());
         }
+        // `--recreate` は `{collection}__staging` を作って昇格する。設定名がこの
+        // 接尾辞で終わると、別コレクションの staging と衝突して誤削除し得る。
+        if self.collection.ends_with("__staging") {
+            return Err(
+                "RAG_COLLECTION must not end with '__staging' (reserved for --recreate)"
+                    .to_string(),
+            );
+        }
         if self.embed_model.trim().is_empty() {
             return Err("EMBED_MODEL (embed_model) must not be empty".to_string());
         }
@@ -809,6 +817,16 @@ mod tests {
             Some(value) => env::set_var("RAG_CLOUD_TIMEOUT", value),
             None => env::remove_var("RAG_CLOUD_TIMEOUT"),
         }
+    }
+
+    #[test]
+    fn collection_with_reserved_suffix_is_rejected() {
+        let mut config = base();
+        config.collection = "docs".to_string();
+        assert!(config.validate().is_ok());
+        config.collection = "docs__staging".to_string();
+        let err = config.validate().expect_err("reserved suffix");
+        assert!(err.contains("__staging"));
     }
 
     #[test]
