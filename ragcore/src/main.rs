@@ -1,5 +1,13 @@
 //! Rust のみの RAG CLI。stdin JSON の op モードも後方互換で維持する。
 
+/// 出力バッファへ 1 行積む（書き込みは失敗しないので Result は捨てる）。
+macro_rules! outln {
+    ($out:expr, $($arg:tt)*) => {{
+        use std::fmt::Write as _;
+        let _ = writeln!($out, $($arg)*);
+    }};
+}
+
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -61,6 +69,9 @@ enum Command {
         /// この値未満のスコアの hit を捨てる
         #[arg(long)]
         min_score: Option<f64>,
+        /// 結果をこのファイルにも書き出す（stdout と同一内容）
+        #[arg(long)]
+        output: Option<String>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -387,16 +398,43 @@ impl HitFilters<'_> {
     }
 }
 
+/// 組み立てた出力を stdout と（指定があれば）ファイルへ同じ内容で書く。
+fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(content.as_bytes())
+        .map_err(|_| "failed to write to stdout".to_string())?;
+    if let Some(path) = output {
+        std::fs::write(path, content).map_err(|_| format!("failed to write {path}"))?;
+    }
+    Ok(())
+}
+
 /// 複数モードの比較出力。`--format json` / `text` / `markdown` のみ対応する。
+struct MultiModeRequest<'a> {
+    question: &'a str,
+    modes: &'a [String],
+    k: usize,
+    format: &'a str,
+    no_answer: bool,
+    filters: &'a HitFilters<'a>,
+    output: &'a Option<String>,
+}
+
 fn run_multi_mode(
     config: &ragcore::config::Config,
-    question: &str,
-    modes: &[String],
-    k: usize,
-    format: &str,
-    no_answer: bool,
-    filters: &HitFilters<'_>,
+    request: MultiModeRequest<'_>,
 ) -> Result<(), String> {
+    let MultiModeRequest {
+        question,
+        modes,
+        k,
+        format,
+        no_answer,
+        filters,
+        output,
+    } = request;
     if !matches!(format, "json" | "text" | "markdown") {
         return Err(format!(
             "--format {format} does not support multiple --mode values; use json, text or markdown"
@@ -430,8 +468,10 @@ fn run_multi_mode(
         (Some(text), error)
     };
 
+    let mut out = String::new();
     match format {
-        "json" => println!(
+        "json" => outln!(
+            out,
             "{}",
             serde_json::to_string_pretty(&json!({
                 "question": question,
@@ -442,42 +482,44 @@ fn run_multi_mode(
             .map_err(|error| error.to_string())?
         ),
         "markdown" => {
-            println!("# {question}\n");
+            outln!(out, "# {question}\n");
             for section in &sections {
-                println!("## {}\n", section["mode"].as_str().unwrap_or("-"));
+                outln!(out, "## {}\n", section["mode"].as_str().unwrap_or("-"));
                 if let Some(hits) = section["hits"].as_array() {
                     for hit in hits {
-                        println!(
+                        outln!(
+                            out,
                             "- `{}` (score {})",
                             hit["source"].as_str().unwrap_or("-"),
                             hit["score"]
                         );
                     }
                 }
-                println!();
+                outln!(out,);
             }
             if let Some(text) = &answer {
-                println!("## 回答\n\n{text}");
+                outln!(out, "## 回答\n\n{text}");
             }
             if let Some(error) = &answer_error {
-                println!("\n> answer_error: {error}");
+                outln!(out, "\n> answer_error: {error}");
             }
         }
         _ => {
             for section in &sections {
-                println!("== {} ==", section["mode"].as_str().unwrap_or("-"));
+                outln!(out, "== {} ==", section["mode"].as_str().unwrap_or("-"));
                 if let Some(hits) = section["hits"].as_array() {
                     for hit in hits {
-                        println!("{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
+                        outln!(out, "{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
                     }
                 }
-                println!();
+                outln!(out,);
             }
             if let Some(text) = &answer {
-                println!("{text}");
+                outln!(out, "{text}");
             }
         }
     }
+    emit(&out, output)?;
     Ok(())
 }
 
@@ -531,6 +573,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             modified_after,
             no_answer,
             min_score,
+            output,
         } => {
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -582,7 +625,16 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     modified_after: &modified_after,
                     min_score,
                 };
-                return run_multi_mode(&config, &question, &modes, k, &format, no_answer, &filters);
+                let request = MultiModeRequest {
+                    question: &question,
+                    modes: &modes,
+                    k,
+                    format: &format,
+                    no_answer,
+                    filters: &filters,
+                    output: &output,
+                };
+                return run_multi_mode(&config, request);
             }
             let result = ragcore::query::search(&config, &question, &mode, k)?;
             // メタデータフィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
@@ -610,9 +662,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 .filter(|source| seen.insert((*source).to_string()))
                 .map(|source| json!(source))
                 .collect();
+            let mut out = String::new();
             let effective = if as_json { "json" } else { format.as_str() };
             match effective {
-                "json" => println!(
+                "json" => outln!(out,
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "mode": mode,
@@ -633,25 +686,25 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 ),
                 "jsonl" => {
                     for hit in &hits {
-                        println!(
+                        outln!(out,
                             "{}",
                             serde_json::to_string(hit).map_err(|e| e.to_string())?
                         );
                     }
                 }
                 "markdown" => {
-                    println!("# {question}\n");
+                    outln!(out,"# {question}\n");
                     if let Some(text) = &answer {
                         if !text.is_empty() {
-                            println!("{text}\n");
+                            outln!(out,"{text}\n");
                         }
                     }
                     if let Some(err) = &answer_error {
-                        println!("> answer_error: {err}\n");
+                        outln!(out,"> answer_error: {err}\n");
                     }
-                    println!("## 引用");
+                    outln!(out,"## 引用");
                     for (index, hit) in hits.iter().enumerate() {
-                        println!(
+                        outln!(out,
                             "{}. `{}` (score {}) — {}",
                             index + 1,
                             hit["source"].as_str().unwrap_or("-"),
@@ -661,9 +714,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     }
                 }
                 "csv" => {
-                    println!("score,source,text");
+                    outln!(out,"score,source,text");
                     for hit in &hits {
-                        println!(
+                        outln!(out,
                             "{},{},{}",
                             csv_field(&hit["score"].to_string()),
                             csv_field(hit["source"].as_str().unwrap_or("")),
@@ -672,9 +725,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     }
                 }
                 "tsv" => {
-                    println!("score\tsource\ttext");
+                    outln!(out,"score\tsource\ttext");
                     for hit in &hits {
-                        println!(
+                        outln!(out,
                             "{}\t{}\t{}",
                             tsv_field(&hit["score"].to_string()),
                             tsv_field(hit["source"].as_str().unwrap_or("")),
@@ -684,10 +737,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
                 "text" => {
                     for hit in hits {
-                        println!("{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
+                        outln!(out,"{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
                     }
                     if let Some(text) = &answer {
-                        println!("\n{text}");
+                        outln!(out,"\n{text}");
                     }
                 }
                 other => {
@@ -696,6 +749,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     ))
                 }
             }
+            emit(&out, &output)?;
             Ok(())
         }
         Command::GenQrels {
