@@ -112,6 +112,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視） |
 | `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
 | `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
+| `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
 各 hit には `score` に加えて `base_score` / `llm_score` / `final_score` / `reranked_by_llm` が入る。

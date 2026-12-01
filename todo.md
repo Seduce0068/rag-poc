@@ -25,7 +25,6 @@ status: draft
 
 - [ ] **`query --output`（結果のファイル保存）** — `main.rs` / discovery / stdout と同一内容
 - [ ] **検索ヒットの重複排除（同一 source+text）** — `query.rs`, `search.rs` / discovery / 最高スコアを残す
-- [ ] **`--min-score` の足切り** — `main.rs` / discovery / 非有限値はエラー
 - [ ] **ingest 対象を `.txt` へ拡張** — `ingest.rs`, `main.rs`, `evaluate.rs` / discovery
 - [ ] **`doctor --qrels` とコーパスの突き合わせ** — `doctor.rs`, `evaluate.rs` / discovery / relevant_sources の実在確認
 
@@ -36,6 +35,7 @@ status: draft
 
 ## 完了
 
+- [x] `query --min-score`（非有限値はエラー、実測で 3 件 → 0 件）
 - [x] `evaluate --baseline` と `--output` の同一パス拒否、複数モード markdown の回答表示、空コーパスの `gen-qrels` 拒否
 - [x] `gen-qrels`（コーパスから qrels 雛形を生成、`doctor --qrels` を通過、6 エントリを実測）
 - [x] 後片付け手順を CONTRIBUTING に追加

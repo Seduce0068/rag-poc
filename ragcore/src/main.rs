@@ -58,6 +58,9 @@ enum Command {
         /// 回答生成（chat）を呼ばず、検索結果だけを返す
         #[arg(long)]
         no_answer: bool,
+        /// この値未満のスコアの hit を捨てる
+        #[arg(long)]
+        min_score: Option<f64>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -355,6 +358,7 @@ struct HitFilters<'a> {
     source_prefix: &'a Option<String>,
     heading_contains: &'a Option<String>,
     modified_after: &'a Option<String>,
+    min_score: Option<f64>,
 }
 
 impl HitFilters<'_> {
@@ -373,7 +377,13 @@ impl HitFilters<'_> {
             Some(threshold) => modified_matches(hit, threshold),
             None => true,
         };
-        source_ok && heading_ok && modified_ok
+        let score_ok = match self.min_score {
+            Some(threshold) => hit["score"]
+                .as_f64()
+                .is_some_and(|score| score >= threshold),
+            None => true,
+        };
+        source_ok && heading_ok && modified_ok && score_ok
     }
 }
 
@@ -520,6 +530,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             heading_contains,
             modified_after,
             no_answer,
+            min_score,
         } => {
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -527,6 +538,11 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     question.chars().count(),
                     config.question_max_chars
                 ));
+            }
+            if let Some(value) = min_score {
+                if !value.is_finite() {
+                    return Err("--min-score must be a finite number".to_string());
+                }
             }
             if let Some(threshold) = &modified_after {
                 if !valid_iso_date(threshold) {
@@ -564,6 +580,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     source_prefix: &source_prefix,
                     heading_contains: &heading_contains,
                     modified_after: &modified_after,
+                    min_score,
                 };
                 return run_multi_mode(&config, &question, &modes, k, &format, no_answer, &filters);
             }
@@ -573,6 +590,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 source_prefix: &source_prefix,
                 heading_contains: &heading_contains,
                 modified_after: &modified_after,
+                min_score,
             };
             let hits = result
                 .hits
