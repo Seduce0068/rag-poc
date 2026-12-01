@@ -21,9 +21,38 @@ status: draft
 
 ### 優先度: 高
 
+- [ ] **checkpoint キーに payload スキーマ版を含める** — 根拠 `ragcore/src/ingest.rs:111` / R2-DI05 / 重大度 high / 本文が同じだと `heading`/`modified` 追加後も再 upsert されず、旧スキーマの point が残る（既存 `rag_poc_docs` が実例）
+
 ### 優先度: 中
 
+- [ ] **prune の scroll 打ち切りを fail-close に統一** — 根拠 `ragcore/src/ingest.rs:375` / R2-ER03 / recreate は Err、通常経路は警告して Ok のため stale が残り続ける
+- [ ] **checkpoint 書き込みを prune 成功後へ移す** — 根拠 `ragcore/src/ingest.rs:1068` / R2-DI03 / prune 失敗時に checkpoint だけ進み、幽霊ヒットが残る
+- [ ] **`--format` の妥当性検証を検索前に行う** — 根拠 `ragcore/src/main.rs:901` / R1-AP01 / 不正値でも検索と回答生成が走ってから失敗する（複数モードだけ事前検証）
+- [ ] **`--max-recall-drop` / `--max-ndcg-drop` を引数段階で検証** — 根拠 `ragcore/src/main.rs:947` / R1-AP04 / baseline 未指定だと不正値が黙って通る
+- [ ] **`validate()` でクラウド endpoint の完全検証を行う** — 根拠 `ragcore/src/config.rs:609` / R1-CF01 / `cloud_endpoint()` の remote 許可・資格情報検査を通らず、設定検証の fail-closed 性が弱い
+- [ ] **複数モードの JSON スキーマを docs に明記** — 根拠 `ragcore/src/main.rs:815` / R1-AP02 / 単一モードと別スキーマなのに未記載
+- [ ] **フラグ総則と opt-out の記述矛盾を解消** — 根拠 `docs/reference.md:263` / R1-CF02 / 「`1` のみ有効」と書きつつ opt-out は true/false を受理
+- [ ] **README 先頭の「最初のコマンド」に前提を明記** — 根拠 `README.md:16` / R5-DC02 / Qdrant・llama-server・`.env` が未準備だと失敗する
+- [ ] **`ragcore/README.md` のサブコマンド一覧を更新** — 根拠 `ragcore/README.md:22` / R5-DC03 / `doctor`・`gen-qrels`・`init` が無い
+- [ ] **`doctor` で staging 残骸を検出** — 根拠 `ragcore/src/doctor.rs:433` / R4-DR02 / `{collection}__staging` を未使用コレクションとして OK 報告してしまう
+- [ ] **`mask_error_message` に設定済みキー実値のマスクを追加** — 根拠 `ragcore/src/cloud.rs:496` / R3-AU01 / Bearer/sk-/URL/パスのみで任意文字列キーは対象外
+- [ ] **`--recreate` のヘルプとエラーに破壊的影響を明記** — 根拠 `ragcore/src/main.rs:41` / R5-US01 / 何が置き換わるかがヘルプから読めない
+- [ ] **markdownlint-cli2 のバージョンを固定** — 根拠 `.pre-commit-config.yaml:16` / R4-CI02 / `npx -y` の未ピンで CI 再現性が下がる
+- [ ] **ローカルの脆弱性スキャン方針を決める** — 根拠 `.pre-commit-config.yaml:19` / R3-DE02 / cargo-audit は CI 委譲のみでローカルに無い
+- [ ] **ingest の `run()` 統合テストを追加** — 根拠 `ragcore/src/ingest.rs:1338` / R5-TS02 / 純粋関数は厚いが checkpoint/prune/昇格の接続が未検証
+
 ### 優先度: 低
+
+- [ ] **複数モードの `--format` エラー文言を統一** — 根拠 `ragcore/src/main.rs:509` / R1-AP05 / 許容値一覧が無く、直上のコメントも実装と不一致
+- [ ] **`--json` をサブコマンド横断でどう扱うか方針化** — 根拠 `ragcore/src/main.rs:60` / R1-AP03 / query だけが別名を持つ
+- [ ] **昇格後の検証を「集合一致」まで強化** — 根拠 `ragcore/src/ingest.rs:426` / R2-DI02 / 現在は部分集合のみで欠落を検出できない
+- [ ] **`RAG_CHAT_SESSION_ID` の検証を追加** — 根拠 `ragcore/src/config.rs:360` / R3-IV03 / 長さ・文字種・制御文字が未検証
+- [ ] **stdout 書き込み失敗を検知する** — 根拠 `ragcore/src/main.rs:6` / R4-OB02 / `outln!` が `writeln!` の結果を捨てている
+- [ ] **ingest 完了時の機械可読サマリ** — 根拠 `ragcore/src/ingest.rs:1189` / R4-OB03 / 経過時間や件数が構造化されていない
+- [ ] **`ci-smoke.sh` を mktemp + trap に** — 根拠 `scripts/ci-smoke.sh:18` / R4-CI05 / 固定 `/tmp` パスで後始末が無い
+- [ ] **`docs/reference.md` の役割を分割** — 根拠 `docs/reference.md:33` / R5-DC04 / アーカイブ資料と現行仕様の正本が同居
+- [ ] **PENDING.md の CI 記述を現行へ更新** — 根拠 `PENDING.md:38` / R5-DC01 / extra_gates の内容が変わっている
+- [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
 
@@ -116,7 +145,15 @@ status: draft
 - [x] コーパス範囲制限と公開ゲート fail-close を追加（`a65f2f6`）
 - [x] hybrid-rerank・回答生成・cloud chat を追加（`e27f6be`）
 
-## メモ
+## メモ（R6 で採用しなかった指摘と理由）
+
+- R4-CI01「cargo test が CI で走らない」は**却下**。委譲先 `rust-gates.yml@v1` の実行ログに `test cloud::tests::...` が出ており、テストは走っている
+- R3-IV01/02「`--output`/`--baseline` のパス検証が無い」は**却下**。ローカル CLI が利用者自身のファイルを読み書きする設計で、権限境界を跨がない
+- R1-AR01「main.rs への集中」は**採用保留**。指摘は妥当だが、分割は 1,300 行規模のリファクタで、上記の機能修正より優先度が低い
+- R2-ER01/DI01「昇格が非原子的」は**既知の設計**。staging 検証後に upsert し、失敗時は staging を残す。復旧手順の文書化（R4-DR01）として採用した
+- R3-DE01/03/04 は「良好」の確認報告であり指摘ではない
+- 観点: R1 AR/CF/AP、R2 ER/BV/DI、R3 IV/AU/DE、R4 OB/DR/CI、R5 TS/DC/US（15 観点）
+- モデル: `beam-free` は応答不能が続いたため `iceman-contributor-free` に切り替えて完走（15 体中 3 体は起動失敗）
 
 - 観点: ST / FG / TQ / DP / VU / AR / ER / IV / OB / DC（10 観点並列）
 - モデル: discovery = `beam-free`、review = `hungerg-free`（いずれも 0 USD）
