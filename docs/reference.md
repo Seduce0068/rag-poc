@@ -139,6 +139,11 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--max-ndcg-drop F` | 許容する heldout nDCG@10 の低下幅（既定 `0.05`、0.0〜1.0） |
 | `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す |
 
+`--baseline` による回帰検出で失敗しても、`--output` の JSON と `--csv` の CSV は
+先に書き出される（失敗を後から分析できるようにするため）。
+chat を要する `hybrid-rerank` は chat 未設定・未起動だと `error` 列に理由が入り、
+その他のモードの結果は失われない。
+
 `summary` には `usage` / `latency_stats` に加えて `recall_rates`（simple クエリのモード別 recall 率）、
 `heldout_recall_rates` / `heldout_ndcg_rates`（heldout クエリのモード別平均、k=10）を記録する。
 `--baseline` の比較も同じ集計を使う。
