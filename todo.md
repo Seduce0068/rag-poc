@@ -21,8 +21,6 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **`doctor` にコレクション差分チェックを追加** — `doctor.rs` / discovery / 設定コレクションの不在を error、未使用コレクションを message に出す `diff_collections`
-
 ### 優先度: 中
 
 - [ ] **`evaluate` の `summary` を集約する** — `evaluate.rs` / discovery / モード別 recall 率と heldout の recall@10・nDCG@10 平均
@@ -36,6 +34,7 @@ status: draft
 
 ## 完了
 
+- [x] `doctor` のコレクション差分チェック（`diff_collections`、未使用 15 件を実測で検出）
 - [x] 更新日時メタデータ（`payload.modified`）と `query --modified-after`（Gemini 埋め込みで実測、210 + 19 tests）
 - [x] 設定エラー文言に復帰手順を追加（プリセット一覧・タイムアウト範囲・https 指定）と doctor の suggestion 強化
 - [x] 見出しメタデータ（payload.heading）と `query --heading-contains`（Gemini 埋め込みで実測）

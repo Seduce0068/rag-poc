@@ -35,6 +35,18 @@ pub fn has_error(checks: &[Check]) -> bool {
     checks.iter().any(|check| check.status == STATUS_ERROR)
 }
 
+/// 設定中のコレクションが存在するかと、未使用コレクション（設定以外）を返す。
+pub fn diff_collections(configured: &str, existing: &[String]) -> (bool, Vec<String>) {
+    let present = existing.iter().any(|name| name == configured);
+    let mut unused: Vec<String> = existing
+        .iter()
+        .filter(|name| name.as_str() != configured)
+        .cloned()
+        .collect();
+    unused.sort();
+    (present, unused)
+}
+
 pub fn exit_code(checks: &[Check]) -> i32 {
     if has_error(checks) {
         1
@@ -130,10 +142,12 @@ pub fn run_checks() -> Vec<Check> {
     }
 
     // 3. qdrant
+    let mut existing_collections: Option<Vec<String>> = None;
     let qdrant_ok = if let Some(config) = &config {
         match config.qdrant_endpoint() {
             Ok(endpoint) => match list_collections(&endpoint, config.qdrant_timeout_secs) {
-                Ok(_) => {
+                Ok(names) => {
+                    existing_collections = Some(names);
                     checks.push(make_check(
                         "qdrant",
                         STATUS_OK,
@@ -249,6 +263,51 @@ pub fn run_checks() -> Vec<Check> {
     } else {
         checks.push(make_check(
             "collection",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+    }
+
+    // 4b. collections（設定コレクションの存在と未使用コレクション）
+    if let Some(config) = &config {
+        match &existing_collections {
+            None => checks.push(make_check(
+                "collections",
+                STATUS_SKIP,
+                "skipped because qdrant check failed",
+                "Fix qdrant first.",
+            )),
+            Some(existing) => {
+                let (configured_present, unused) = diff_collections(&config.collection, existing);
+                if configured_present {
+                    let message = if unused.is_empty() {
+                        "configured collection exists; no unused collections".to_string()
+                    } else {
+                        format!(
+                            "configured collection exists; unused collections: {}",
+                            unused.join(", ")
+                        )
+                    };
+                    checks.push(make_check(
+                        "collections",
+                        STATUS_OK,
+                        message,
+                        "No action needed.",
+                    ));
+                } else {
+                    checks.push(make_check(
+                        "collections",
+                        STATUS_ERROR,
+                        format!("configured collection is missing: {}", config.collection),
+                        "Run ingest for this collection, or set RAG_COLLECTION to an existing one.",
+                    ));
+                }
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "collections",
             STATUS_SKIP,
             "skipped because config check failed",
             "Fix config first.",
@@ -468,6 +527,22 @@ mod tests {
         assert_eq!(check.status, "ok");
         assert_eq!(check.message, "message");
         assert_eq!(check.suggestion, "suggestion");
+    }
+
+    #[test]
+    fn diff_collections_reports_missing_and_unused() {
+        let existing = vec!["a".to_string(), "b".to_string()];
+        let (present, unused) = diff_collections("a", &existing);
+        assert!(present);
+        assert_eq!(unused, vec!["b".to_string()]);
+
+        let (present, unused) = diff_collections("z", &existing);
+        assert!(!present);
+        assert_eq!(unused, vec!["a".to_string(), "b".to_string()]);
+
+        let (present, unused) = diff_collections("a", &[]);
+        assert!(!present);
+        assert!(unused.is_empty());
     }
 
     #[test]
