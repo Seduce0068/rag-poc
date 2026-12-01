@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] 三者突き合わせ（環境変数 42/42、CLI オプション全 6 サブコマンド、op 11 種が一致）と終了コード節の追加
 - [x] `ragcore/tests/cli.rs`（CLI 統合テスト 6 件: help / init / gen-qrels / 未知 format / 同一パス評価）
 - [x] 未使用エイリアス 27 個の削除と `doctor` の終了コード集約（`Result<i32>` → main が exit）
 - [x] `doctor --qrels` の `qrels_sources` チェック（存在しない relevant_sources を実測で検出）
