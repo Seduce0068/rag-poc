@@ -497,6 +497,24 @@ printf '%s\n' '{"op":"check_eval_results","paths":["eval-results.json"]}' \
   | ragcore/target/debug/ragcore
 ```
 
+各 op の入力フィールドは次のとおり（すべて stdin の 1 行 JSON）。
+
+| op | 必須フィールド | 出力 |
+| --- | --- | --- |
+| `chunk` | `text`, `chunk_size`, `overlap` | チャンク文字列の配列 |
+| `cosine` | `a`, `b`（数値配列） | コサイン類似度 |
+| `cosine_batch` | `pairs`（`[a, b]` の配列） | 類似度の配列 |
+| `distribution` | `scores`（数値配列） | 分布の統計 |
+| `recall` | `relevant`, `retrieved`, `k` | recall@k |
+| `ndcg` | `relevant`, `retrieved`, `k` | nDCG@k |
+| `latency` | `samples`（数値配列） | レイテンシ統計 |
+| `fingerprint` | `paths`（パス配列） | コーパスの fingerprint |
+| `point_id` | `source`, `chunk_index` | Qdrant の point ID |
+| `check_eval_results` | `paths`（成果物パス配列） | 検査結果と診断 |
+| `rrf_fuse` | `rankings`（順位配列の配列。要素は `{"id": ...}` か ID そのもの）, `top_k` | 融合後の `{id, score}` 配列 |
+
+未知の op は `{"error": ...}` を stderr に出して終了コード 1 を返す。
+
 ## 埋め込み単価
 
 以下は 2026-11-26 時点の旧 Python 資料に記載された opencodeGO の埋め込みモデルの

@@ -209,14 +209,23 @@ pub fn rrf_fuse(rankings: &[Vec<Value>], top_k: usize) -> Vec<Value> {
             let rank = index + 1;
             // Python の str(id) 相当に正規化する。Value::to_string は文字列 ID を
             // 引用符付き JSON にしてしまい、数値 ID と別キーになるため。
-            let key = match point.get("id") {
-                Some(Value::String(value)) => value.clone(),
-                Some(Value::Number(value)) => value.to_string(),
-                Some(Value::Null) | None => "null".to_string(),
-                Some(value) => value.to_string(),
+            // 文字列・数値そのものは ID とみなす（Python 時代の素朴な入力も受ける）。
+            // オブジェクトなら `id` を使う。どちらでもない値は "null" に集約する。
+            let (key, item) = match point {
+                Value::String(value) => (value.clone(), json!({ "id": value })),
+                Value::Number(value) => (value.to_string(), json!({ "id": value })),
+                _ => {
+                    let key = match point.get("id") {
+                        Some(Value::String(value)) => value.clone(),
+                        Some(Value::Number(value)) => value.to_string(),
+                        Some(Value::Null) | None => "null".to_string(),
+                        Some(value) => value.to_string(),
+                    };
+                    (key, point.clone())
+                }
             };
             *scores.entry(key.clone()).or_insert(0.0) += 1.0 / (RRF_K + rank as f64);
-            items.entry(key).or_insert_with(|| point.clone());
+            items.entry(key).or_insert(item);
         }
     }
 
@@ -1073,5 +1082,14 @@ mod tests {
         assert_eq!(rerank_unchanged_status(Some(true)), "unchanged");
         assert_eq!(rerank_unchanged_status(Some(false)), "changed");
         assert_eq!(rerank_unchanged_status(None), "N/A");
+    }
+
+    #[test]
+    fn rrf_fuse_accepts_scalar_ids() {
+        let fused = rrf_fuse(&[vec![json!("a")], vec![json!("b")]], 2);
+        assert_eq!(fused.len(), 2);
+        let ids: Vec<&str> = fused.iter().filter_map(|v| v["id"].as_str()).collect();
+        assert!(ids.contains(&"a"));
+        assert!(ids.contains(&"b"));
     }
 }
