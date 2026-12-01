@@ -67,6 +67,17 @@ pub fn resolve_embedding_check_url(
     })
 }
 
+/// 表示用パス。リポジトリ配下なら相対、それ以外はファイル名だけにする。
+pub fn display_path(path: &std::path::Path) -> String {
+    let root = ragcore::config::repo_root();
+    if let Ok(relative) = path.strip_prefix(&root) {
+        return format!("./{}", relative.display());
+    }
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| ".".to_string())
+}
+
 pub fn diff_collections(configured: &str, existing: &[String]) -> (bool, Vec<String>) {
     let present = existing.iter().any(|name| name == configured);
     let mut unused: Vec<String> = existing
@@ -142,7 +153,7 @@ pub fn run_checks() -> Vec<Check> {
                 checks.push(make_check(
                     "corpus",
                     STATUS_OK,
-                    format!("corpus directory exists: {}", path.display()),
+                    format!("corpus directory exists: {}", display_path(&path)),
                     "No action needed.",
                 ));
             }
@@ -150,7 +161,7 @@ pub fn run_checks() -> Vec<Check> {
                 checks.push(make_check(
                     "corpus",
                     STATUS_ERROR,
-                    format!("corpus directory does not exist: {}", path.display()),
+                    format!("corpus directory does not exist: {}", display_path(&path)),
                     "Set RAG_CORPUS_DIR to an existing directory.",
                 ));
             }

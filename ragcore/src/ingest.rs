@@ -973,8 +973,13 @@ pub fn run_with_checkpoint(
     let skipped = total - embedded.len();
     eprintln!("[ingest] embed={} skipped={}", embedded.len(), skipped);
 
+    let embed_total = embedded.len();
+    let mut embedded_done = 0usize;
     for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
         embed_points(&embedder, config, batch)?;
+        embedded_done += batch.len();
+        // 大量コーパスで無出力に見えないよう、バッチごとに進捗を出す（stderr）。
+        eprintln!("[ingest] embedded {embedded_done}/{embed_total}");
     }
 
     if !recreate {
@@ -982,8 +987,12 @@ pub fn run_with_checkpoint(
             original.create_collection(vector_size)?;
         }
         // 未変更チャンクは Qdrant 側に残っているため upsert しない。
+        let upsert_total = embedded.len();
+        let mut upserted = 0usize;
         for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
             original.upsert(batch)?;
+            upserted += batch.len();
+            eprintln!("[ingest] upserted {upserted}/{upsert_total}");
         }
         if checkpoint_enabled {
             let path = checkpoint_path.expect("checkpoint path is required when enabled");

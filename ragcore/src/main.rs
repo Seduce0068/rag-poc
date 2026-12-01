@@ -799,6 +799,29 @@ mod init_tests {
     }
 
     #[test]
+    fn run_init_guards_existing_file_and_force_overwrites() {
+        let path = std::env::temp_dir().join(format!(
+            "ragcore-init-test-{}-{}.env",
+            std::process::id(),
+            "force"
+        ));
+        let shown = path.to_string_lossy().to_string();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(super::run_init("local", &shown, false).is_ok());
+        assert!(path.exists());
+
+        let err = super::run_init("local", &shown, false).expect_err("must not overwrite");
+        assert!(err.contains("already exists"));
+
+        assert!(super::run_init("gemini", &shown, true).is_ok());
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.contains("RAG_PRESET=gemini"));
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn preset_env_contains_required_keys() {
         let body = preset_env("local").expect("local preset");
         assert!(body.contains("RAG_CORPUS_DIR=corpus-subset"));
