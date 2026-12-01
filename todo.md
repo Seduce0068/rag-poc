@@ -23,10 +23,20 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`query --output`（結果のファイル保存）** — `main.rs` / discovery / stdout と同一内容
+- [ ] **検索ヒットの重複排除（同一 source+text）** — `query.rs`, `search.rs` / discovery / 最高スコアを残す
+- [ ] **`--min-score` の足切り** — `main.rs` / discovery / 非有限値はエラー
+- [ ] **ingest 対象を `.txt` へ拡張** — `ingest.rs`, `main.rs`, `evaluate.rs` / discovery
+- [ ] **`doctor --qrels` とコーパスの突き合わせ** — `doctor.rs`, `evaluate.rs` / discovery / relevant_sources の実在確認
+
 ### 優先度: 低
+
+- [ ] **`evaluate` の未使用エイリアス整理** — `evaluate.rs` / discovery / 14+13 個の別名
+- [ ] **`doctor` の終了コードを Result で返す** — `doctor.rs`, `main.rs` / discovery / process::exit を main へ集約
 
 ## 完了
 
+- [x] `evaluate --baseline` と `--output` の同一パス拒否、複数モード markdown の回答表示、空コーパスの `gen-qrels` 拒否
 - [x] `gen-qrels`（コーパスから qrels 雛形を生成、`doctor --qrels` を通過、6 エントリを実測）
 - [x] 後片付け手順を CONTRIBUTING に追加
 - [x] ingest の差分削除（`RAG_INGEST_PRUNE`、削除ファイル 12 chunk を実測で prune、truncated 時は fail-close）

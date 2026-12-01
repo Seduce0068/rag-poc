@@ -152,6 +152,9 @@ fn run_gen_qrels(
                 .map(|relative| relative.to_string_lossy().replace('\\', "/"))
         })
         .collect();
+    if names.is_empty() {
+        return Err("corpus has no Markdown files; refusing to write an empty qrels".to_string());
+    }
     let skeleton = ragcore::evaluate::qrels_skeleton(&names, heldout_limit);
     let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
     std::fs::write(path, format!("{text}\n")).map_err(|_| format!("failed to write {output}"))?;
@@ -443,6 +446,12 @@ fn run_multi_mode(
                 }
                 println!();
             }
+            if let Some(text) = &answer {
+                println!("## 回答\n\n{text}");
+            }
+            if let Some(error) = &answer_error {
+                println!("\n> answer_error: {error}");
+            }
         }
         _ => {
             for section in &sections {
@@ -689,6 +698,14 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             max_recall_drop,
             max_ndcg_drop,
         } => {
+            if let Some(baseline_path) = &baseline {
+                if std::path::Path::new(baseline_path) == std::path::Path::new(&output) {
+                    return Err(
+                        "--baseline must differ from --output; comparing a file to itself is meaningless"
+                            .to_string(),
+                    );
+                }
+            }
             ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))?;
             let Some(baseline_path) = baseline else {
                 return Ok(());
