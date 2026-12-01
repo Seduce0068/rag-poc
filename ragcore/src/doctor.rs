@@ -3,7 +3,6 @@
 use ragcore::config::Config;
 use serde::Serialize;
 use serde_json::Value;
-use std::process;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
@@ -182,7 +181,7 @@ pub fn check_line(check: &Check) -> String {
 }
 
 /// doctor 本体。`Some` のときだけ qrels 検査を追加する。
-pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<(), String> {
+pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<i32, String> {
     if format != "json" && format != "text" {
         return Err(format!(
             "unknown --format '{format}' for doctor; use json | text"
@@ -214,10 +213,7 @@ pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<(), String> {
             serde_json::to_string(&payload).map_err(|error| error.to_string())?
         );
     }
-    if exit_code(&checks) == 1 {
-        process::exit(1);
-    }
-    Ok(())
+    Ok(exit_code(&checks))
 }
 
 pub fn run_checks() -> Vec<Check> {

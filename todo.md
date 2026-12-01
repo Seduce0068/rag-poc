@@ -25,11 +25,9 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **`evaluate` の未使用エイリアス整理** — `evaluate.rs` / discovery / 14+13 個の別名
-- [ ] **`doctor` の終了コードを Result で返す** — `doctor.rs`, `main.rs` / discovery / process::exit を main へ集約
-
 ## 完了
 
+- [x] 未使用エイリアス 27 個の削除と `doctor` の終了コード集約（`Result<i32>` → main が exit）
 - [x] `doctor --qrels` の `qrels_sources` チェック（存在しない relevant_sources を実測で検出）
 - [x] ヒットの重複排除（source+text、最高スコアを残す）と `.txt` 対応（ingest と gen-qrels を実測）
 - [x] `query --output`（stdout とファイルが同一内容、単一・複数モード両対応）

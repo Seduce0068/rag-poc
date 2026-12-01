@@ -536,7 +536,11 @@ fn first_line(text: &str) -> String {
 
 fn run_cli(cli: Cli) -> Result<(), String> {
     if let Command::Doctor { qrels, format } = &cli.command {
-        return doctor::run_with_qrels(qrels.as_deref(), format);
+        let status = doctor::run_with_qrels(qrels.as_deref(), format)?;
+        if status != 0 {
+            std::process::exit(status);
+        }
+        return Ok(());
     }
     if let Command::Init {
         preset,

@@ -454,46 +454,6 @@ pub fn eval_repeat() -> usize {
         .clamp(1, 100)
 }
 
-pub fn repeat_count() -> usize {
-    eval_repeat()
-}
-pub fn repeat_from_env() -> usize {
-    eval_repeat()
-}
-pub fn eval_repeat_from_env() -> usize {
-    eval_repeat()
-}
-pub fn read_repeat() -> usize {
-    eval_repeat()
-}
-pub fn eval_repeat_count() -> usize {
-    eval_repeat()
-}
-pub fn repeat() -> usize {
-    eval_repeat()
-}
-pub fn clamp_repeat() -> usize {
-    eval_repeat()
-}
-pub fn repeat_clamp() -> usize {
-    eval_repeat()
-}
-pub fn get_repeat() -> usize {
-    eval_repeat()
-}
-pub fn get_eval_repeat() -> usize {
-    eval_repeat()
-}
-pub fn repeat_value() -> usize {
-    eval_repeat()
-}
-pub fn repeat_count_from_env() -> usize {
-    eval_repeat()
-}
-pub fn repeat_from_env_var() -> usize {
-    eval_repeat()
-}
-
 /// HTTP に依存しない検索注入版。`search_fn` は `(config, question, mode, top_k)` を受け取る。
 pub fn run_with_search<F>(
     config: &Config,
@@ -847,37 +807,6 @@ pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
 pub fn run(config: &Config, qrels_path: &Path, output: &Path) -> Result<(), String> {
     run_with_search(config, qrels_path, output, search)
 }
-
-// 検索関数注入の別名（呼び出し側の命名差を吸収する）。
-macro_rules! search_injection_alias {
-    ($name:ident) => {
-        pub fn $name<F>(
-            config: &Config,
-            qrels_path: &Path,
-            output: &Path,
-            search_fn: F,
-        ) -> Result<(), String>
-        where
-            F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
-        {
-            run_with_search(config, qrels_path, output, search_fn)
-        }
-    };
-}
-
-search_injection_alias!(run_with_search_fn);
-search_injection_alias!(run_with_searcher);
-search_injection_alias!(run_with_mock_search);
-search_injection_alias!(run_using_search);
-search_injection_alias!(evaluate_with_search);
-search_injection_alias!(run_with);
-search_injection_alias!(run_with_search_function);
-search_injection_alias!(run_with_searcher_fn);
-search_injection_alias!(with_search);
-search_injection_alias!(run_search);
-search_injection_alias!(run_with_fn);
-search_injection_alias!(run_injected);
-search_injection_alias!(run_with_search_callback);
 
 #[cfg(test)]
 mod tests {
