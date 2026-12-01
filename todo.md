@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] 数値系 env の不統一を修正（`RAG_CLOUD_TIMEOUT=abc` が警告＋既定値だったのをエラーへ。空文字は未設定扱いを維持）
 - [x] 出力先異常（4 経路すべて exit 1 を実測）と、空 qrels を拒否するガード（`evaluate` と `doctor` の両方）
 - [x] `#![forbid(unsafe_code)]` を lib/bin に追加（意図的な `unsafe` 追加がコンパイルエラーになることを実測）
 - [x] テスト外の panic 候補を点検（`unreachable!` 2 箇所を Err へ、残り 5 箇所は検査済みと PENDING に記録）

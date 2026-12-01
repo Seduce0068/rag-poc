@@ -171,20 +171,17 @@ fn env_usize_opt(name: &str) -> Result<Option<usize>, String> {
     }
 }
 
-fn env_f64(name: &str, default: f64) -> f64 {
+fn env_f64(name: &str, default: f64) -> Result<f64, String> {
     match env::var(name) {
+        // 空文字は未設定として扱う。
+        Ok(value) if value.trim().is_empty() => Ok(default),
         Ok(value) => match value.trim().parse::<f64>() {
-            Ok(number) if number.is_finite() => number,
-            Ok(_) => {
-                eprintln!("[warn] {name} must be finite; using default");
-                default
-            }
-            Err(_) => {
-                eprintln!("[warn] {name} must be a number; using default");
-                default
-            }
+            Ok(number) if number.is_finite() => Ok(number),
+            // 数値として読めない値は黙って既定へ落とさない（打ち間違いに気づけないため）。
+            Ok(_) => Err(format!("{name} must be a finite number")),
+            Err(_) => Err(format!("{name} must be a number")),
         },
-        Err(_) => default,
+        Err(_) => Ok(default),
     }
 }
 
@@ -320,7 +317,7 @@ impl Config {
             embed_dimension: env_usize_opt("RAG_CLOUD_EMBED_DIMENSION")?
                 .or(env_usize_opt("RAG_CLOUD_DIMENSIONS")?),
             model: env_str("RAG_CLOUD_MODEL", "deepseek-v4.1-flash"),
-            timeout_secs: env_f64("RAG_CLOUD_TIMEOUT", 60.0),
+            timeout_secs: env_f64("RAG_CLOUD_TIMEOUT", 60.0)?,
             api_key,
             api_key_name,
             encoding_format: match env::var("RAG_CLOUD_ENCODING_FORMAT") {
@@ -368,9 +365,9 @@ impl Config {
             rerank_prompt_style: env_str("RAG_RERANK_PROMPT_STYLE", "strict"),
             embed_prefix_query: env_str("RAG_EMBED_PREFIX_QUERY", default_query),
             embed_prefix_passage: env_str("RAG_EMBED_PREFIX_PASSAGE", default_passage),
-            llama_timeout_secs: env_f64("LLAMA_TIMEOUT", 300.0),
-            qdrant_timeout_secs: env_f64("QDRANT_TIMEOUT", 300.0),
-            answer_timeout_secs: env_f64("RAG_ANSWER_TIMEOUT", 60.0),
+            llama_timeout_secs: env_f64("LLAMA_TIMEOUT", 300.0)?,
+            qdrant_timeout_secs: env_f64("QDRANT_TIMEOUT", 300.0)?,
+            answer_timeout_secs: env_f64("RAG_ANSWER_TIMEOUT", 60.0)?,
             cloud,
         };
         config.validate()?;
@@ -750,6 +747,21 @@ mod tests {
 
         config.cloud.embed_dimension = Some(512);
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn numeric_timeouts_fail_closed() {
+        let previous = env::var_os("RAG_CLOUD_TIMEOUT");
+        env::set_var("RAG_CLOUD_TIMEOUT", "abc");
+        assert!(Config::from_env().is_err());
+        env::set_var("RAG_CLOUD_TIMEOUT", "nan");
+        assert!(Config::from_env().is_err());
+        env::set_var("RAG_CLOUD_TIMEOUT", "");
+        assert!(Config::from_env().is_ok());
+        match previous {
+            Some(value) => env::set_var("RAG_CLOUD_TIMEOUT", value),
+            None => env::remove_var("RAG_CLOUD_TIMEOUT"),
+        }
     }
 
     #[test]

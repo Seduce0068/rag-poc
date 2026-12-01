@@ -292,7 +292,7 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 - クラウド埋め込みの期待次元は `RAG_CLOUD_EMBED_DIMENSION`、複数形、既知モデル表の順に解決する。既知値は `text-embedding-3-small=1536` / `qwen3-embedding-8b=4096` / `gemini-embedding-2=3072`。解決値と `RAG_VECTOR_SIZE` が一致しない場合は停止する。
 - ローカルの Ruri 系モデルは `RAG_VECTOR_SIZE=768` かつ `CHUNK_SIZE<=512` が必須。ローカルモデルの次元を既知モデル表で自動上書きすることはない。
 - `RAG_EMBED_PREFIX_QUERY` / `RAG_EMBED_PREFIX_PASSAGE` を明示すると、モデル名から決まる既定 prefix より優先される。クラウド経路では旧 Python 契約に合わせて prefix を付与しない。
-- タイムアウトは有限かつ `(0, 86400]` 秒。範囲外の値は設定検証で拒否する。
+- タイムアウトは有限かつ `(0, 86400]` 秒。数値として読めない値・範囲外の値は設定検証で拒否する（既定への暗黙フォールバックはしない。空文字は未設定扱い）。
 - 認証キーは `OPENCODE_GO_API_KEY` が空の場合だけ `OPENCODE_API_KEY` を使う。値はログ・例外・成果物へ出力しない。
 - 現行 `evaluate` の成果物には `collection` / `embed_model` / `chat_model` / `vector_size` / `top_k` / `qrels_label` / `modes` を記録する。`corpus_sha256`・`repeat`・回答・レイテンシ・usage は記録しない。
 
