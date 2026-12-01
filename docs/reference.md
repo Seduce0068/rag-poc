@@ -186,6 +186,7 @@ JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も�
 | `embedding` | 埋め込み接続先（local は `LLAMA_SERVER_URL/v1/models`、cloud は `RAG_CLOUD_BASE_URL/models`）へ 1 回だけ問い合わせる |
 | `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
 | `qrels` | `--qrels` 指定時のみ。スキーマ（`simple_queries` / `heldout_queries`）と各クエリの型を検証 |
+| `qrels_sources` | `--qrels` 指定時のみ。`relevant_sources` がコーパスに実在するか（先頭 5 件まで表示） |
 
 `status` は `ok` / `error` / `skip`。1 つでも `error` があれば終了コード 1 を返す。
 `suggestion` には次に何をすれば直るかだけを書き、秘密値・URL 全体・レスポンス本文は含めない。

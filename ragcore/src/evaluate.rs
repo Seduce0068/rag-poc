@@ -807,6 +807,29 @@ pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
     })
 }
 
+/// qrels の heldout が参照する `relevant_sources` を集める（検証込み）。
+pub fn qrels_relevant_sources(path: &Path) -> Result<Vec<String>, String> {
+    let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
+    let qrels: Value =
+        serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
+    let simple = qrels["simple_queries"]
+        .as_array()
+        .ok_or("simple_queries must be an array")?;
+    let heldout = qrels["heldout_queries"]
+        .as_array()
+        .ok_or("heldout_queries must be an array")?;
+    validate_qrels(simple, heldout)?;
+    let mut sources: Vec<String> = Vec::new();
+    for query in heldout {
+        for source in string_array(query.get("relevant_sources")) {
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+    }
+    Ok(sources)
+}
+
 /// qrels ファイルを単独で検証する（doctor から使う）。
 pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
     let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
@@ -1301,6 +1324,23 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary file was left behind");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn qrels_relevant_sources_collects_unique_paths() {
+        let path = temp_path("sources-qrels.json");
+        let qrels = json!({
+            "schema_version": 1,
+            "simple_queries": [{"query": "q", "expected": ["t"]}],
+            "heldout_queries": [
+                {"query": "a", "relevant_sources": ["x.md", "y.md"]},
+                {"query": "b", "relevant_sources": ["y.md"]}
+            ]
+        });
+        fs::write(&path, serde_json::to_string(&qrels).unwrap()).unwrap();
+        let sources = qrels_relevant_sources(&path).expect("valid");
+        assert_eq!(sources, vec!["x.md".to_string(), "y.md".to_string()]);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

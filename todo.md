@@ -23,8 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`doctor --qrels` とコーパスの突き合わせ** — `doctor.rs`, `evaluate.rs` / discovery / relevant_sources の実在確認
-
 ### 優先度: 低
 
 - [ ] **`evaluate` の未使用エイリアス整理** — `evaluate.rs` / discovery / 14+13 個の別名
@@ -32,6 +30,7 @@ status: draft
 
 ## 完了
 
+- [x] `doctor --qrels` の `qrels_sources` チェック（存在しない relevant_sources を実測で検出）
 - [x] ヒットの重複排除（source+text、最高スコアを残す）と `.txt` 対応（ingest と gen-qrels を実測）
 - [x] `query --output`（stdout とファイルが同一内容、単一・複数モード両対応）
 - [x] `query --min-score`（非有限値はエラー、実測で 3 件 → 0 件）

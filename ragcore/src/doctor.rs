@@ -97,6 +97,81 @@ pub fn exit_code(checks: &[Check]) -> i32 {
     }
 }
 
+/// qrels の `relevant_sources` がコーパスに実在するかを確認する check。
+fn qrels_sources_check(path: &str) -> Check {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(_) => {
+            return make_check(
+                "qrels_sources",
+                STATUS_SKIP,
+                "skipped because config could not be loaded",
+                "Fix config first.",
+            )
+        }
+    };
+    let root = match config.resolve_corpus_dir(&config.corpus_dir) {
+        Ok(root) => root,
+        Err(_) => {
+            return make_check(
+                "qrels_sources",
+                STATUS_SKIP,
+                "skipped because the corpus directory could not be resolved",
+                "Fix RAG_CORPUS_DIR first.",
+            )
+        }
+    };
+    let files = match ragcore::ingest::collect_markdown(&root) {
+        Ok(files) => files,
+        Err(_) => {
+            return make_check(
+                "qrels_sources",
+                STATUS_SKIP,
+                "skipped because the corpus could not be scanned",
+                "Fix the corpus directory first.",
+            )
+        }
+    };
+    let existing: std::collections::HashSet<String> = files
+        .iter()
+        .filter_map(|file| {
+            file.strip_prefix(&root)
+                .ok()
+                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    let sources = match ragcore::evaluate::qrels_relevant_sources(std::path::Path::new(path)) {
+        Ok(sources) => sources,
+        Err(error) => {
+            return make_check("qrels_sources", STATUS_ERROR, error, "Fix the qrels file.")
+        }
+    };
+    let mut missing: Vec<String> = sources
+        .into_iter()
+        .filter(|source| !existing.contains(source))
+        .collect();
+    if missing.is_empty() {
+        return make_check(
+            "qrels_sources",
+            STATUS_OK,
+            "all qrels relevant_sources exist in the corpus",
+            "No action needed.",
+        );
+    }
+    missing.sort();
+    let shown: Vec<String> = missing.iter().take(5).cloned().collect();
+    make_check(
+        "qrels_sources",
+        STATUS_ERROR,
+        format!(
+            "{} qrels relevant_sources are missing from the corpus: {}",
+            missing.len(),
+            shown.join(", ")
+        ),
+        "Fix the paths in qrels or restore the files in the corpus.",
+    )
+}
+
 /// 1 チェックを人間向け 1 行にする（`text` 形式）。
 pub fn check_line(check: &Check) -> String {
     let mut line = format!("[{}] {}: {}", check.status, check.name, check.message);
@@ -126,6 +201,7 @@ pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<(), String> {
                 Err(error) => make_check("qrels", STATUS_ERROR, error, "Fix the qrels file."),
             },
         );
+        checks.push(qrels_sources_check(path));
     }
     if format == "text" {
         for check in &checks {
