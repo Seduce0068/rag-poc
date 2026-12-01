@@ -18,11 +18,11 @@ status: draft
 （なし）
 
 ## 未着手
-
 ### 優先度: 高
 
 - [ ] **`query --no-answer` を追加** — `main.rs`, `query.rs` / discovery / chat を呼ばず `answer=null`・`answer_error=null`・`citations=[]`
 - [ ] **heldout の recall@k / nDCG@k を summary へ集約** — `evaluate.rs` / discovery / `summary.heldout_recall_rates` と `heldout_ndcg_rates`
+
 ### 優先度: 中
 
 - [ ] **`--top-k` の上限と 0 の扱いを固定** — `main.rs`, `config.rs` / discovery / 0 は未指定、上限超過は明示エラー
