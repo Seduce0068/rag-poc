@@ -23,12 +23,12 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`evaluate` の `summary` を集約する** — `evaluate.rs` / discovery / モード別 recall 率と heldout の recall@10・nDCG@10 平均
 
 ### 優先度: 低
 
 ## 完了
 
+- [x] `evaluate` の `summary.recall_rates`（モード別 recall 率）と `--baseline` の集計共通化（212 tests）
 - [x] 422（content safety）を `embed_failure_message` で分類し対処を案内（211 tests）
 - [x] `doctor` の埋め込み接続チェック（local `/v1/models`・cloud `/models`、到達不能を実測で検出）
 - [x] `query --format csv` / `tsv`（RFC 4180 クォート、実出力で確認、210 + 22 tests）

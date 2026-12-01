@@ -125,6 +125,9 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1 |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 
+`summary` には `usage` / `latency_stats` に加えて `recall_rates`（モード別の recall 率）を記録する。
+`--baseline` の比較も同じ集計を使う。
+
 `evaluate` は simple と held-out の全クエリを 4 モードで 1 回ずつ検索する。
 旧 Python 実装固有の評価オプション、複数回計測、回答生成の成果物保存には対応しない。
 

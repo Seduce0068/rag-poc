@@ -105,33 +105,9 @@ fn read_json_file(path: &Path) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|_| "eval results are not valid JSON".to_string())
 }
 
-/// モード別の recall 率（`recall` が true の行の割合）を返す。
-fn recall_rates(artifact: &Value) -> std::collections::BTreeMap<String, f64> {
-    let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
-        std::collections::BTreeMap::new();
-    if let Some(rows) = artifact["results"].as_array() {
-        for row in rows {
-            let Some(mode) = row["mode"].as_str() else {
-                continue;
-            };
-            let entry = counts.entry(mode.to_string()).or_insert((0, 0));
-            entry.1 += 1;
-            if row["recall"].as_bool() == Some(true) {
-                entry.0 += 1;
-            }
-        }
-    }
-    counts
-        .into_iter()
-        .map(|(mode, (hit, total))| {
-            let rate = if total == 0 {
-                0.0
-            } else {
-                hit as f64 / total as f64
-            };
-            (mode, rate)
-        })
-        .collect()
+/// artifact から `results` 配列を取り出す（無ければ空）。
+fn results_of(artifact: &Value) -> Vec<Value> {
+    artifact["results"].as_array().cloned().unwrap_or_default()
 }
 
 /// 現行結果と baseline を比較し、`max_drop` を超える recall 低下があれば Err。
@@ -145,8 +121,8 @@ pub fn compare_recall(
     if !(0.0..=1.0).contains(&max_drop) {
         return Err("--max-recall-drop must be between 0.0 and 1.0".to_string());
     }
-    let before = recall_rates(baseline);
-    let after = recall_rates(current);
+    let before = ragcore::evaluate::recall_rates_by_mode(&results_of(baseline));
+    let after = ragcore::evaluate::recall_rates_by_mode(&results_of(current));
     let mut rows = Vec::new();
     let mut regressed = Vec::new();
     for (mode, previous) in &before {

@@ -683,6 +683,7 @@ where
         },
         "summary": {
             "usage": last_usage,
+            "recall_rates": recall_rates_by_mode(&results),
             "latency_stats": if all_latencies.is_empty() {
                 json!(null)
             } else {
@@ -703,6 +704,33 @@ where
     write_atomic(output, &text)?;
     eprintln!("[evaluate] wrote {}", output.display());
     Ok(())
+}
+
+/// `results` 行からモード別の recall 率（`recall` が true の割合）を集計する。
+pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<String, f64> {
+    let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::new();
+    for row in results {
+        let Some(mode) = row["mode"].as_str() else {
+            continue;
+        };
+        let entry = counts.entry(mode.to_string()).or_insert((0, 0));
+        entry.1 += 1;
+        if row["recall"].as_bool() == Some(true) {
+            entry.0 += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(mode, (hit, total))| {
+            let rate = if total == 0 {
+                0.0
+            } else {
+                hit as f64 / total as f64
+            };
+            (mode, rate)
+        })
+        .collect()
 }
 
 pub fn run(config: &Config, qrels_path: &Path, output: &Path) -> Result<(), String> {
@@ -1166,5 +1194,18 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary file was left behind");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn recall_rates_by_mode_aggregates_per_mode() {
+        let results = vec![
+            json!({"mode": "dense", "recall": true}),
+            json!({"mode": "dense", "recall": false}),
+            json!({"mode": "hybrid", "recall": true}),
+        ];
+        let rates = recall_rates_by_mode(&results);
+        assert_eq!(rates.get("dense"), Some(&0.5));
+        assert_eq!(rates.get("hybrid"), Some(&1.0));
+        assert!(recall_rates_by_mode(&[]).is_empty());
     }
 }
