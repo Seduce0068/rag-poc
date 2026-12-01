@@ -93,6 +93,9 @@ enum Command {
         /// 許容する nDCG@10（heldout）低下幅（既定 0.05）
         #[arg(long, default_value_t = 0.05)]
         max_ndcg_drop: f64,
+        /// クエリ別の結果を CSV でも書き出す
+        #[arg(long)]
+        csv: Option<String>,
     },
     /// 設定と接続先を読み取り専用で検査する
     Doctor {
@@ -424,6 +427,42 @@ impl HitFilters<'_> {
         };
         source_ok && heading_ok && modified_ok && score_ok
     }
+}
+
+/// 評価成果物のクエリ別結果を CSV へ変換する（RFC 4180 のクォート付き）。
+pub fn results_csv(artifact: &Value) -> String {
+    let mut out = String::from("set,mode,query,hits,recall,error\n");
+    let sets = [
+        ("simple", artifact["results"].as_array()),
+        ("heldout", artifact["heldout"]["results"].as_array()),
+    ];
+    for (set, rows) in sets {
+        let Some(rows) = rows else {
+            continue;
+        };
+        for row in rows {
+            let recall = match row["recall"].as_bool() {
+                Some(value) => value.to_string(),
+                None => {
+                    // heldout は recall_at オブジェクトを持つ。
+                    match row["recall_at"]["10"].as_bool() {
+                        Some(value) => value.to_string(),
+                        None => String::new(),
+                    }
+                }
+            };
+            out.push_str(&format!(
+                "{},{},{},{},{},{}\n",
+                csv_field(set),
+                csv_field(row["mode"].as_str().unwrap_or("")),
+                csv_field(row["query"].as_str().unwrap_or("")),
+                row["hits"].as_u64().unwrap_or(0),
+                recall,
+                csv_field(row["error"].as_str().unwrap_or(""))
+            ));
+        }
+    }
+    out
 }
 
 /// 組み立てた出力を stdout と（指定があれば）ファイルへ同じ内容で書く。
@@ -883,6 +922,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             baseline,
             max_recall_drop,
             max_ndcg_drop,
+            csv,
         } => {
             if let Some(baseline_path) = &baseline {
                 if std::path::Path::new(baseline_path) == std::path::Path::new(&output) {
@@ -893,6 +933,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
             }
             ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))?;
+            if let Some(csv_path) = &csv {
+                let artifact = read_json_file(Path::new(&output))?;
+                let body = results_csv(&artifact);
+                std::fs::write(csv_path, body)
+                    .map_err(|_| format!("failed to write {csv_path}"))?;
+            }
             let Some(baseline_path) = baseline else {
                 return Ok(());
             };
@@ -1236,6 +1282,24 @@ mod init_tests {
         assert!(err.contains("dense"));
         assert!(super::compare_ndcg(&current, &baseline, 0.9).is_ok());
         assert!(super::compare_ndcg(&current, &baseline, 2.0).is_err());
+    }
+
+    #[test]
+    fn results_csv_covers_simple_and_heldout() {
+        let artifact = json!({
+            "results": [
+                {"mode": "dense", "query": "q,1", "hits": 3, "recall": true, "error": null}
+            ],
+            "heldout": {"results": [
+                {"mode": "hybrid", "query": "h", "hits": 2, "recall_at": {"10": false}, "error": "boom"}
+            ]}
+        });
+        let csv = super::results_csv(&artifact);
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines[0], "set,mode,query,hits,recall,error");
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with("simple,dense,\"q,1\",3,true,"));
+        assert!(lines[2].starts_with("heldout,hybrid,h,2,false,boom"));
     }
 
     #[test]

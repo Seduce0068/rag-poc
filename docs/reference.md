@@ -137,6 +137,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1 |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 | `--max-ndcg-drop F` | 許容する heldout nDCG@10 の低下幅（既定 `0.05`、0.0〜1.0） |
+| `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す |
 
 `summary` には `usage` / `latency_stats` に加えて `recall_rates`（simple クエリのモード別 recall 率）、
 `heldout_recall_rates` / `heldout_ndcg_rates`（heldout クエリのモード別平均、k=10）を記録する。

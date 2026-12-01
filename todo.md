@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] `evaluate --csv`（クエリ別結果の CSV。simple/heldout 両対応。最小コーパスで実測）
 - [x] 旧コレクションでメタデータフィルタが無言の 0 件になる問題に警告を追加（フィルタ × 複数モードの併用も実測）
 - [x] 複数モードで `jsonl` / `csv` / `tsv` を解禁（`mode` 列を付与）。6 format × 単一/複数モード × `--output` の全 12 組合せで stdout とファイル一致を実測
 - [x] README の CLI 節を現行機能（init / doctor / gen-qrels / format / filter / baseline）に更新
