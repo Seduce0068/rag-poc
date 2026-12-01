@@ -21,10 +21,21 @@ status: draft
 
 ### 優先度: 高
 
+- [ ] **プロバイダプリセット `RAG_PRESET` を追加** — `config.rs:263-283` / design / 個別 env が優先、既存 203 テスト不変
+- [ ] **次元の一元化（`RAG_VECTOR_SIZE` を正とする）** — `config.rs:535-542` / design / 不一致時の文言に「どちらをいくつに」を出す
+- [ ] **既定コーパスを実在パス（`corpus-subset`）へ変更** — `config.rs:285` / design / 外部コーパス拒否の挙動は不変
+- [ ] **429 バックオフで Retry-After を尊重** — `cloud.rs` / design / Gemini 無料枠で 429 を実測済み
+
 ### 優先度: 中
 
-- [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
-- [ ] **keyword 検索の日本語トークナイズを opt-in で追加** — `search.rs:30-65` / discovery / 採用可否は ai-selection で調査
+- [ ] **`ragcore doctor` を追加** — `main.rs` / design / 設定・接続・次元・コレクション整合を JSON で返し、直し方を示す
+- [ ] **`ragcore init --preset` で `.env` を生成** — `main.rs` / design / 秘密は `<SET_ME>` プレースホルダのみ
+- [ ] **README を 3 シナリオ（埋め込みのみ / chat 込み / フルクラウド）に再構成** — `README.md` / design
+- [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
+- [ ] **`query --format jsonl|markdown` とスコア内訳を追加** — `main.rs`, `query.rs` / design / 既存 hits スキーマは不変
+- [ ] **引用の構造化（`citations: [{index,source}]`）** — `query.rs` / design / `answer` は維持
+- [ ] **メタデータフィルタ（source 接頭辞・見出し・日付）** — `ingest.rs`, `search.rs` / design / まずクライアント側
+- [ ] **評価の回帰比較（`--baseline` / しきい値ゲート）** — `evaluate.rs` / design
 
 ### 優先度: 低
 
@@ -32,6 +43,8 @@ status: draft
 
 ## 完了
 
+- [x] markdownlint を CI ゲートへ追加（`extra_gates` + pre-commit、CI success で確認済み）
+- [x] keyword 検索の日本語 2-gram を opt-in で追加（`RAG_KEYWORD_NGRAM`）
 - [x] Gemini `gemini-embedding-001` と NVIDIA NIM 無料埋め込みで e2e 実測・部分 index 許容（203 tests）
 - [x] クラウド埋め込みの `input_type` 対応・空チャンク除外・console キーレスで e2e 実測（202 tests）
 - [x] クラウド実 API の usage 照合（キーレス認証で実測・`cloud.rs` に回帰テスト追加、198 tests）
