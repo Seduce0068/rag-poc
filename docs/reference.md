@@ -110,6 +110,9 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧 |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
+`--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ
+構造化する。範囲外の引用番号が 1 つでもあれば `null` を返し、`answer` 側の検証結果と揃える。
+
 `evaluate`:
 
 | オプション | 動作 |

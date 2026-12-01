@@ -210,6 +210,49 @@ fn escape_xml(text: &str) -> String {
 }
 
 /// 回答中の `[n]` が hits の範囲内かを確認する（範囲外はインジェクション疑い）。
+/// 回答中の `[n]` を抽出し、hits と突き合わせた引用一覧を返す。
+///
+/// 範囲外・不正トークンが 1 つでもあれば `None`（fail-close）。
+/// 同じ番号が複数回現れても 1 件に畳み、出現順を保つ。
+pub fn extract_citations(answer: &str, hits: &[Value]) -> Option<Vec<Value>> {
+    if !citations_in_range(answer, hits.len()) {
+        return None;
+    }
+    if hits.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut seen: Vec<usize> = Vec::new();
+    let bytes = answer.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'[' {
+            if let Some(close) = answer[index + 1..].find(']') {
+                let token = &answer[index + 1..index + 1 + close];
+                if token.bytes().all(|b| b.is_ascii_digit()) && !token.is_empty() {
+                    if let Ok(number) = token.parse::<usize>() {
+                        if number >= 1 && number <= hits.len() && !seen.contains(&number) {
+                            seen.push(number);
+                        }
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    Some(
+        seen.into_iter()
+            .map(|number| {
+                let hit = &hits[number - 1];
+                json!({
+                    "index": number,
+                    "source": hit["source"],
+                    "id": hit["id"],
+                })
+            })
+            .collect(),
+    )
+}
+
 fn citations_in_range(answer: &str, hit_count: usize) -> bool {
     let bytes = answer.as_bytes();
     let mut index = 0;
@@ -474,6 +517,33 @@ mod tests {
             SEARCH_MODES,
             ["dense", "keyword", "hybrid", "hybrid-rerank"]
         );
+    }
+
+    #[test]
+    fn extract_citations_maps_indices_to_sources() {
+        let hits = vec![
+            json!({"id": 11, "source": "a.md"}),
+            json!({"id": 22, "source": "b.md"}),
+        ];
+        let citations = extract_citations("根拠 [2] と [1] と [2]", &hits).expect("valid");
+        assert_eq!(citations.len(), 2);
+        assert_eq!(citations[0]["index"], json!(2));
+        assert_eq!(citations[0]["source"], json!("b.md"));
+        assert_eq!(citations[0]["id"], json!(22));
+        assert_eq!(citations[1]["index"], json!(1));
+    }
+
+    #[test]
+    fn extract_citations_fails_closed_on_out_of_range() {
+        let hits = vec![json!({"id": 1, "source": "a.md"})];
+        assert!(extract_citations("根拠 [2]", &hits).is_none());
+        assert!(extract_citations("根拠 [0]", &hits).is_none());
+    }
+
+    #[test]
+    fn extract_citations_returns_empty_without_hits() {
+        let citations = extract_citations("引用なし", &[]).expect("valid");
+        assert!(citations.is_empty());
     }
 
     #[test]

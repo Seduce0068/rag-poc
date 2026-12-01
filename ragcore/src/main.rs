@@ -189,6 +189,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     serde_json::to_string_pretty(&json!({
                         "mode": mode,
                         "hits": hits,
+                        "citations": ragcore::query::extract_citations(&answer, &hits),
                         "errors": result.errors,
                         "answer": answer,
                         "sources": sources,
