@@ -23,8 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **検索ヒットの重複排除（同一 source+text）** — `query.rs`, `search.rs` / discovery / 最高スコアを残す
-- [ ] **ingest 対象を `.txt` へ拡張** — `ingest.rs`, `main.rs`, `evaluate.rs` / discovery
 - [ ] **`doctor --qrels` とコーパスの突き合わせ** — `doctor.rs`, `evaluate.rs` / discovery / relevant_sources の実在確認
 
 ### 優先度: 低
@@ -34,6 +32,7 @@ status: draft
 
 ## 完了
 
+- [x] ヒットの重複排除（source+text、最高スコアを残す）と `.txt` 対応（ingest と gen-qrels を実測）
 - [x] `query --output`（stdout とファイルが同一内容、単一・複数モード両対応）
 - [x] `query --min-score`（非有限値はエラー、実測で 3 件 → 0 件）
 - [x] `evaluate --baseline` と `--output` の同一パス拒否、複数モード markdown の回答表示、空コーパスの `gen-qrels` 拒否

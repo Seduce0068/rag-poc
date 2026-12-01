@@ -113,6 +113,9 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
 | `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
 | `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
+
+検索結果は `source` と `text` が同一の hit を 1 件に畳む（スコア最大を残す）。
+コーパスの対象拡張子は `.md` と `.txt`。
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 

@@ -790,6 +790,7 @@ pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
                 .next()
                 .unwrap_or(name)
                 .trim_end_matches(".md")
+                .trim_end_matches(".txt")
                 .to_string();
             json!({
                 "id": id,

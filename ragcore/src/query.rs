@@ -55,6 +55,35 @@ fn to_hit(point: &Value) -> Value {
     })
 }
 
+/// 同じ `source` と `text` を持つ hit を 1 件に畳む（スコア最大を残す）。
+///
+/// 同じ内容が別 chunk id で複数回ヒットしても、利用者には 1 件として見せる。
+pub fn dedupe_hits(hits: Vec<Value>) -> Vec<Value> {
+    let mut seen: std::collections::HashMap<(String, String), usize> =
+        std::collections::HashMap::new();
+    let mut result: Vec<Value> = Vec::new();
+    for hit in hits {
+        let key = (
+            hit["source"].as_str().unwrap_or_default().to_string(),
+            hit["text"].as_str().unwrap_or_default().to_string(),
+        );
+        match seen.get(&key) {
+            Some(&index) => {
+                let current = result[index]["score"].as_f64().unwrap_or(f64::MIN);
+                let candidate = hit["score"].as_f64().unwrap_or(f64::MIN);
+                if candidate > current {
+                    result[index] = hit;
+                }
+            }
+            None => {
+                seen.insert(key, result.len());
+                result.push(hit);
+            }
+        }
+    }
+    result
+}
+
 fn dense_points(config: &Config, question: &str, top_k: usize) -> Result<Vec<Value>, String> {
     let texts = [question];
     // ローカル経路は RAG_VECTOR_SIZE と一致する埋め込みだけを受理する。
@@ -466,7 +495,7 @@ pub fn search(
         // モード追加時の更新漏れで panic しないよう明示エラーで防御する。
         _ => return Err(format!("unknown search mode: {mode}")),
     };
-    let mut hits: Vec<Value> = points.iter().map(to_hit).collect();
+    let mut hits: Vec<Value> = dedupe_hits(points.iter().map(to_hit).collect());
     if truncated {
         for hit in &mut hits {
             hit["truncated"] = json!(true);
@@ -537,6 +566,19 @@ mod tests {
             SEARCH_MODES,
             ["dense", "keyword", "hybrid", "hybrid-rerank"]
         );
+    }
+
+    #[test]
+    fn dedupe_hits_keeps_highest_score() {
+        let hits = vec![
+            json!({"id": 1, "source": "a.md", "text": "same", "score": 0.1}),
+            json!({"id": 2, "source": "a.md", "text": "same", "score": 0.9}),
+            json!({"id": 3, "source": "b.md", "text": "other", "score": 0.5}),
+        ];
+        let deduped = dedupe_hits(hits);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0]["id"], json!(2));
+        assert_eq!(deduped[1]["id"], json!(3));
     }
 
     #[test]

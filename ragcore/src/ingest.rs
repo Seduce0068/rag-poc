@@ -742,7 +742,10 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
                     continue;
                 }
                 stack.push((path, depth + 1));
-            } else if path.extension().and_then(|v| v.to_str()) == Some("md") {
+            } else if matches!(
+                path.extension().and_then(|v| v.to_str()),
+                Some("md") | Some("txt")
+            ) {
                 files.push(path);
                 if markdown_file_limit_exceeded(files.len()) {
                     file_limited = true;
