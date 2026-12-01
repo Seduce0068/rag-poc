@@ -72,7 +72,11 @@ enum Command {
         max_recall_drop: f64,
     },
     /// 設定と接続先を読み取り専用で検査する
-    Doctor {},
+    Doctor {
+        /// qrels ファイルも検証する
+        #[arg(long)]
+        qrels: Option<String>,
+    },
     /// プリセットから .env を生成する
     Init {
         /// gemini / opencode-go / nvidia / local
@@ -256,8 +260,8 @@ fn first_line(text: &str) -> String {
 }
 
 fn run_cli(cli: Cli) -> Result<(), String> {
-    if matches!(cli.command, Command::Doctor {}) {
-        return doctor::run();
+    if let Command::Doctor { qrels } = &cli.command {
+        return doctor::run_with_qrels(qrels.as_deref());
     }
     if let Command::Init {
         preset,
@@ -454,7 +458,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             Ok(())
         }
-        Command::Doctor {} => doctor::run(),
+        Command::Doctor { .. } => unreachable!("doctor is handled before config loading"),
         Command::Init { .. } => unreachable!("init is handled before config loading"),
     }
 }

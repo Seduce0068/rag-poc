@@ -98,7 +98,25 @@ pub fn exit_code(checks: &[Check]) -> i32 {
 }
 
 pub fn run() -> Result<(), String> {
-    let checks = run_checks();
+    run_with_qrels(None)
+}
+
+/// `--qrels` 付きの doctor。`Some` のときだけ qrels 検査を追加する。
+pub fn run_with_qrels(qrels: Option<&str>) -> Result<(), String> {
+    let mut checks = run_checks();
+    if let Some(path) = qrels {
+        checks.push(
+            match ragcore::evaluate::validate_qrels_file(std::path::Path::new(path)) {
+                Ok(()) => make_check(
+                    "qrels",
+                    STATUS_OK,
+                    "qrels file is valid",
+                    "No action needed.",
+                ),
+                Err(error) => make_check("qrels", STATUS_ERROR, error, "Fix the qrels file."),
+            },
+        );
+    }
     let payload = serde_json::json!({ "checks": checks });
     println!(
         "{}",

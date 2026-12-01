@@ -23,14 +23,13 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`doctor --qrels` を追加** — `doctor.rs`, `evaluate.rs` / discovery / qrels の型・非空を単独検証
-
 ### 優先度: 低
 
 - [ ] **`--baseline` を nDCG でも比較** — `main.rs`, `evaluate.rs` / discovery / `--max-ndcg-drop`
 
 ## 完了
 
+- [x] `doctor --qrels`（スキーマと型の単独検証、不正時 exit 1）
 - [x] ingest の進捗表示（`embedded n/total` / `upserted n/total`）・`run_init` の CLI テスト・doctor のパス相対化（214 + 25 tests）
 - [x] `--top-k` / `RAG_TOP_K` の上限 1000（0 は未指定のまま、超過は明示エラー）
 - [x] `query --no-answer`（chat を呼ばず検索のみ）と `summary` の heldout 集約（213 tests）

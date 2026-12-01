@@ -770,6 +770,20 @@ pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<Str
         .collect()
 }
 
+/// qrels ファイルを単独で検証する（doctor から使う）。
+pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
+    let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
+    let qrels: Value =
+        serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
+    let simple = qrels["simple_queries"]
+        .as_array()
+        .ok_or("simple_queries must be an array")?;
+    let heldout = qrels["heldout_queries"]
+        .as_array()
+        .ok_or("heldout_queries must be an array")?;
+    validate_qrels(simple, heldout)
+}
+
 pub fn run(config: &Config, qrels_path: &Path, output: &Path) -> Result<(), String> {
     run_with_search(config, qrels_path, output, search)
 }
