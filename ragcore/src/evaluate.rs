@@ -684,6 +684,8 @@ where
         "summary": {
             "usage": last_usage,
             "recall_rates": recall_rates_by_mode(&results),
+            "heldout_recall_rates": heldout_rates(&heldout_results, "recall_at", 10),
+            "heldout_ndcg_rates": heldout_rates(&heldout_results, "ndcg_at", 10),
             "latency_stats": if all_latencies.is_empty() {
                 json!(null)
             } else {
@@ -707,6 +709,41 @@ where
 }
 
 /// `results` 行からモード別の recall 率（`recall` が true の割合）を集計する。
+/// heldout 行からモード別の平均値を計算する。
+///
+/// `field` は `recall_at`（bool）か `ndcg_at`（数値）。`k` のキーが無い行は無視する。
+pub fn heldout_rates(
+    rows: &[Value],
+    field: &str,
+    k: usize,
+) -> std::collections::BTreeMap<String, f64> {
+    let key = k.to_string();
+    let mut sums: std::collections::BTreeMap<String, (f64, usize)> =
+        std::collections::BTreeMap::new();
+    for row in rows {
+        let Some(mode) = row["mode"].as_str() else {
+            continue;
+        };
+        let cell = &row[field][&key];
+        let value = match field {
+            "recall_at" => cell.as_bool().map(|flag| if flag { 1.0 } else { 0.0 }),
+            _ => cell.as_f64(),
+        };
+        let Some(value) = value else {
+            continue;
+        };
+        let entry = sums.entry(mode.to_string()).or_insert((0.0, 0));
+        entry.0 += value;
+        entry.1 += 1;
+    }
+    sums.into_iter()
+        .map(|(mode, (sum, count))| {
+            let mean = if count == 0 { 0.0 } else { sum / count as f64 };
+            (mode, mean)
+        })
+        .collect()
+}
+
 pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<String, f64> {
     let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
         std::collections::BTreeMap::new();
@@ -904,6 +941,24 @@ mod tests {
         }
         assert_eq!(row["recall"], json!(true));
         assert_eq!(row["error"], Value::Null);
+
+        // summary は recall_rates と heldout 集約（heldout が空なら空オブジェクト）を持つ。
+        for key in [
+            "usage",
+            "latency_stats",
+            "recall_rates",
+            "heldout_recall_rates",
+            "heldout_ndcg_rates",
+        ] {
+            assert!(
+                artifact["summary"].get(key).is_some(),
+                "missing summary key: {key}"
+            );
+        }
+        assert!(artifact["summary"]["heldout_recall_rates"]
+            .as_object()
+            .unwrap()
+            .is_empty());
 
         let _ = fs::remove_file(&qrels_path);
         let _ = fs::remove_file(&output_path);
@@ -1194,6 +1249,24 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary file was left behind");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn heldout_rates_average_per_mode() {
+        let rows = vec![
+            json!({"mode": "dense", "recall_at": {"10": true}, "ndcg_at": {"10": 1.0}}),
+            json!({"mode": "dense", "recall_at": {"10": false}, "ndcg_at": {"10": 0.0}}),
+            json!({"mode": "hybrid", "recall_at": {"10": true}, "ndcg_at": {"10": 0.5}}),
+        ];
+        let recall = heldout_rates(&rows, "recall_at", 10);
+        assert_eq!(recall.get("dense"), Some(&0.5));
+        assert_eq!(recall.get("hybrid"), Some(&1.0));
+
+        let ndcg = heldout_rates(&rows, "ndcg_at", 10);
+        assert_eq!(ndcg.get("dense"), Some(&0.5));
+        assert_eq!(ndcg.get("hybrid"), Some(&0.5));
+
+        assert!(heldout_rates(&[], "recall_at", 10).is_empty());
     }
 
     #[test]

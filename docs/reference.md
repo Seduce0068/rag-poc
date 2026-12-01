@@ -110,7 +110,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視） |
-| `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。書式不正・日時なしは除外 |
+| `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
+| `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
 `--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ
@@ -125,7 +126,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1 |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 
-`summary` には `usage` / `latency_stats` に加えて `recall_rates`（モード別の recall 率）を記録する。
+`summary` には `usage` / `latency_stats` に加えて `recall_rates`（simple クエリのモード別 recall 率）、
+`heldout_recall_rates` / `heldout_ndcg_rates`（heldout クエリのモード別平均、k=10）を記録する。
 `--baseline` の比較も同じ集計を使う。
 
 `evaluate` は simple と held-out の全クエリを 4 モードで 1 回ずつ検索する。

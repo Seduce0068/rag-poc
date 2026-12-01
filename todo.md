@@ -21,9 +21,6 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **`query --no-answer` を追加** — `main.rs`, `query.rs` / discovery / chat を呼ばず `answer=null`・`answer_error=null`・`citations=[]`
-- [ ] **heldout の recall@k / nDCG@k を summary へ集約** — `evaluate.rs` / discovery / `summary.heldout_recall_rates` と `heldout_ndcg_rates`
-
 ### 優先度: 中
 
 - [ ] **`--top-k` の上限と 0 の扱いを固定** — `main.rs`, `config.rs` / discovery / 0 は未指定、上限超過は明示エラー
@@ -38,6 +35,7 @@ status: draft
 
 ## 完了
 
+- [x] `query --no-answer`（chat を呼ばず検索のみ）と `summary` の heldout 集約（213 tests）
 - [x] 日付検証の厳密化（2026-99-99 を拒否）と CI スモーク拡張（全サブコマンド `--help` + init 生成）
 - [x] `evaluate` の `summary.recall_rates`（モード別 recall 率）と `--baseline` の集計共通化（212 tests）
 - [x] 422（content safety）を `embed_failure_message` で分類し対処を案内（211 tests）

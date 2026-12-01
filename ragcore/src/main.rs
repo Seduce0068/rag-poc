@@ -54,6 +54,9 @@ enum Command {
         /// 更新日時がこの日（YYYY-MM-DD, UTC）以降の hit だけを残す
         #[arg(long)]
         modified_after: Option<String>,
+        /// 回答生成（chat）を呼ばず、検索結果だけを返す
+        #[arg(long)]
+        no_answer: bool,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -289,6 +292,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             source_prefix,
             heading_contains,
             modified_after,
+            no_answer,
         } => {
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -325,7 +329,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     None => true,
                 })
                 .collect::<Vec<_>>();
-            let (answer, answer_error) = ragcore::query::generate_answer(&config, &question, &hits);
+            let (answer, answer_error) = if no_answer {
+                (None, None)
+            } else {
+                let (text, error) = ragcore::query::generate_answer(&config, &question, &hits);
+                (Some(text), error)
+            };
             let mut seen = std::collections::HashSet::new();
             let sources: Vec<Value> = hits
                 .iter()
@@ -340,7 +349,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     serde_json::to_string_pretty(&json!({
                         "mode": mode,
                         "hits": hits,
-                        "citations": ragcore::query::extract_citations(&answer, &hits),
+                        "citations": match &answer {
+                            Some(text) => ragcore::query::extract_citations(text, &hits),
+                            None => Some(Vec::new()),
+                        },
                         "errors": result.errors,
                         "answer": answer,
                         "sources": sources,
@@ -361,8 +373,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
                 "markdown" => {
                     println!("# {question}\n");
-                    if !answer.is_empty() {
-                        println!("{answer}\n");
+                    if let Some(text) = &answer {
+                        if !text.is_empty() {
+                            println!("{text}\n");
+                        }
                     }
                     if let Some(err) = &answer_error {
                         println!("> answer_error: {err}\n");
@@ -404,7 +418,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     for hit in hits {
                         println!("{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
                     }
-                    println!("\n{}", answer);
+                    if let Some(text) = &answer {
+                        println!("\n{text}");
+                    }
                 }
                 other => {
                     return Err(format!(
