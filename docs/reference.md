@@ -198,6 +198,7 @@ JSON を標準出力へ返す。オプションはない。
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |
 | `RAG_QUESTION_MAX_CHARS` | `2000` | 文字。`query` CLI が超過を拒否する |
 | `RAG_KEYWORD_NGRAM` | `0` | `1` で日本語の 2-gram を keyword term に追加（opt-in）。既定は現行契約 |
+| `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0` で無効化。壊れたチェックポイントは無視して全量再投入する（fail-open） |
 | `RAG_PRESET` | 未設定 | `gemini` / `opencode-go` / `nvidia`。クラウド接続先と `input_type` の既定を埋める（個別 env が優先） |
 | `RAG_CLOUD_INPUT_TYPE_QUERY` | 未設定 | 埋め込み要求の `input_type`（検索クエリ側）。未設定ならキーを送らない |
 | `RAG_CLOUD_INPUT_TYPE_PASSAGE` | 未設定 | 埋め込み要求の `input_type`（投入文書側）。未設定ならキーを送らない |

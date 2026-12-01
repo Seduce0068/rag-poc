@@ -332,7 +332,10 @@ impl Config {
             corpus_dir: PathBuf::from(env_str("RAG_CORPUS_DIR", "corpus-subset")),
             allow_external_corpus: env_flag("RAG_ALLOW_EXTERNAL_CORPUS"),
             // bool なので validate() は不要（値が不正なら単に無効として扱う）。
-            ingest_checkpoint: env_flag("RAG_INGEST_CHECKPOINT"),
+            // 既定は有効（opt-out）。壊れたチェックポイントは ingest 側で fail-open。
+            ingest_checkpoint: env::var("RAG_INGEST_CHECKPOINT")
+                .map(|value| value.trim() != "0")
+                .unwrap_or(true),
             keyword_ngram: env_flag("RAG_KEYWORD_NGRAM"),
             chat_session_id: env_str("RAG_CHAT_SESSION_ID", "ragcore-session"),
             collection: env_str("RAG_COLLECTION", "rag_poc_docs"),
@@ -1020,15 +1023,15 @@ mod tests {
     }
 
     #[test]
-    fn ingest_checkpoint_flag_is_opt_in_and_env_backed() {
-        // 既定（未設定／"0"）は無効、"1" で有効。bool なので validate() は不要。
+    fn ingest_checkpoint_flag_defaults_on_and_can_be_disabled() {
+        // 既定（未設定）は有効、"0" で無効、"1" で有効。bool なので validate() は不要。
         let previous = env::var_os("RAG_INGEST_CHECKPOINT");
         env::remove_var("RAG_INGEST_CHECKPOINT");
-        assert!(!env_flag("RAG_INGEST_CHECKPOINT"));
+        assert!(Config::from_env().unwrap().ingest_checkpoint);
         env::set_var("RAG_INGEST_CHECKPOINT", "0");
-        assert!(!env_flag("RAG_INGEST_CHECKPOINT"));
+        assert!(!Config::from_env().unwrap().ingest_checkpoint);
         env::set_var("RAG_INGEST_CHECKPOINT", "1");
-        assert!(env_flag("RAG_INGEST_CHECKPOINT"));
+        assert!(Config::from_env().unwrap().ingest_checkpoint);
         // from_env() 経由でも同じ値が読めること（他項目は loopback 既定のため検証通過）。
         assert!(Config::from_env().unwrap().ingest_checkpoint);
         match previous {
