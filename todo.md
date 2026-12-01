@@ -24,7 +24,7 @@ status: draft
 ### 優先度: 中
 
 - [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
-- [ ] **メタデータフィルタ（source 接頭辞・見出し・日付）** — `ingest.rs`, `search.rs` / design / まずクライアント側
+- [ ] **メタデータフィルタの拡張（見出し・日付）** — `ingest.rs`, `search.rs` / design / source 接頭辞は実装済み
 - [ ] **評価の回帰比較（`--baseline` / しきい値ゲート）** — `evaluate.rs` / design
 
 ### 優先度: 低
@@ -33,6 +33,7 @@ status: draft
 
 ## 完了
 
+- [x] `query --source-prefix` による source 接頭辞フィルタ（検索後・クライアント側）
 - [x] 引用の構造化（`extract_citations`、範囲外は fail-close、JSON の `citations` へ出力、210 tests）
 - [x] `query --format text|json|jsonl|markdown` を追加（`--json` は別名として維持、207 + 14 tests）
 - [x] `ragcore init --preset`（local / gemini / nvidia / opencode-go、`<SET_ME>` プレースホルダ）と doctor 連携を実測（207 + 12 tests）

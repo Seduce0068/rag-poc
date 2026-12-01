@@ -45,6 +45,9 @@ enum Command {
         /// `--format json` の別名（後方互換）
         #[arg(long)]
         json: bool,
+        /// source がこの接頭辞で始まる hit だけを残す
+        #[arg(long)]
+        source_prefix: Option<String>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -163,6 +166,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             top_k,
             format,
             json: as_json,
+            source_prefix,
         } => {
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -173,7 +177,19 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             let k = top_k.filter(|&value| value > 0).unwrap_or(config.top_k);
             let result = ragcore::query::search(&config, &question, &mode, k)?;
-            let hits = result.hits;
+            // source 接頭辞フィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
+            let hits = match &source_prefix {
+                Some(prefix) => result
+                    .hits
+                    .into_iter()
+                    .filter(|hit| {
+                        hit["source"]
+                            .as_str()
+                            .is_some_and(|source| source.starts_with(prefix.as_str()))
+                    })
+                    .collect::<Vec<_>>(),
+                None => result.hits,
+            };
             let (answer, answer_error) = ragcore::query::generate_answer(&config, &question, &hits);
             let mut seen = std::collections::HashSet::new();
             let sources: Vec<Value> = hits
