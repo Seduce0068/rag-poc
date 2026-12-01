@@ -109,6 +109,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧 |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
+| `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視） |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
 `--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ

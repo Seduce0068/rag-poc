@@ -48,6 +48,9 @@ enum Command {
         /// source がこの接頭辞で始まる hit だけを残す
         #[arg(long)]
         source_prefix: Option<String>,
+        /// 見出しにこの文字列を含む hit だけを残す（大文字小文字を無視）
+        #[arg(long)]
+        heading_contains: Option<String>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -195,6 +198,13 @@ fn main() {
     run_op_mode();
 }
 
+/// 見出しに `needle` を含むか（大文字小文字を無視）。見出しが無い hit は除外する。
+fn heading_matches(hit: &Value, needle: &str) -> bool {
+    hit["heading"]
+        .as_str()
+        .is_some_and(|heading| heading.to_lowercase().contains(&needle.to_lowercase()))
+}
+
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
@@ -241,6 +251,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             format,
             json: as_json,
             source_prefix,
+            heading_contains,
         } => {
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -251,19 +262,21 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             let k = top_k.filter(|&value| value > 0).unwrap_or(config.top_k);
             let result = ragcore::query::search(&config, &question, &mode, k)?;
-            // source 接頭辞フィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
-            let hits = match &source_prefix {
-                Some(prefix) => result
-                    .hits
-                    .into_iter()
-                    .filter(|hit| {
-                        hit["source"]
-                            .as_str()
-                            .is_some_and(|source| source.starts_with(prefix.as_str()))
-                    })
-                    .collect::<Vec<_>>(),
-                None => result.hits,
-            };
+            // メタデータフィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
+            let hits = result
+                .hits
+                .into_iter()
+                .filter(|hit| match &source_prefix {
+                    Some(prefix) => hit["source"]
+                        .as_str()
+                        .is_some_and(|source| source.starts_with(prefix.as_str())),
+                    None => true,
+                })
+                .filter(|hit| match &heading_contains {
+                    Some(needle) => heading_matches(hit, needle),
+                    None => true,
+                })
+                .collect::<Vec<_>>();
             let (answer, answer_error) = ragcore::query::generate_answer(&config, &question, &hits);
             let mut seen = std::collections::HashSet::new();
             let sources: Vec<Value> = hits
@@ -599,6 +612,15 @@ mod init_tests {
     use serde_json::json;
 
     use super::preset_env;
+
+    #[test]
+    fn heading_matches_is_case_insensitive() {
+        let hit = json!({"heading": "## Security Posture"});
+        assert!(super::heading_matches(&hit, "security"));
+        assert!(super::heading_matches(&hit, "POSTURE"));
+        assert!(!super::heading_matches(&hit, "nomatch"));
+        assert!(!super::heading_matches(&json!({}), "anything"));
+    }
 
     #[test]
     fn first_line_truncates_long_text() {

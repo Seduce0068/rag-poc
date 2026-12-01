@@ -809,11 +809,14 @@ pub fn iter_chunks(
                 Some(p) if !piece.is_empty() => format!("{p}\n{piece}"),
                 _ => piece.clone(),
             };
+            // 見出しを payload に残し、検索側のフィルタで使えるようにする。
+            let heading = prefix.clone().unwrap_or_else(|| title.clone());
             points.push(json!({
                 "id": point_id(&source, index),
                 "payload": {
                     "source": source,
                     "title": title,
+                    "heading": heading,
                     "text": text_chunk,
                     "chunk_index": index,
                 },
