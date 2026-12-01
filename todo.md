@@ -21,12 +21,22 @@ status: draft
 
 ### 優先度: 高
 
+- [ ] **`query --no-answer` を追加** — `main.rs`, `query.rs` / discovery / chat を呼ばず `answer=null`・`answer_error=null`・`citations=[]`
+- [ ] **heldout の recall@k / nDCG@k を summary へ集約** — `evaluate.rs` / discovery / `summary.heldout_recall_rates` と `heldout_ndcg_rates`
 ### 優先度: 中
 
+- [ ] **`--top-k` の上限と 0 の扱いを固定** — `main.rs`, `config.rs` / discovery / 0 は未指定、上限超過は明示エラー
+- [ ] **ingest の進捗表示** — `ingest.rs` / discovery / バッチごとに `embedded n/total` を stderr へ
+- [ ] **`doctor --qrels` を追加** — `doctor.rs`, `evaluate.rs` / discovery / qrels の型・非空を単独検証
+- [ ] **`run_init` の CLI 配線テスト** — `main.rs` / discovery / 一時ディレクトリで `--force` と非上書きを検証
 ### 優先度: 低
+
+- [ ] **`doctor` のパス表示を相対化** — `doctor.rs` / discovery / 共有ログに絶対パスを残さない
+- [ ] **`--baseline` を nDCG でも比較** — `main.rs`, `evaluate.rs` / discovery / `--max-ndcg-drop`
 
 ## 完了
 
+- [x] 日付検証の厳密化（2026-99-99 を拒否）と CI スモーク拡張（全サブコマンド `--help` + init 生成）
 - [x] `evaluate` の `summary.recall_rates`（モード別 recall 率）と `--baseline` の集計共通化（212 tests）
 - [x] 422（content safety）を `embed_failure_message` で分類し対処を案内（211 tests）
 - [x] `doctor` の埋め込み接続チェック（local `/v1/models`・cloud `/models`、到達不能を実測で検出）
