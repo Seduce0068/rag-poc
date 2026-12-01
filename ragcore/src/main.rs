@@ -70,6 +70,9 @@ enum Command {
         /// 許容する recall 低下幅（既定 0.05）
         #[arg(long, default_value_t = 0.05)]
         max_recall_drop: f64,
+        /// 許容する nDCG@10（heldout）低下幅（既定 0.05）
+        #[arg(long, default_value_t = 0.05)]
+        max_ndcg_drop: f64,
     },
     /// 設定と接続先を読み取り専用で検査する
     Doctor {
@@ -115,6 +118,37 @@ fn read_json_file(path: &Path) -> Result<Value, String> {
 /// artifact から `results` 配列を取り出す（無ければ空）。
 fn results_of(artifact: &Value) -> Vec<Value> {
     artifact["results"].as_array().cloned().unwrap_or_default()
+}
+
+/// 現行結果と baseline を heldout の nDCG@10 で比較し、`max_drop` を超える低下があれば Err。
+pub fn compare_ndcg(
+    current: &Value,
+    baseline: &Value,
+    max_drop: f64,
+) -> Result<Vec<(String, f64, f64)>, String> {
+    if !(0.0..=1.0).contains(&max_drop) {
+        return Err("--max-ndcg-drop must be between 0.0 and 1.0".to_string());
+    }
+    let before = ragcore::evaluate::heldout_rates(&results_of(baseline), "ndcg_at", 10);
+    let after = ragcore::evaluate::heldout_rates(&results_of(current), "ndcg_at", 10);
+    let mut rows = Vec::new();
+    let mut regressed = Vec::new();
+    for (mode, previous) in &before {
+        let Some(value) = after.get(mode) else {
+            continue;
+        };
+        rows.push((mode.clone(), *previous, *value));
+        if previous - value > max_drop {
+            regressed.push(mode.clone());
+        }
+    }
+    if !regressed.is_empty() {
+        return Err(format!(
+            "nDCG@10 regression beyond {max_drop:.3} in modes: {}",
+            regressed.join(", ")
+        ));
+    }
+    Ok(rows)
 }
 
 /// 現行結果と baseline を比較し、`max_drop` を超える recall 低下があれば Err。
@@ -445,6 +479,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             output,
             baseline,
             max_recall_drop,
+            max_ndcg_drop,
         } => {
             ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))?;
             let Some(baseline_path) = baseline else {
@@ -454,7 +489,11 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             let previous = read_json_file(Path::new(&baseline_path))?;
             let rows = compare_recall(&current, &previous, max_recall_drop)?;
             for (mode, before, after) in &rows {
-                println!("{mode}: baseline {before:.3} -> current {after:.3}");
+                println!("{mode} recall: baseline {before:.3} -> current {after:.3}");
+            }
+            let ndcg_rows = compare_ndcg(&current, &previous, max_ndcg_drop)?;
+            for (mode, before, after) in &ndcg_rows {
+                println!("{mode} nDCG@10: baseline {before:.3} -> current {after:.3}");
             }
             Ok(())
         }
@@ -764,6 +803,23 @@ mod init_tests {
     fn first_line_handles_empty() {
         assert_eq!(super::first_line(""), "");
         assert_eq!(super::first_line("\n\n"), "");
+    }
+
+    #[test]
+    fn compare_ndcg_detects_regression() {
+        let current = json!({"results": [
+            {"mode": "dense", "ndcg_at": {"10": 0.1}},
+            {"mode": "dense", "ndcg_at": {"10": 0.1}},
+        ]});
+        let baseline = json!({"results": [
+            {"mode": "dense", "ndcg_at": {"10": 0.9}},
+            {"mode": "dense", "ndcg_at": {"10": 0.9}},
+        ]});
+        let err = super::compare_ndcg(&current, &baseline, 0.05).expect_err("regression");
+        assert!(err.contains("nDCG@10"));
+        assert!(err.contains("dense"));
+        assert!(super::compare_ndcg(&current, &baseline, 0.9).is_ok());
+        assert!(super::compare_ndcg(&current, &baseline, 2.0).is_err());
     }
 
     #[test]
