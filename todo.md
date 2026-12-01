@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] `scripts/qdrant-cleanup-preview.sh`（候補表示のみ・削除しない）と整理手順の文書化
 - [x] クラウド埋め込みの実経路を最小コーパスで検証（dense 検索・heading フィルタ・チェックポイント）し、429 対処とともに文書化
 - [x] Qdrant 実接続経路の手動検証（keyword 動作 / dense 失敗 / ingest 失敗時に部分コレクションを残さない）と手順の文書化
 - [x] 異常系の終了コード一巡（すべて 1 で一貫）と CLI テスト追加（エラー経路・heldout-limit 0、CLI 9 件）

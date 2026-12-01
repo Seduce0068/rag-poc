@@ -164,3 +164,22 @@ OPENCODE_API_KEY="$GEMINI_API_KEY" ... ragcore/target/debug/ragcore \
 `RAG_CLOUD_EMBED_DIMENSION` と `RAG_VECTOR_SIZE` は必ず同じ値にする。
 
 確認後は検証用コレクションを消すか、`doctor --format text` の `collections` で残骸を把握する。
+
+## 検証用コレクションの整理
+
+検証で作った Qdrant コレクションは残ると `doctor` の `collections` に並び続ける。
+まず候補を**表示だけ**するスクリプトで確認する（削除はしない）。
+
+```bash
+bash scripts/qdrant-cleanup-preview.sh            # 既定の接頭辞
+bash scripts/qdrant-cleanup-preview.sh ragcore_   # 接頭辞を指定
+```
+
+出力を見て、消してよいものだけ 1 件ずつ手動で削除する（取り消し不可）。
+
+```bash
+curl -fsS -X DELETE "http://127.0.0.1:6333/collections/<name>"
+```
+
+`doctor` が `collection` として指しているコレクション（既定 `rag_poc_docs`）は
+削除しないこと。判断に迷う場合は削除せず、名前だけ控えて報告する。
