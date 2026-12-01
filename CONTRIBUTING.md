@@ -135,3 +135,32 @@ curl -s http://127.0.0.1:6333/collections | grep -c ragcore_verify_tmp   # 0
 
 期待結果: 1 は `200`、2 は 0 以上の件数、3 は `llama-server への接続に失敗しました`、
 4 は 2 行目の grep が `0`（失敗時にコレクションを作らない fail-close）。
+
+## 手動検証（クラウド埋め込み）
+
+無料枠のレート制限（429）を避けるため、**2〜3 チャンクの最小コーパス**で確認する。
+以下は Gemini の例。`$GEMINI_API_KEY` は各自の環境から渡す。
+
+```bash
+mkdir -p ragcore/target/cloud-mini
+printf '# 検証\n\n北海道は晴れ。札幌は雪。\n' > ragcore/target/cloud-mini/mini.md
+
+OPENCODE_API_KEY="$GEMINI_API_KEY" \
+RAG_CLOUD_ENABLED=1 RAG_PRESET=gemini \
+RAG_CLOUD_EMBED_MODEL=gemini-embedding-2 \
+RAG_CLOUD_EMBED_DIMENSION=3072 RAG_VECTOR_SIZE=3072 \
+RAG_ALLOW_REMOTE_ENDPOINTS=1 \
+RAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com \
+RAG_COLLECTION=ragcore_cloud_mini RAG_CORPUS_DIR=ragcore/target/cloud-mini \
+ragcore/target/debug/ragcore ingest --recreate --yes
+
+# 検索（chat は呼ばない）
+OPENCODE_API_KEY="$GEMINI_API_KEY" ... ragcore/target/debug/ragcore \
+  query "雪" --mode dense --no-answer --format jsonl
+```
+
+`429` が出たら **75 秒ほど待って再実行**する（無料枠の消費が回復する）。
+待たずに連続実行すると 3 回リトライ後も 429 のまま失敗する。
+`RAG_CLOUD_EMBED_DIMENSION` と `RAG_VECTOR_SIZE` は必ず同じ値にする。
+
+確認後は検証用コレクションを消すか、`doctor --format text` の `collections` で残骸を把握する。
