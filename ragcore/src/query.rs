@@ -33,6 +33,7 @@ fn to_hit(point: &Value) -> Value {
         "score": point.get("score").cloned().unwrap_or(Value::Null),
         "source": source_of(point),
         "heading": point["payload"]["heading"].clone(),
+        "modified": point["payload"]["modified"].clone(),
         "text": payload_text(point),
     })
 }

@@ -51,6 +51,9 @@ enum Command {
         /// 見出しにこの文字列を含む hit だけを残す（大文字小文字を無視）
         #[arg(long)]
         heading_contains: Option<String>,
+        /// 更新日時がこの日（YYYY-MM-DD, UTC）以降の hit だけを残す
+        #[arg(long)]
+        modified_after: Option<String>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -198,6 +201,30 @@ fn main() {
     run_op_mode();
 }
 
+/// 更新日時が `threshold`（`YYYY-MM-DD`）以降か。RFC3339(UTC) の前置き比較で判定する。
+///
+/// 日付の書式が不正、または hit に `modified` が無い場合は除外する（fail-close）。
+fn modified_matches(hit: &Value, threshold: &str) -> bool {
+    if !is_iso_date(threshold) {
+        return false;
+    }
+    hit["modified"]
+        .as_str()
+        .is_some_and(|modified| modified >= threshold)
+}
+
+/// `YYYY-MM-DD` 形式かどうか。
+fn is_iso_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
+}
+
 /// 見出しに `needle` を含むか（大文字小文字を無視）。見出しが無い hit は除外する。
 fn heading_matches(hit: &Value, needle: &str) -> bool {
     hit["heading"]
@@ -252,6 +279,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             json: as_json,
             source_prefix,
             heading_contains,
+            modified_after,
         } => {
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -274,6 +302,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 })
                 .filter(|hit| match &heading_contains {
                     Some(needle) => heading_matches(hit, needle),
+                    None => true,
+                })
+                .filter(|hit| match &modified_after {
+                    Some(threshold) => modified_matches(hit, threshold),
                     None => true,
                 })
                 .collect::<Vec<_>>();
@@ -612,6 +644,16 @@ mod init_tests {
     use serde_json::json;
 
     use super::preset_env;
+
+    #[test]
+    fn modified_matches_compares_dates() {
+        let hit = json!({"modified": "2026-12-01T10:00:00Z"});
+        assert!(super::modified_matches(&hit, "2026-12-01"));
+        assert!(super::modified_matches(&hit, "2026-11-30"));
+        assert!(!super::modified_matches(&hit, "2026-12-02"));
+        assert!(!super::modified_matches(&json!({}), "2026-12-01"));
+        assert!(!super::modified_matches(&hit, "2026/12/01"));
+    }
 
     #[test]
     fn heading_matches_is_case_insensitive() {

@@ -738,6 +738,22 @@ fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// 1 ファイルを見出し区切り＋文字ウィンドウで分割する。
 /// 読み取り・チャンク化の失敗は黙って空にせず `Err` で伝播する。
+/// ファイルの更新時刻を RFC3339(UTC) で返す。取得できなければ `None`。
+fn file_modified_rfc3339(path: &Path) -> Option<String> {
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    Some(system_time_to_rfc3339(modified))
+}
+
+/// `SystemTime` を RFC3339(UTC) へ変換する（秒精度）。
+fn system_time_to_rfc3339(value: std::time::SystemTime) -> String {
+    let datetime = time::OffsetDateTime::from(value);
+    datetime
+        .replace_nanosecond(0)
+        .unwrap_or(datetime)
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
 pub fn iter_chunks(
     path: &Path,
     root: &Path,
@@ -745,6 +761,7 @@ pub fn iter_chunks(
     overlap: usize,
 ) -> Result<Vec<Value>, String> {
     let text = fs::read_to_string(path).map_err(|_| read_file_error(1))?;
+    let modified = file_modified_rfc3339(path).unwrap_or_default();
     let source = path
         .strip_prefix(root)
         .unwrap_or(path)
@@ -811,12 +828,14 @@ pub fn iter_chunks(
             };
             // 見出しを payload に残し、検索側のフィルタで使えるようにする。
             let heading = prefix.clone().unwrap_or_else(|| title.clone());
+            let modified = modified.to_string();
             points.push(json!({
                 "id": point_id(&source, index),
                 "payload": {
                     "source": source,
                     "title": title,
                     "heading": heading,
+                    "modified": modified,
                     "text": text_chunk,
                     "chunk_index": index,
                 },
