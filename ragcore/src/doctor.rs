@@ -36,6 +36,37 @@ pub fn has_error(checks: &[Check]) -> bool {
 }
 
 /// 設定中のコレクションが存在するかと、未使用コレクション（設定以外）を返す。
+/// 埋め込み接続確認に使う URL。cloud 有効時は base_url + `/models`、それ以外は
+/// `LLAMA_SERVER_URL` + `/v1/models`。解決できなければ `None`。
+pub fn embedding_check_url(config: &Config) -> Option<String> {
+    resolve_embedding_check_url(
+        config.cloud.enabled,
+        &config.cloud.base_url,
+        &config.llama_server_url,
+    )
+}
+
+/// `embedding_check_url` の純粋部分（テスト用に分離）。
+pub fn resolve_embedding_check_url(
+    cloud_enabled: bool,
+    cloud_base_url: &str,
+    llama_server_url: &str,
+) -> Option<String> {
+    let base = if cloud_enabled {
+        cloud_base_url.trim_end_matches('/')
+    } else {
+        llama_server_url.trim_end_matches('/')
+    };
+    if base.is_empty() {
+        return None;
+    }
+    Some(if cloud_enabled {
+        format!("{base}/models")
+    } else {
+        format!("{base}/v1/models")
+    })
+}
+
 pub fn diff_collections(configured: &str, existing: &[String]) -> (bool, Vec<String>) {
     let present = existing.iter().any(|name| name == configured);
     let mut unused: Vec<String> = existing
@@ -314,6 +345,64 @@ pub fn run_checks() -> Vec<Check> {
         ));
     }
 
+    // 4c. embedding（接続先へ 1 回だけ問い合わせる）
+    if let Some(config) = &config {
+        match embedding_check_url(config) {
+            None => checks.push(make_check(
+                "embedding",
+                STATUS_SKIP,
+                "skipped because the embedding endpoint could not be resolved",
+                "Fix RAG_CLOUD_BASE_URL or LLAMA_SERVER_URL.",
+            )),
+            Some(url) => {
+                let client = reqwest::blocking::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(request_timeout(config.llama_timeout_secs))
+                    .build();
+                match client {
+                    Ok(client) => match client.get(&url).send() {
+                        Ok(response) if response.status().as_u16() < 400 => {
+                            checks.push(make_check(
+                                "embedding",
+                                STATUS_OK,
+                                "embedding endpoint responded",
+                                "No action needed.",
+                            ));
+                        }
+                        Ok(response) => {
+                            let status = response.status().as_u16();
+                            checks.push(make_check(
+                                "embedding",
+                                STATUS_ERROR,
+                                format!("embedding endpoint returned HTTP {status}"),
+                                "Start the embedding server or fix the endpoint configuration.",
+                            ));
+                        }
+                        Err(_) => checks.push(make_check(
+                            "embedding",
+                            STATUS_ERROR,
+                            "embedding endpoint is unreachable",
+                            "Start the embedding server or fix the endpoint configuration.",
+                        )),
+                    },
+                    Err(_) => checks.push(make_check(
+                        "embedding",
+                        STATUS_ERROR,
+                        "embedding client could not be built",
+                        "Check the timeout configuration.",
+                    )),
+                }
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "embedding",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+    }
+
     // 5. cloud
     if let Some(config) = &config {
         if !config.cloud.enabled {
@@ -527,6 +616,19 @@ mod tests {
         assert_eq!(check.status, "ok");
         assert_eq!(check.message, "message");
         assert_eq!(check.suggestion, "suggestion");
+    }
+
+    #[test]
+    fn embedding_check_url_follows_backend() {
+        assert_eq!(
+            resolve_embedding_check_url(false, "https://ignored", "http://127.0.0.1:8090"),
+            Some("http://127.0.0.1:8090/v1/models".to_string())
+        );
+        assert_eq!(
+            resolve_embedding_check_url(true, "https://example.invalid/v1/", "http://ignored"),
+            Some("https://example.invalid/v1/models".to_string())
+        );
+        assert_eq!(resolve_embedding_check_url(false, "x", ""), None);
     }
 
     #[test]

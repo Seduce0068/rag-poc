@@ -24,7 +24,6 @@ status: draft
 ### 優先度: 中
 
 - [ ] **`evaluate` の `summary` を集約する** — `evaluate.rs` / discovery / モード別 recall 率と heldout の recall@10・nDCG@10 平均
-- [ ] **`doctor` に埋め込み接続チェックを追加** — `doctor.rs` / discovery / local は llama `/v1/models`、cloud は `/models` を 1 回だけ確認
 
 ### 優先度: 低
 
@@ -32,6 +31,7 @@ status: draft
 
 ## 完了
 
+- [x] `doctor` の埋め込み接続チェック（local `/v1/models`・cloud `/models`、到達不能を実測で検出）
 - [x] `query --format csv` / `tsv`（RFC 4180 クォート、実出力で確認、210 + 22 tests）
 - [x] `RAG_INGEST_CHECKPOINT` を既定有効へ（2 回目実行で 76 件全スキップを実測）
 - [x] `doctor` のコレクション差分チェック（`diff_collections`、未使用 15 件を実測で検出）

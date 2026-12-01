@@ -151,6 +151,7 @@ JSON を標準出力へ返す。オプションはない。
 | `qdrant` | Qdrant へ接続しコレクション一覧が取れるか |
 | `collection` | 対象コレクションの有無とベクトル次元が `RAG_VECTOR_SIZE` と一致するか |
 | `collections` | 設定中のコレクションが一覧に存在するか。存在する場合は未使用コレクション名も返す |
+| `embedding` | 埋め込み接続先（local は `LLAMA_SERVER_URL/v1/models`、cloud は `RAG_CLOUD_BASE_URL/models`）へ 1 回だけ問い合わせる |
 | `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
 
 `status` は `ok` / `error` / `skip`。1 つでも `error` があれば終了コード 1 を返す。
