@@ -467,7 +467,10 @@ impl Config {
     pub fn cloud_endpoint(&self) -> Result<ValidatedEndpoint, String> {
         let endpoint = self.validated(&self.cloud.base_url, "RAG_CLOUD_BASE_URL")?;
         if !endpoint.url.starts_with("https://") {
-            return Err("RAG_CLOUD_BASE_URL must use https".to_string());
+            return Err(
+                "RAG_CLOUD_BASE_URL must use https; set an https endpoint or use a loopback URL"
+                    .to_string(),
+            );
         }
         Ok(endpoint)
     }
@@ -476,7 +479,9 @@ impl Config {
     /// エラーには変数名のみを含め、値は出さない。
     fn validate_timeout(&self, value: f64, name: &str) -> Result<(), String> {
         if !value.is_finite() || value <= 0.0 || value > 86_400.0 {
-            return Err(format!("{name} must be positive and within 86400 seconds"));
+            return Err(format!(
+                "{name} must be positive and within 86400 seconds; set {name} to a value in 1..86400"
+            ));
         }
         Ok(())
     }
@@ -485,7 +490,9 @@ impl Config {
         if let Ok(value) = env::var("RAG_PRESET") {
             let trimmed = value.trim();
             if !trimmed.is_empty() && preset_defaults(trimmed).is_none() {
-                return Err("RAG_PRESET must be a known preset".to_string());
+                return Err(
+                    "RAG_PRESET must be a known preset: gemini, opencode-go, nvidia".to_string(),
+                );
             }
         }
         if let Some(format) = &self.cloud.encoding_format {
@@ -579,7 +586,10 @@ impl Config {
         let endpoint = url::Url::parse(&self.cloud.base_url)
             .map_err(|_| "RAG_CLOUD_BASE_URL is invalid".to_string())?;
         if endpoint.scheme() != "https" {
-            return Err("RAG_CLOUD_BASE_URL must use https".to_string());
+            return Err(
+                "RAG_CLOUD_BASE_URL must use https; set an https endpoint or use a loopback URL"
+                    .to_string(),
+            );
         }
         if self.cloud.embed_model.trim().is_empty() {
             return Err("RAG_CLOUD_EMBED_MODEL must be set explicitly".to_string());

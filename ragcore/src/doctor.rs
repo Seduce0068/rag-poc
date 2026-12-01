@@ -76,7 +76,7 @@ pub fn run_checks() -> Vec<Check> {
                     "config",
                     STATUS_ERROR,
                     error,
-                    "Fix the reported configuration value and retry.",
+                    "Fix the reported value; run `ragcore init --preset <name>` for a valid baseline or see docs/reference.md.",
                 ));
                 None
             }
@@ -86,7 +86,7 @@ pub fn run_checks() -> Vec<Check> {
                 "config",
                 STATUS_ERROR,
                 error,
-                "Fix the reported configuration value and retry.",
+                "Fix the reported value; run `ragcore init --preset <name>` for a valid baseline or see docs/reference.md.",
             ));
             None
         }

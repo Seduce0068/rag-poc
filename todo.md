@@ -23,7 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
 - [ ] **メタデータフィルタの拡張（日付）** — `ingest.rs` / design / source 接頭辞と見出しは実装・実測済み
 
 ### 優先度: 低
@@ -32,6 +31,7 @@ status: draft
 
 ## 完了
 
+- [x] 設定エラー文言に復帰手順を追加（プリセット一覧・タイムアウト範囲・https 指定）と doctor の suggestion 強化
 - [x] 見出しメタデータ（payload.heading）と `query --heading-contains`（Gemini 埋め込みで実測）
 - [x] 評価の回帰比較（`evaluate --baseline` / `--max-recall-drop`、モード別 recall 率で fail-close、210 + 17 tests）
 - [x] `query --source-prefix` による source 接頭辞フィルタ（検索後・クライアント側）
