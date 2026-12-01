@@ -107,7 +107,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `QUESTION` | 必須の位置引数。`RAG_QUESTION_MAX_CHARS` 超過は CLI が拒否する |
 | `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`） |
 | `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う |
-| `--json` | 検索・回答・エラーを JSON で出力する。指定しなくても回答生成は実行される |
+| `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧 |
+| `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
 `evaluate`:
 

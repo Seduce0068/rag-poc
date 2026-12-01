@@ -24,7 +24,6 @@ status: draft
 ### 優先度: 中
 
 - [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
-- [ ] **`query --format jsonl|markdown` とスコア内訳を追加** — `main.rs`, `query.rs` / design / 既存 hits スキーマは不変
 - [ ] **引用の構造化（`citations: [{index,source}]`）** — `query.rs` / design / `answer` は維持
 - [ ] **メタデータフィルタ（source 接頭辞・見出し・日付）** — `ingest.rs`, `search.rs` / design / まずクライアント側
 - [ ] **評価の回帰比較（`--baseline` / しきい値ゲート）** — `evaluate.rs` / design
@@ -35,6 +34,7 @@ status: draft
 
 ## 完了
 
+- [x] `query --format text|json|jsonl|markdown` を追加（`--json` は別名として維持、207 + 14 tests）
 - [x] `ragcore init --preset`（local / gemini / nvidia / opencode-go、`<SET_ME>` プレースホルダ）と doctor 連携を実測（207 + 12 tests）
 - [x] `ragcore doctor`（config/corpus/qdrant/collection/cloud を JSON 診断）と次元不一致の文言改善（207 + 8 tests）
 - [x] `RAG_PRESET`（gemini / opencode-go / nvidia）と README のクラウド手順を実態に合わせて再構成（206 tests）

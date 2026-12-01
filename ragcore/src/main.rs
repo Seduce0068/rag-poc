@@ -39,6 +39,10 @@ enum Command {
         mode: String,
         #[arg(long, env = "RAG_TOP_K")]
         top_k: Option<usize>,
+        /// 出力形式: text（既定）/ json / jsonl / markdown
+        #[arg(long, default_value = "text")]
+        format: String,
+        /// `--format json` の別名（後方互換）
         #[arg(long)]
         json: bool,
     },
@@ -114,6 +118,17 @@ fn main() {
     run_op_mode();
 }
 
+/// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
+fn first_line(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    let truncated: String = line.chars().take(80).collect();
+    if truncated.chars().count() < line.chars().count() {
+        format!("{truncated}…")
+    } else {
+        truncated
+    }
+}
+
 fn run_cli(cli: Cli) -> Result<(), String> {
     if matches!(cli.command, Command::Doctor {}) {
         return doctor::run();
@@ -146,6 +161,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             question,
             mode,
             top_k,
+            format,
             json: as_json,
         } => {
             if question.chars().count() > config.question_max_chars {
@@ -166,8 +182,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 .filter(|source| seen.insert((*source).to_string()))
                 .map(|source| json!(source))
                 .collect();
-            if as_json {
-                println!(
+            let effective = if as_json { "json" } else { format.as_str() };
+            match effective {
+                "json" => println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
                         "mode": mode,
@@ -181,12 +198,45 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                         "usage": result.usage,
                     }))
                     .map_err(|e| e.to_string())?
-                );
-            } else {
-                for hit in hits {
-                    println!("{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
+                ),
+                "jsonl" => {
+                    for hit in &hits {
+                        println!(
+                            "{}",
+                            serde_json::to_string(hit).map_err(|e| e.to_string())?
+                        );
+                    }
                 }
-                println!("\n{}", answer);
+                "markdown" => {
+                    println!("# {question}\n");
+                    if !answer.is_empty() {
+                        println!("{answer}\n");
+                    }
+                    if let Some(err) = &answer_error {
+                        println!("> answer_error: {err}\n");
+                    }
+                    println!("## 引用");
+                    for (index, hit) in hits.iter().enumerate() {
+                        println!(
+                            "{}. `{}` (score {}) — {}",
+                            index + 1,
+                            hit["source"].as_str().unwrap_or("-"),
+                            hit["score"],
+                            first_line(hit["text"].as_str().unwrap_or(""))
+                        );
+                    }
+                }
+                "text" => {
+                    for hit in hits {
+                        println!("{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
+                    }
+                    println!("\n{}", answer);
+                }
+                other => {
+                    return Err(format!(
+                        "unknown --format '{other}'; use text | json | jsonl | markdown"
+                    ))
+                }
             }
             Ok(())
         }
@@ -441,6 +491,21 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
 #[cfg(test)]
 mod init_tests {
     use super::preset_env;
+
+    #[test]
+    fn first_line_truncates_long_text() {
+        assert_eq!(super::first_line("abc\ndef"), "abc");
+        let long = "あ".repeat(120);
+        let out = super::first_line(&long);
+        assert!(out.ends_with('…'));
+        assert_eq!(out.chars().count(), 81);
+    }
+
+    #[test]
+    fn first_line_handles_empty() {
+        assert_eq!(super::first_line(""), "");
+        assert_eq!(super::first_line("\n\n"), "");
+    }
 
     #[test]
     fn preset_env_contains_required_keys() {
