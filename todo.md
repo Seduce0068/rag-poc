@@ -28,11 +28,11 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **`query --format csv` / `tsv` を追加** — `main.rs` / discovery / CSV は RFC 4180 準拠のクォート
 - [ ] **NVIDIA 422（content safety）を分類して案内を出す** — `cloud.rs` / discovery / 「該当チャンクを除外するか別モデルを使用」を suggestion に含める
 
 ## 完了
 
+- [x] `query --format csv` / `tsv`（RFC 4180 クォート、実出力で確認、210 + 22 tests）
 - [x] `RAG_INGEST_CHECKPOINT` を既定有効へ（2 回目実行で 76 件全スキップを実測）
 - [x] `doctor` のコレクション差分チェック（`diff_collections`、未使用 15 件を実測で検出）
 - [x] 更新日時メタデータ（`payload.modified`）と `query --modified-after`（Gemini 埋め込みで実測、210 + 19 tests）

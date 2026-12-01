@@ -39,7 +39,7 @@ enum Command {
         mode: String,
         #[arg(long, env = "RAG_TOP_K")]
         top_k: Option<usize>,
-        /// 出力形式: text（既定）/ json / jsonl / markdown
+        /// 出力形式: text（既定）/ json / jsonl / markdown / csv / tsv
         #[arg(long, default_value = "text")]
         format: String,
         /// `--format json` の別名（後方互換）
@@ -201,6 +201,20 @@ fn main() {
     run_op_mode();
 }
 
+/// RFC 4180 に沿って CSV のフィールドをクォートする。
+fn csv_field(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+/// TSV 用にタブ・改行を空白へ潰す（タブ区切りを壊さない）。
+fn tsv_field(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
+}
+
 /// 更新日時が `threshold`（`YYYY-MM-DD`）以降か。RFC3339(UTC) の前置き比較で判定する。
 ///
 /// 日付の書式が不正、または hit に `modified` が無い場合は除外する（fail-close）。
@@ -359,6 +373,28 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                             hit["source"].as_str().unwrap_or("-"),
                             hit["score"],
                             first_line(hit["text"].as_str().unwrap_or(""))
+                        );
+                    }
+                }
+                "csv" => {
+                    println!("score,source,text");
+                    for hit in &hits {
+                        println!(
+                            "{},{},{}",
+                            csv_field(&hit["score"].to_string()),
+                            csv_field(hit["source"].as_str().unwrap_or("")),
+                            csv_field(hit["text"].as_str().unwrap_or(""))
+                        );
+                    }
+                }
+                "tsv" => {
+                    println!("score\tsource\ttext");
+                    for hit in &hits {
+                        println!(
+                            "{}\t{}\t{}",
+                            tsv_field(&hit["score"].to_string()),
+                            tsv_field(hit["source"].as_str().unwrap_or("")),
+                            tsv_field(hit["text"].as_str().unwrap_or(""))
                         );
                     }
                 }
@@ -644,6 +680,20 @@ mod init_tests {
     use serde_json::json;
 
     use super::preset_env;
+
+    #[test]
+    fn csv_field_quotes_only_when_needed() {
+        assert_eq!(super::csv_field("plain"), "plain");
+        assert_eq!(super::csv_field("a,b"), "\"a,b\"");
+        assert_eq!(super::csv_field("he said \"hi\""), "\"he said \"\"hi\"\"\"");
+        assert_eq!(super::csv_field("line1\nline2"), "\"line1\nline2\"");
+    }
+
+    #[test]
+    fn tsv_field_flattens_separators() {
+        assert_eq!(super::tsv_field("a\tb"), "a b");
+        assert_eq!(super::tsv_field("a\nb"), "a b");
+    }
 
     #[test]
     fn modified_matches_compares_dates() {
