@@ -1280,6 +1280,47 @@ mod tests {
         .contains(&key.as_str())));
     }
 
+    /// 2026-12-01 に OpenCode Console のキーレス認証（`opencode-console token`）で
+    /// console 接続先 `/inference/custom/<conn>/chat/completions` を実測した応答の
+    /// `usage` 形状。`cost` と `allowance` は存在せず、`opencode` は
+    /// `billing_source` / `list_cost` / `tokens` を返す。
+    #[test]
+    fn measured_console_usage_shape_is_tolerated() {
+        let mut usage = Usage::new();
+        let measured = json!({
+            "usage": {
+                "completion_tokens": 8,
+                "completion_tokens_details": {"reasoning_tokens": 8},
+                "prompt_tokens": 17,
+                "prompt_tokens_details": {"cached_tokens": 0},
+                "total_tokens": 25,
+                "opencode": {
+                    "billing_source": "byok",
+                    "list_cost": 0,
+                    "tokens": {
+                        "input": 17,
+                        "output": 8,
+                        "reasoning": 8,
+                        "cache_read": 0,
+                        "cache_write_5m": 0,
+                        "cache_write_1h": 0
+                    }
+                }
+            }
+        });
+        accumulate_usage(&mut usage, &measured);
+
+        let last = usage.last();
+        assert_eq!(last["prompt_tokens"].as_f64(), Some(17.0));
+        assert_eq!(last["completion_tokens"].as_f64(), Some(8.0));
+        assert_eq!(last["total_tokens"].as_f64(), Some(25.0));
+        // 実応答に cost / allowance は無い。欠落は 0 として扱い、失敗させない。
+        assert_eq!(last["cost"].as_f64(), Some(0.0));
+        assert_eq!(last["allowance"].as_f64(), Some(0.0));
+        assert_eq!(last["list_cost"].as_f64(), Some(0.0));
+        assert_eq!(last["billing_source"], json!("byok"));
+    }
+
     #[test]
     fn billing_source_unknown_values_are_discarded() {
         let mut usage = Usage::new();

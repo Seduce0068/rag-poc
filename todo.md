@@ -21,7 +21,7 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **クラウド実 API の usage 照合（ユーザー承認待ち）** — `PENDING.md:98-102` / discovery / 実 RUN と Console Usage export の突き合わせ。承認前に実行しない
+- [ ] **ragcore のクラウド埋め込みに `input_type` 対応を追加** — `cloud.rs` / console 接続先の埋め込みは `input_type` 必須のため、キーレス認証で end-to-end 実行できない
 
 ### 優先度: 中
 
@@ -34,6 +34,7 @@ status: draft
 
 ## 完了
 
+- [x] クラウド実 API の usage 照合（キーレス認証で実測・`cloud.rs` に回帰テスト追加、198 tests）
 - [x] recreate 段階別失敗ログ・encoding_format・Qdrant scroll 上限の設定可能化（196 tests）
 - [x] evaluate への usage/レイテンシ/repeat 記録と check_eval_results のサイズ上限（194 tests）
 - [x] `--recreate` の削除保証と docs 記述を統一 — 削除後の再 scroll と残存 ID サブセット検証を追加し、検証失敗時は staging を残して Err（`docs/explanation.md:431` / `ingest.rs`）
