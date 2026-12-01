@@ -143,15 +143,33 @@ host:port を指定し、https であることが必須。
 ## CLI
 
 ```bash
-# 投入（--recreate は --yes 必須）
-ragcore/target/debug/ragcore ingest --corpus-dir DIR --collection NAME [--recreate --yes]
+B=ragcore/target/debug/ragcore
 
-# 検索
-ragcore/target/debug/ragcore query '質問' --mode hybrid --top-k 10 --json
+# 初期化（プリセットから .env を作る。local / gemini / nvidia / opencode-go）
+$B init --preset gemini --output .env
 
-# 評価
-ragcore/target/debug/ragcore evaluate --qrels qrels.json --output eval-results.json
+# 診断（設定・コーパス・Qdrant・コレクション・埋め込み・qrels）
+$B doctor                          # JSON
+$B doctor --format text            # 人が読む形式
+$B doctor --qrels qrels.json       # qrels とコーパスの突き合わせも行う
+
+# 投入（--recreate は --yes 必須。空コーパスでの recreate は --allow-empty が必要）
+$B ingest --corpus-dir DIR --collection NAME [--recreate --yes]
+
+# 検索（既定は hybrid。回答生成は --no-answer で省略できる）
+$B query '質問' --mode hybrid --top-k 10 --json
+$B query '質問' --format markdown --no-answer
+$B query '質問' --format csv --min-score 0.5 --output hits.csv
+$B query '質問' --mode dense,hybrid --json      # モード比較
+
+# 評価（--baseline で回帰検出。qrels の雛形は gen-qrels で作れる）
+$B gen-qrels --corpus-dir DIR --output qrels.json
+$B evaluate --qrels qrels.json --output eval-results.json
+$B evaluate --qrels qrels.json --output now.json --baseline eval-results.json
 ```
+
+出力形式は `text` / `json` / `jsonl` / `markdown` / `csv` / `tsv`。詳細は
+[docs/reference.md](docs/reference.md) を参照。
 
 stdin JSON の op モード（`{"op":"cosine","a":[1.0],"b":[1.0]}`）も後方互換で残している。
 

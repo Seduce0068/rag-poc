@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] README の CLI 節を現行機能（init / doctor / gen-qrels / format / filter / baseline）に更新
 - [x] 破壊的操作の監査（`delete_collection` は staging 限定と確認）・予約接尾辞 `__staging` の拒否・`query` 節の表崩れ修復
 - [x] `--recreate` の空コーパス全消失を防止（`--allow-empty` で明示許可。ガードで 13 件保全、許可時のみ 0 件化を実測）
 - [x] 空コーパスによる全件削除を防止（13 件が消える事象を再現 → fail-close 化。データ保全を実測）
