@@ -23,8 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **ingest の差分モード（削除ファイルの chunk 削除）** — `ingest.rs` / discovery / scroll truncated 時は削除しない
-
 ### 優先度: 低
 
 - [ ] **qrels スケルトン生成（`gen-qrels`）** — `main.rs`, `evaluate.rs` / discovery / 既存は `--force` なしで拒否
@@ -32,6 +30,7 @@ status: draft
 
 ## 完了
 
+- [x] ingest の差分削除（`RAG_INGEST_PRUNE`、削除ファイル 12 chunk を実測で prune、truncated 時は fail-close）
 - [x] `doctor --format text`（`[status] name: message` + エラー時の hint）
 - [x] CI とローカルの煙テストを `scripts/ci-smoke.sh` に一本化（冪等）
 - [x] `query --mode` のカンマ区切り比較出力（未知モード・非対応 format はエラー）

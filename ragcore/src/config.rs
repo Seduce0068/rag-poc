@@ -77,6 +77,8 @@ pub struct Config {
     pub allow_external_corpus: bool,
     /// ingest のチェックポイント再開／差分投入（既定は無効・全量再投入）。
     pub ingest_checkpoint: bool,
+    /// コーパスから消えたファイルの chunk を削除する（既定で有効、`0` で無効）。
+    pub ingest_prune: bool,
     pub keyword_ngram: bool,
     pub chat_session_id: String,
     pub collection: String,
@@ -337,6 +339,9 @@ impl Config {
             // bool なので validate() は不要（値が不正なら単に無効として扱う）。
             // 既定は有効（opt-out）。壊れたチェックポイントは ingest 側で fail-open。
             ingest_checkpoint: env::var("RAG_INGEST_CHECKPOINT")
+                .map(|value| value.trim() != "0")
+                .unwrap_or(true),
+            ingest_prune: env::var("RAG_INGEST_PRUNE")
                 .map(|value| value.trim() != "0")
                 .unwrap_or(true),
             keyword_ngram: env_flag("RAG_KEYWORD_NGRAM"),
@@ -651,6 +656,7 @@ mod tests {
             corpus_dir: PathBuf::from("docs"),
             allow_external_corpus: false,
             ingest_checkpoint: false,
+            ingest_prune: true,
             keyword_ngram: false,
             chat_session_id: "ragcore-session".to_string(),
             collection: "c".to_string(),

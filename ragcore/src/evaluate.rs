@@ -837,6 +837,7 @@ mod tests {
             qdrant_url: "http://127.0.0.1:6333".to_string(),
             allow_remote_endpoints: false,
             ingest_checkpoint: false,
+            ingest_prune: true,
             keyword_ngram: false,
             chat_session_id: "ragcore-session".to_string(),
             allowed_endpoint_hosts: Vec::new(),

@@ -357,6 +357,42 @@ impl PointId for usize {
 }
 
 /// promoted に含まれない元コレクションの point ID を算出する（純粋関数）。
+/// コレクション内の ID から、現コーパスに無いものを求める（純粋関数）。
+pub fn prunable_point_ids(existing: &[u64], current: &HashSet<u64>) -> Vec<u64> {
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut result: Vec<u64> = existing
+        .iter()
+        .copied()
+        .filter(|id| !current.contains(id) && seen.insert(*id))
+        .collect();
+    result.sort_unstable();
+    result
+}
+
+/// コーパスから消えたファイルの chunk を削除する。
+///
+/// scroll が truncated（上限で打ち切り）のときは、全体像が分からないため削除しない（fail-close）。
+fn prune_stale_points(original: &QdrantClient, current_ids: &HashSet<u64>) -> Result<(), String> {
+    let scanned = original.scroll_all()?;
+    if scanned.truncated {
+        eprintln!("[ingest] prune skipped: collection listing was truncated");
+        return Ok(());
+    }
+    let existing: Vec<u64> = scanned
+        .points
+        .iter()
+        .filter_map(|point| point["id"].as_u64())
+        .collect();
+    let stale = prunable_point_ids(&existing, current_ids);
+    if stale.is_empty() {
+        eprintln!("[ingest] pruned 0 stale points");
+        return Ok(());
+    }
+    original.delete_points(&stale)?;
+    eprintln!("[ingest] pruned {} stale points", stale.len());
+    Ok(())
+}
+
 fn obsolete_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
     let promoted_ids: HashSet<u64> = promoted.iter().filter_map(PointId::point_id).collect();
     let mut seen: HashSet<u64> = HashSet::new();
@@ -965,6 +1001,11 @@ pub fn run_with_checkpoint(
     } else {
         HashSet::new()
     };
+    // 差分削除のために、現コーパスの point id を先に控える（points は move される）。
+    let current_ids: HashSet<u64> = points
+        .iter()
+        .filter_map(|point| point["id"].as_u64())
+        .collect();
     let mut embedded = if use_checkpoint {
         filter_unchanged(&points, checkpoint.as_ref())
     } else {
@@ -1000,6 +1041,11 @@ pub fn run_with_checkpoint(
                 // チェックポイントは最適化なので、書き込み失敗で ingest は止めない。
                 eprintln!("[ingest] checkpoint write skipped: {err}");
             }
+        }
+        if config.ingest_prune {
+            prune_stale_points(&original, &current_ids)?;
+        } else {
+            eprintln!("[ingest] prune disabled (RAG_INGEST_PRUNE=0)");
         }
         eprintln!("[ingest] done: {} points", total);
         return Ok(());
@@ -1124,6 +1170,7 @@ mod tests {
             corpus_dir: PathBuf::from("docs"),
             allow_external_corpus: false,
             ingest_checkpoint: false,
+            ingest_prune: true,
             keyword_ngram: false,
             chat_session_id: "ragcore-session".to_string(),
             collection: "c".to_string(),
@@ -1440,6 +1487,14 @@ mod tests {
     }
 
     /// キーは source と本文の両方に依存し、本文が 1 文字変われば変わる。
+    #[test]
+    fn prunable_point_ids_returns_only_removed() {
+        let current: HashSet<u64> = [1u64, 2].into_iter().collect();
+        assert_eq!(prunable_point_ids(&[1, 2, 3, 3, 4], &current), vec![3, 4]);
+        assert!(prunable_point_ids(&[1, 2], &current).is_empty());
+        assert!(prunable_point_ids(&[], &current).is_empty());
+    }
+
     #[test]
     fn checkpoint_key_changes_when_body_changes() {
         let source = "docs/a.md";
