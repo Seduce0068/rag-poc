@@ -122,6 +122,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 各 hit には `score` に加えて `base_score` / `llm_score` / `final_score` / `reranked_by_llm` が入る。
 `hybrid-rerank` 以外では `llm_score` は `null`、`reranked_by_llm` は `false`。
 
+`csv` / `tsv` の列は `score, base_score, llm_score, final_score, reranked_by_llm, source, text`。
+
 `--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ
 構造化する。範囲外の引用番号が 1 つでもあれば `null` を返し、`answer` 側の検証結果と揃える。
 

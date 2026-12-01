@@ -622,6 +622,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     ));
                 }
             }
+            // `--json` は `--format json` の別名。複数モードでも同じ解決を使う。
+            let effective_format = if as_json { "json" } else { format.as_str() };
             if modes.len() > 1 {
                 let filters = HitFilters {
                     source_prefix: &source_prefix,
@@ -633,7 +635,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     question: &question,
                     modes: &modes,
                     k,
-                    format: &format,
+                    format: effective_format,
                     no_answer,
                     filters: &filters,
                     output: &output,
@@ -667,7 +669,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 .map(|source| json!(source))
                 .collect();
             let mut out = String::new();
-            let effective = if as_json { "json" } else { format.as_str() };
+            let effective = effective_format;
             match effective {
                 "json" => outln!(out,
                     "{}",
@@ -718,22 +720,30 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     }
                 }
                 "csv" => {
-                    outln!(out,"score,source,text");
+                    outln!(out,"score,base_score,llm_score,final_score,reranked_by_llm,source,text");
                     for hit in &hits {
                         outln!(out,
-                            "{},{},{}",
+                            "{},{},{},{},{},{},{}",
                             csv_field(&hit["score"].to_string()),
+                            csv_field(&hit["base_score"].to_string()),
+                            csv_field(&hit["llm_score"].to_string()),
+                            csv_field(&hit["final_score"].to_string()),
+                            csv_field(&hit["reranked_by_llm"].to_string()),
                             csv_field(hit["source"].as_str().unwrap_or("")),
                             csv_field(hit["text"].as_str().unwrap_or(""))
                         );
                     }
                 }
                 "tsv" => {
-                    outln!(out,"score\tsource\ttext");
+                    outln!(out,"score\tbase_score\tllm_score\tfinal_score\treranked_by_llm\tsource\ttext");
                     for hit in &hits {
                         outln!(out,
-                            "{}\t{}\t{}",
+                            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                             tsv_field(&hit["score"].to_string()),
+                            tsv_field(&hit["base_score"].to_string()),
+                            tsv_field(&hit["llm_score"].to_string()),
+                            tsv_field(&hit["final_score"].to_string()),
+                            tsv_field(&hit["reranked_by_llm"].to_string()),
                             tsv_field(hit["source"].as_str().unwrap_or("")),
                             tsv_field(hit["text"].as_str().unwrap_or(""))
                         );
