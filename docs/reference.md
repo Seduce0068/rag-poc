@@ -112,7 +112,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
-| `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視） |
+| `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
 | `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
 | `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
 | `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |

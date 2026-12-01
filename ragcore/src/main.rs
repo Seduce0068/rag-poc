@@ -371,6 +371,27 @@ fn heading_matches(hit: &Value, needle: &str) -> bool {
         .is_some_and(|heading| heading.to_lowercase().contains(&needle.to_lowercase()))
 }
 
+/// メタデータフィルタで 0 件になったとき、そのメタデータ自体が無いコレクションなら
+/// 「再投入が必要」と案内する（無言の 0 件は原因が分からないため）。
+fn warn_missing_metadata(before: &[Value], filters: &HitFilters<'_>, kept: usize) {
+    if kept > 0 {
+        return;
+    }
+    let mut missing: Vec<&str> = Vec::new();
+    if filters.heading_contains.is_some() && !before.iter().any(|hit| hit["heading"].is_string()) {
+        missing.push("heading");
+    }
+    if filters.modified_after.is_some() && !before.iter().any(|hit| hit["modified"].is_string()) {
+        missing.push("modified");
+    }
+    if !missing.is_empty() {
+        eprintln!(
+            "[warn] collection has no {} metadata; re-ingest the corpus to populate it",
+            missing.join(" / ")
+        );
+    }
+}
+
 /// `query` のメタデータフィルタ（検索後に適用する）。
 struct HitFilters<'a> {
     source_prefix: &'a Option<String>,
@@ -727,11 +748,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 modified_after: &modified_after,
                 min_score,
             };
+            let before = result.hits.clone();
             let hits = result
                 .hits
                 .into_iter()
                 .filter(|hit| filters.matches(hit))
                 .collect::<Vec<_>>();
+            warn_missing_metadata(&before, &filters, hits.len());
             let (answer, answer_error) = if no_answer {
                 (None, None)
             } else {
