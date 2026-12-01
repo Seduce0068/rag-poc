@@ -190,6 +190,30 @@ fn gen_qrels_rejects_zero_heldout_limit() {
 }
 
 #[test]
+fn evaluate_rejects_qrels_without_queries() {
+    let dir = temp_dir("emptyqrels-eval");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"schema_version":1,"simple_queries":[],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no queries"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn query_rejects_unknown_format() {
     let output = Command::new(bin())
         .args(["query", "hello", "--format", "xml"])

@@ -374,6 +374,12 @@ fn strict_string_array(value: Option<&Value>, field: &str) -> Result<Vec<String>
 
 /// 検索前に qrels の必須型・非空条件・heldout ID の一意性を検証する。
 fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
+    if simple.is_empty() && heldout.is_empty() {
+        // 空の qrels は「全モード 0 点」という無意味な評価結果を生むため拒否する。
+        return Err(
+            "qrels has no queries: simple_queries and heldout_queries are both empty".to_string(),
+        );
+    }
     for (index, query) in simple.iter().enumerate() {
         let field = format!("simple_queries[{index}]");
         let question = query["query"]
@@ -1253,6 +1259,14 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary file was left behind");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn validate_qrels_rejects_empty_queries() {
+        let err = validate_qrels(&[], &[]).expect_err("empty qrels");
+        assert!(err.contains("no queries"));
+        // 片方だけ空は許容する。
+        assert!(validate_qrels(&[json!({"query": "q", "expected": ["a"]})], &[]).is_ok());
     }
 
     #[test]
