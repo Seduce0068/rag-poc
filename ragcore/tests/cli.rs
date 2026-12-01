@@ -17,6 +17,13 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 #[test]
+fn version_flag_does_not_fall_into_op_mode() {
+    let output = Command::new(bin()).arg("--version").output().expect("run");
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("ragcore"));
+}
+
+#[test]
 fn help_lists_every_subcommand() {
     let output = Command::new(bin()).arg("--help").output().expect("run");
     assert!(output.status.success());

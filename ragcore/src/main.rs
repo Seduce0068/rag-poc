@@ -21,7 +21,7 @@ use ragcore::{
 
 mod doctor;
 #[derive(Parser)]
-#[command(name = "ragcore", about = "Rust-only RAG CLI")]
+#[command(name = "ragcore", about = "Rust-only RAG CLI", version)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -285,6 +285,8 @@ fn main() {
             | "--help"
             | "-h"
             | "help"
+            | "--version"
+            | "-V"
     );
     if is_cli {
         match Cli::try_parse() {
