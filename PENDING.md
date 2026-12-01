@@ -164,30 +164,34 @@ OpenCode Console のキーレス認証は、Console に登録したプロバイ�
 `opencode-console token` の Bearer トークンで console 接続先
 `https://opencode.ai/inference/custom/<conn_id>` の `/embeddings` を呼べる。
 
-- 実測で成功した無料埋め込み: `nvidia/nemotron-3.5-embed-1b`（2048 次元）、
-  `nvidia/nemotron-3.5-embed-8b`（4096 次元）。いずれも `input_type` 必須。
-- end-to-end 実測: 5 ファイル 66 チャンクを投入し、`hybrid-rerank` で検索・回答まで
-  成功（cloud chat は 1 回リトライ後に回復）。
-- Gemini 側: Console の google 接続は埋め込みモデルを公開しておらず
-  （`gemini-embedding-001` は unavailable、`gemini-embedding-2` は 404）、
-  ネイティブ API の鍵も無効だった。無料埋め込みは NVIDIA NIM 経路のみ実証済み。
+実測で成功した無料埋め込みは 2 経路。
+
+- NVIDIA NIM（console 接続 / ネイティブ双方）: `nvidia/nemotron-3.5-embed-1b`（2048 次元）、
+  `nvidia/nemotron-3.5-embed-8b`（4096 次元）。`input_type` 必須。
+- Gemini API（OpenAI 互換 `v1beta/openai`）: `gemini-embedding-001`（3072 次元）。
+  `input_type` 不要。`text-embedding-004` は 404（提供終了）。
+
+いずれも `RAG_CLOUD_EMBED_DIMENSION` と `RAG_VECTOR_SIZE` を実次元に揃える必要がある。
+end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `hybrid-rerank` 検索まで成功した。
 
 ### 実測で見つけた不具合の修正
 
-クラウド埋め込み API は空入力を 400（`input[i] must not be blank or empty`）で
-拒否する。旧 Python 契約で見出しのみのセクションは空チャンクを保持するため、
-クラウド経路だけ空チャンクを投入対象から外す `drop_blank_points` を追加した
-（ローカル経路の挙動は不変）。
+1. 空入力: クラウド埋め込み API は空入力を 400（`input[i] must not be blank or empty`）で
+   拒否する。旧 Python 契約で見出しのみのセクションは空チャンクを保持するため、
+   クラウド経路だけ空チャンクを投入対象から外す `drop_blank_points` を追加した
+   （ローカル経路は不変）。
+2. 部分 index: Gemini は embeddings 応答の先頭だけ `index` を省略する。省略位置は
+   配列順で補い、補完後に重複する場合は曖昧として拒否するよう `parse_embeddings` を
+   変更した。NVIDIA など index を返す実装は従来どおり順序を尊重する。
 
-### 未完了
+### 残る制約
 
-ragcore の埋め込み経路は console 接続先を使えない。console の埋め込みモデルは
-`input_type` を要求し（400 `'input_type' parameter is required for asymmetric models`）、
-`gemini-embedding-2` は当該接続で 404 だった。ragcore は `input_type` を送らないため、
-完全な end-to-end のクラウド RUN には `input_type` 対応の追加が必要。
-
-`console-google/gemini-2.5-flash-lite` と `console-nvidia/` の 2 モデルの無料性は
-依然として未検証（モデルレジストリに明記済み）。
+- NVIDIA NIM の埋め込みは内容安全性フィルタがあり、トークン関連の記述
+  （`corpus-subset/dsh-token-rd-fix-2026-11-25.md`）は 422
+  `input rejected by content safety screening` で拒否された。コーパス全体を投入する
+  場合はこの制約に当たる可能性がある。
+- `console-google/gemini-2.5-flash-lite` と `console-nvidia/` の 2 モデルの
+  課金上の無料性は依然として未検証（モデルレジストリに明記済み）。
 
 ## 完了記録
 

@@ -21,8 +21,6 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **Gemini の無料埋め込みを有効化（有効な API キー待ち）** — console google 接続は埋め込み非公開、ネイティブ鍵も無効。NVIDIA NIM 経路は実証済み
-
 ### 優先度: 中
 
 - [ ] **markdownlint を CI ゲートへ追加（共有ワークフロー側の承認待ち）** — `ci.yml:16-31`, `PENDING.md:113-125` / discovery / まず pre-commit に追加可能
@@ -34,6 +32,7 @@ status: draft
 
 ## 完了
 
+- [x] Gemini `gemini-embedding-001` と NVIDIA NIM 無料埋め込みで e2e 実測・部分 index 許容（203 tests）
 - [x] クラウド埋め込みの `input_type` 対応・空チャンク除外・console キーレスで e2e 実測（202 tests）
 - [x] クラウド実 API の usage 照合（キーレス認証で実測・`cloud.rs` に回帰テスト追加、198 tests）
 - [x] recreate 段階別失敗ログ・encoding_format・Qdrant scroll 上限の設定可能化（196 tests）

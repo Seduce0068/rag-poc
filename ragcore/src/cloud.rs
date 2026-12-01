@@ -199,45 +199,32 @@ fn parse_embeddings(
         return Err("embeddings response count mismatch".to_string());
     }
 
-    // index の有無を確認する。全件省略時のみ配列順を許容し、
-    // 一部だけ存在する場合は拒否する。
-    let has_index: Vec<bool> = data
-        .iter()
-        .map(|item| item.get("index").is_some())
-        .collect();
-    let any_index = has_index.iter().any(|present| *present);
-    let all_index = has_index.iter().all(|present| *present);
-    if any_index && !all_index {
-        return Err("embeddings response index presence is inconsistent".to_string());
+    // `index` は省略され得る。実測では Gemini が先頭のみ省略するため、
+    // 省略された位置は配列順で補い、重複・範囲外・非整数は拒否する。
+    // 補完後に重複する場合（例: 0 番目が index 1 で 1 番目が省略）は曖昧なので拒否する。
+    let mut indices = Vec::with_capacity(data.len());
+    for (position, item) in data.iter().enumerate() {
+        let index = match item.get("index") {
+            None | Some(Value::Null) => position,
+            Some(Value::Number(number)) => number
+                .as_i64()
+                .ok_or_else(|| "embedding index is not an integer".to_string())?
+                .try_into()
+                .map_err(|_| "embedding index is out of range".to_string())?,
+            Some(_) => return Err("embedding index is not an integer".to_string()),
+        };
+        if index >= expected_count {
+            return Err("embedding index is out of range".to_string());
+        }
+        indices.push(index);
     }
-
-    // index がある場合は 0..expected_count の整数がちょうど 1 回ずつ現れることを検証する。
-    let indices: Vec<usize> = if all_index {
-        let mut parsed = Vec::with_capacity(data.len());
-        for item in data {
-            let index_value = item.get("index").expect("index presence checked above");
-            let index = match index_value {
-                Value::Number(number) => number.as_i64(),
-                _ => None,
-            }
-            .ok_or_else(|| "embedding index is not an integer".to_string())?;
-            if index < 0 || index as usize >= expected_count {
-                return Err("embedding index is out of range".to_string());
-            }
-            parsed.push(index as usize);
+    let mut seen = vec![false; expected_count];
+    for &index in &indices {
+        if seen[index] {
+            return Err("duplicate embedding index".to_string());
         }
-        // 重複検出。
-        let mut seen = vec![false; expected_count];
-        for &index in &parsed {
-            if seen[index] {
-                return Err("duplicate embedding index".to_string());
-            }
-            seen[index] = true;
-        }
-        parsed
-    } else {
-        (0..expected_count).collect()
-    };
+        seen[index] = true;
+    }
 
     // ベクトル検証は従来どおり維持し、index 順へ並べ替える。
     let mut vectors = vec![Vec::new(); data.len()];
@@ -1551,10 +1538,26 @@ mod tests {
     }
 
     #[test]
-    fn response_rejects_partial_index() {
+    fn response_accepts_unambiguous_partial_index() {
+        // Gemini は先頭の index を省略する。省略位置は配列順で補う。
         let payload = serde_json::json!({
             "data": [
-                {"index": 0, "embedding": [0.1, 0.2, 0.3]},
+                {"embedding": [0.1, 0.2, 0.3]},
+                {"index": 1, "embedding": [1.1, 1.2, 1.3]}
+            ]
+        });
+        let vectors =
+            parse_embeddings(&payload, 2, Some(3)).expect("partial index with omissible head");
+        assert_eq!(vectors[0], vec![0.1, 0.2, 0.3]);
+        assert_eq!(vectors[1], vec![1.1, 1.2, 1.3]);
+    }
+
+    #[test]
+    fn response_rejects_ambiguous_partial_index() {
+        // 0 番目が index 1、1 番目は省略（=1）で衝突するため曖昧として拒否する。
+        let payload = serde_json::json!({
+            "data": [
+                {"index": 1, "embedding": [0.1, 0.2, 0.3]},
                 {"embedding": [1.1, 1.2, 1.3]}
             ]
         });
