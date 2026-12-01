@@ -35,6 +35,7 @@ enum Command {
     /// 質問して検索結果を返す
     Query {
         question: String,
+        /// 検索モード。カンマ区切りで複数指定すると比較出力になる
         #[arg(long, default_value = "hybrid")]
         mode: String,
         #[arg(long, env = "RAG_TOP_K")]
@@ -282,6 +283,121 @@ fn heading_matches(hit: &Value, needle: &str) -> bool {
         .is_some_and(|heading| heading.to_lowercase().contains(&needle.to_lowercase()))
 }
 
+/// `query` のメタデータフィルタ（検索後に適用する）。
+struct HitFilters<'a> {
+    source_prefix: &'a Option<String>,
+    heading_contains: &'a Option<String>,
+    modified_after: &'a Option<String>,
+}
+
+impl HitFilters<'_> {
+    fn matches(&self, hit: &Value) -> bool {
+        let source_ok = match self.source_prefix {
+            Some(prefix) => hit["source"]
+                .as_str()
+                .is_some_and(|source| source.starts_with(prefix.as_str())),
+            None => true,
+        };
+        let heading_ok = match self.heading_contains {
+            Some(needle) => heading_matches(hit, needle),
+            None => true,
+        };
+        let modified_ok = match self.modified_after {
+            Some(threshold) => modified_matches(hit, threshold),
+            None => true,
+        };
+        source_ok && heading_ok && modified_ok
+    }
+}
+
+/// 複数モードの比較出力。`--format json` / `text` / `markdown` のみ対応する。
+fn run_multi_mode(
+    config: &ragcore::config::Config,
+    question: &str,
+    modes: &[String],
+    k: usize,
+    format: &str,
+    no_answer: bool,
+    filters: &HitFilters<'_>,
+) -> Result<(), String> {
+    if !matches!(format, "json" | "text" | "markdown") {
+        return Err(format!(
+            "--format {format} does not support multiple --mode values; use json, text or markdown"
+        ));
+    }
+    let mut sections = Vec::new();
+    let mut first_hits: Option<Vec<Value>> = None;
+    for mode in modes {
+        let result = ragcore::query::search(config, question, mode, k)?;
+        let hits: Vec<Value> = result
+            .hits
+            .into_iter()
+            .filter(|hit| filters.matches(hit))
+            .collect();
+        if first_hits.is_none() {
+            first_hits = Some(hits.clone());
+        }
+        sections.push(json!({
+            "mode": mode,
+            "hits": hits,
+            "errors": result.errors,
+            "truncated": result.truncated,
+            "usage": result.usage,
+        }));
+    }
+    let (answer, answer_error) = if no_answer {
+        (None, None)
+    } else {
+        let hits = first_hits.unwrap_or_default();
+        let (text, error) = ragcore::query::generate_answer(config, question, &hits);
+        (Some(text), error)
+    };
+
+    match format {
+        "json" => println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "question": question,
+                "modes": sections,
+                "answer": answer,
+                "answer_error": answer_error,
+            }))
+            .map_err(|error| error.to_string())?
+        ),
+        "markdown" => {
+            println!("# {question}\n");
+            for section in &sections {
+                println!("## {}\n", section["mode"].as_str().unwrap_or("-"));
+                if let Some(hits) = section["hits"].as_array() {
+                    for hit in hits {
+                        println!(
+                            "- `{}` (score {})",
+                            hit["source"].as_str().unwrap_or("-"),
+                            hit["score"]
+                        );
+                    }
+                }
+                println!();
+            }
+        }
+        _ => {
+            for section in &sections {
+                println!("== {} ==", section["mode"].as_str().unwrap_or("-"));
+                if let Some(hits) = section["hits"].as_array() {
+                    for hit in hits {
+                        println!("{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
+                    }
+                }
+                println!();
+            }
+            if let Some(text) = &answer {
+                println!("{text}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
@@ -353,25 +469,42 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     ragcore::config::MAX_TOP_K
                 ));
             }
+            let modes: Vec<String> = mode
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect();
+            if modes.is_empty() {
+                return Err("--mode must not be empty".to_string());
+            }
+            for value in &modes {
+                if !ragcore::query::SEARCH_MODES.contains(&value.as_str()) {
+                    return Err(format!(
+                        "unknown --mode '{value}'; use {}",
+                        ragcore::query::SEARCH_MODES.join(" | ")
+                    ));
+                }
+            }
+            if modes.len() > 1 {
+                let filters = HitFilters {
+                    source_prefix: &source_prefix,
+                    heading_contains: &heading_contains,
+                    modified_after: &modified_after,
+                };
+                return run_multi_mode(&config, &question, &modes, k, &format, no_answer, &filters);
+            }
             let result = ragcore::query::search(&config, &question, &mode, k)?;
             // メタデータフィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
+            let filters = HitFilters {
+                source_prefix: &source_prefix,
+                heading_contains: &heading_contains,
+                modified_after: &modified_after,
+            };
             let hits = result
                 .hits
                 .into_iter()
-                .filter(|hit| match &source_prefix {
-                    Some(prefix) => hit["source"]
-                        .as_str()
-                        .is_some_and(|source| source.starts_with(prefix.as_str())),
-                    None => true,
-                })
-                .filter(|hit| match &heading_contains {
-                    Some(needle) => heading_matches(hit, needle),
-                    None => true,
-                })
-                .filter(|hit| match &modified_after {
-                    Some(threshold) => modified_matches(hit, threshold),
-                    None => true,
-                })
+                .filter(|hit| filters.matches(hit))
                 .collect::<Vec<_>>();
             let (answer, answer_error) = if no_answer {
                 (None, None)

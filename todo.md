@@ -23,7 +23,6 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`query --mode` の複数指定と比較出力** — `main.rs`, `query.rs` / discovery / カンマ区切り、未知モードはエラー
 - [ ] **ingest の差分モード（削除ファイルの chunk 削除）** — `ingest.rs` / discovery / scroll truncated 時は削除しない
 - [ ] **CI とローカルの cwd 前提を統一** — `ci.yml`, `CONTRIBUTING.md` / discovery / smoke コマンドのパス差
 
@@ -35,6 +34,7 @@ status: draft
 
 ## 完了
 
+- [x] `query --mode` のカンマ区切り比較出力（未知モード・非対応 format はエラー）
 - [x] 空 workspace の罠対応（gitignore `/target/`・`.env`、pre-commit clippy を CI と同一、CONTRIBUTING に manifest-path 必須を明記）
 - [x] hit のスコア内訳（`base_score` / `llm_score` / `final_score` / `reranked_by_llm`）
 - [x] `evaluate --baseline` の nDCG@10 比較（`--max-ndcg-drop`、214 + 26 tests）
