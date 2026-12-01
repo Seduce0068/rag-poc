@@ -23,7 +23,15 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`query --mode` の複数指定と比較出力** — `main.rs`, `query.rs` / discovery / カンマ区切り、未知モードはエラー
+- [ ] **ingest の差分モード（削除ファイルの chunk 削除）** — `ingest.rs` / discovery / scroll truncated 時は削除しない
+- [ ] **CI とローカルの cwd 前提を統一** — `ci.yml`, `CONTRIBUTING.md` / discovery / smoke コマンドのパス差
+
 ### 優先度: 低
+
+- [ ] **`doctor --format text`** — `doctor.rs`, `main.rs` / discovery / 既定は json のまま
+- [ ] **qrels スケルトン生成（`gen-qrels`）** — `main.rs`, `evaluate.rs` / discovery / 既存は `--force` なしで拒否
+- [ ] **検証用残骸の掃除手順** — `CONTRIBUTING.md` / discovery / target 配下の ad-hoc と /tmp の env
 
 ## 完了
 
