@@ -132,7 +132,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `LLAMA_CHAT_URL` | 未設定時は `LLAMA_SERVER_URL` と同値 | chat / 回答生成用 llama-server URL |
 | `QDRANT_URL` | `http://127.0.0.1:6333` | Qdrant URL |
 | `RAG_COLLECTION` | `rag_poc_docs` | コレクション名 |
-| `RAG_CORPUS_DIR` | `passkey-gateway/docs` | ディレクトリパス（相対パスは `RAG_REPO_ROOT` 基準） |
+| `RAG_CORPUS_DIR` | `corpus-subset` | ディレクトリパス（相対パスは `RAG_REPO_ROOT` 基準）。旧既定は `passkey-gateway/docs` |
 | `RAG_ALLOW_EXTERNAL_CORPUS` | `0` | `1` でリポジトリ外のコーパスを許可 |
 | `RAG_ALLOW_REMOTE_ENDPOINTS` | `0` | `1` でリモート endpoint をオプトイン |
 | `RAG_ALLOWED_ENDPOINT_HOSTS` | 空 | カンマ区切りの許可ホスト。`host:port` 形式も可 |
@@ -235,7 +235,7 @@ RAG_COLLECTION=rag_poc_full ragcore/target/debug/ragcore evaluate \
   --qrels qrels.json --output eval-results.json
 ```
 
-`passkey-gateway/docs` は現行リポジトリ内に存在しない旧 Python 時代のパスである。
+`passkey-gateway/docs` は現行リポジトリ内に存在しない旧 Python 時代のパスである。現在の既定は実在する `corpus-subset`。
 全量コーパスを再投入する場合は、実在するコーパスを `--corpus-dir` で明示し、
 リポジトリ外なら `RAG_ALLOW_EXTERNAL_CORPUS=1` も設定する。
 現行 `evaluate` はコーパスを走査・事前検証しないため、投入済みコレクションと

@@ -283,7 +283,7 @@ impl Config {
         };
 
         let config = Self {
-            corpus_dir: PathBuf::from(env_str("RAG_CORPUS_DIR", "passkey-gateway/docs")),
+            corpus_dir: PathBuf::from(env_str("RAG_CORPUS_DIR", "corpus-subset")),
             allow_external_corpus: env_flag("RAG_ALLOW_EXTERNAL_CORPUS"),
             // bool なので validate() は不要（値が不正なら単に無効として扱う）。
             ingest_checkpoint: env_flag("RAG_INGEST_CHECKPOINT"),

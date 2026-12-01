@@ -297,14 +297,31 @@ const RETRY_STATUSES: [u16; 5] = [429, 500, 502, 503, 504];
 /// Retry-After の上限（秒）。無限待ちを避ける。
 const MAX_RETRY_AFTER_SECS: u64 = 60;
 
-fn retry_backoff(failure_count: usize) -> Duration {
+pub fn retry_backoff(failure_count: usize) -> Duration {
+    // ジッタ用の非決定的シード。rand は使わず、時刻ナノ秒 + 単調カウンタで分散させる。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos() as u64)
+        .unwrap_or(0);
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let counter = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let seed = nanos ^ counter.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let random = (seed as f64) / (u64::MAX as f64);
+    retry_backoff_with_jitter(failure_count, random)
+}
+
+/// `random` (0.0..=1.0 を想定) を ±20% のジッタへ写像して適用する純粋ヘルパー。
+/// 境界値を渡せば決定的に下限/上限を検証できる。
+pub fn retry_backoff_with_jitter(failure_count: usize, random: f64) -> Duration {
     let exponent = failure_count.saturating_sub(1).min(16) as u32;
-    let secs = RETRY_BACKOFF_SECS * 2f64.powi(exponent as i32);
-    Duration::from_secs_f64(secs.min(MAX_RETRY_AFTER_SECS as f64))
+    let base = RETRY_BACKOFF_SECS * 2f64.powi(exponent as i32);
+    let jitter = random.clamp(0.0, 1.0) * 0.4 - 0.2;
+    let secs = (base * (1.0 + jitter)).clamp(0.0, MAX_RETRY_AFTER_SECS as f64);
+    Duration::from_secs_f64(secs)
 }
 
 /// Retry-After の秒数だけを解釈する（HTTP-date は無視して backoff を使う）。
-fn retry_after(value: &str) -> Option<Duration> {
+pub fn retry_after(value: &str) -> Option<Duration> {
     value
         .trim()
         .parse::<u64>()
@@ -1639,9 +1656,18 @@ mod tests {
     fn retry_policy_matches_python_defaults() {
         assert_eq!(RETRY_TOTAL, 3);
         assert_eq!(RETRY_STATUSES, [429, 500, 502, 503, 504]);
-        assert_eq!(retry_backoff(1).as_secs_f64(), 0.5);
-        assert_eq!(retry_backoff(2).as_secs_f64(), 1.0);
-        assert_eq!(retry_backoff(3).as_secs_f64(), 2.0);
+        for _ in 0..64 {
+            let first = retry_backoff(1).as_secs_f64();
+            assert!((0.5 * 0.8..=0.5 * 1.2).contains(&first));
+            let second = retry_backoff(2).as_secs_f64();
+            assert!((1.0 * 0.8..=1.0 * 1.2).contains(&second));
+            let third = retry_backoff(3).as_secs_f64();
+            assert!((2.0 * 0.8..=2.0 * 1.2).contains(&third));
+        }
+        // 境界値は純粋ヘルパーで決定的に検証する。
+        assert_eq!(retry_backoff_with_jitter(1, 0.0).as_secs_f64(), 0.5 * 0.8);
+        assert_eq!(retry_backoff_with_jitter(1, 1.0).as_secs_f64(), 0.5 * 1.2);
+        assert_eq!(retry_backoff_with_jitter(1, 0.5).as_secs_f64(), 0.5);
         assert_eq!(retry_after("7"), Some(Duration::from_secs(7)));
         assert_eq!(retry_after("Wed, 21 Oct 2015 07:28:00 GMT"), None);
     }

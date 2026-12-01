@@ -95,7 +95,11 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             json: as_json,
         } => {
             if question.chars().count() > config.question_max_chars {
-                return Err("question too long".to_string());
+                return Err(format!(
+                    "question is too long: {} chars (limit {}); shorten the question and retry",
+                    question.chars().count(),
+                    config.question_max_chars
+                ));
             }
             let k = top_k.filter(|&value| value > 0).unwrap_or(config.top_k);
             let result = ragcore::query::search(&config, &question, &mode, k)?;

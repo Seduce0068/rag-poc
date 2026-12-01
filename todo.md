@@ -23,8 +23,6 @@ status: draft
 
 - [ ] **プロバイダプリセット `RAG_PRESET` を追加** — `config.rs:263-283` / design / 個別 env が優先、既存 203 テスト不変
 - [ ] **次元の一元化（`RAG_VECTOR_SIZE` を正とする）** — `config.rs:535-542` / design / 不一致時の文言に「どちらをいくつに」を出す
-- [ ] **既定コーパスを実在パス（`corpus-subset`）へ変更** — `config.rs:285` / design / 外部コーパス拒否の挙動は不変
-- [ ] **429 バックオフで Retry-After を尊重** — `cloud.rs` / design / Gemini 無料枠で 429 を実測済み
 
 ### 優先度: 中
 
@@ -43,6 +41,7 @@ status: draft
 
 ## 完了
 
+- [x] 既定コーパスを `corpus-subset` へ変更・429 バックオフにジッタ追加・質問長エラーに上限値（203 tests）
 - [x] markdownlint を CI ゲートへ追加（`extra_gates` + pre-commit、CI success で確認済み）
 - [x] keyword 検索の日本語 2-gram を opt-in で追加（`RAG_KEYWORD_NGRAM`）
 - [x] Gemini `gemini-embedding-001` と NVIDIA NIM 無料埋め込みで e2e 実測・部分 index 許容（203 tests）
