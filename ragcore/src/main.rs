@@ -11,6 +11,7 @@ use ragcore::{
     ndcg_at, point_id, recall_at, rrf_fuse,
 };
 
+mod doctor;
 #[derive(Parser)]
 #[command(name = "ragcore", about = "Rust-only RAG CLI")]
 struct Cli {
@@ -48,6 +49,8 @@ enum Command {
         #[arg(long)]
         output: String,
     },
+    /// 設定と接続先を読み取り専用で検査する
+    Doctor {},
 }
 
 fn main() {
@@ -55,7 +58,7 @@ fn main() {
     let first = args.get(1).map(String::as_str).unwrap_or_default();
     let is_cli = matches!(
         first,
-        "ingest" | "query" | "evaluate" | "--help" | "-h" | "help"
+        "ingest" | "query" | "evaluate" | "doctor" | "--help" | "-h" | "help"
     );
     if is_cli {
         match Cli::try_parse() {
@@ -72,6 +75,9 @@ fn main() {
 }
 
 fn run_cli(cli: Cli) -> Result<(), String> {
+    if matches!(cli.command, Command::Doctor {}) {
+        return doctor::run();
+    }
     let mut config = ragcore::config::Config::from_env()?;
     match cli.command {
         Command::Ingest {
@@ -139,6 +145,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
         Command::Evaluate { qrels, output } => {
             ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))
         }
+        Command::Doctor {} => doctor::run(),
     }
 }
 

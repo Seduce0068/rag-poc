@@ -1,0 +1,561 @@
+//! `ragcore doctor` の読み取り専用診断。
+
+use ragcore::config::Config;
+use serde::Serialize;
+use serde_json::Value;
+use std::process;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Check {
+    pub name: String,
+    pub status: String,
+    pub message: String,
+    pub suggestion: String,
+}
+
+const STATUS_OK: &str = "ok";
+const STATUS_ERROR: &str = "error";
+const STATUS_SKIP: &str = "skip";
+
+pub fn make_check(
+    name: impl Into<String>,
+    status: &str,
+    message: impl Into<String>,
+    suggestion: impl Into<String>,
+) -> Check {
+    Check {
+        name: name.into(),
+        status: status.to_string(),
+        message: message.into(),
+        suggestion: suggestion.into(),
+    }
+}
+
+pub fn has_error(checks: &[Check]) -> bool {
+    checks.iter().any(|check| check.status == STATUS_ERROR)
+}
+
+pub fn exit_code(checks: &[Check]) -> i32 {
+    if has_error(checks) {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn run() -> Result<(), String> {
+    let checks = run_checks();
+    let payload = serde_json::json!({ "checks": checks });
+    println!(
+        "{}",
+        serde_json::to_string(&payload).map_err(|error| error.to_string())?
+    );
+    if exit_code(&checks) == 1 {
+        process::exit(1);
+    }
+    Ok(())
+}
+
+pub fn run_checks() -> Vec<Check> {
+    let mut checks = Vec::new();
+
+    // 1. config
+    let config = match Config::from_env() {
+        Ok(config) => match config.validate() {
+            Ok(()) => {
+                checks.push(make_check(
+                    "config",
+                    STATUS_OK,
+                    "configuration loaded and validated",
+                    "No action needed.",
+                ));
+                Some(config)
+            }
+            Err(error) => {
+                checks.push(make_check(
+                    "config",
+                    STATUS_ERROR,
+                    error,
+                    "Fix the reported configuration value and retry.",
+                ));
+                None
+            }
+        },
+        Err(error) => {
+            checks.push(make_check(
+                "config",
+                STATUS_ERROR,
+                error,
+                "Fix the reported configuration value and retry.",
+            ));
+            None
+        }
+    };
+
+    // 2. corpus
+    if let Some(config) = &config {
+        match config.resolve_corpus_dir(&config.corpus_dir) {
+            Ok(path) if path.is_dir() => {
+                checks.push(make_check(
+                    "corpus",
+                    STATUS_OK,
+                    format!("corpus directory exists: {}", path.display()),
+                    "No action needed.",
+                ));
+            }
+            Ok(path) => {
+                checks.push(make_check(
+                    "corpus",
+                    STATUS_ERROR,
+                    format!("corpus directory does not exist: {}", path.display()),
+                    "Set RAG_CORPUS_DIR to an existing directory.",
+                ));
+            }
+            Err(error) => {
+                checks.push(make_check(
+                    "corpus",
+                    STATUS_ERROR,
+                    error,
+                    "Set RAG_CORPUS_DIR under the repository or enable external corpus access.",
+                ));
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "corpus",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+    }
+
+    // 3. qdrant
+    let qdrant_ok = if let Some(config) = &config {
+        match config.qdrant_endpoint() {
+            Ok(endpoint) => match list_collections(&endpoint, config.qdrant_timeout_secs) {
+                Ok(_) => {
+                    checks.push(make_check(
+                        "qdrant",
+                        STATUS_OK,
+                        "Qdrant collection listing succeeded",
+                        "No action needed.",
+                    ));
+                    true
+                }
+                Err(error) => {
+                    checks.push(make_check(
+                        "qdrant",
+                        STATUS_ERROR,
+                        error,
+                        "Start Qdrant or fix QDRANT_URL and retry.",
+                    ));
+                    false
+                }
+            },
+            Err(error) => {
+                checks.push(make_check(
+                    "qdrant",
+                    STATUS_ERROR,
+                    error,
+                    "Fix QDRANT_URL and retry.",
+                ));
+                false
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "qdrant",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+        false
+    };
+
+    // 4. collection
+    if let Some(config) = &config {
+        if !qdrant_ok {
+            checks.push(make_check(
+                "collection",
+                STATUS_SKIP,
+                "skipped because qdrant check failed",
+                "Fix qdrant first.",
+            ));
+        } else {
+            match config.qdrant_endpoint() {
+                Ok(endpoint) => {
+                    match fetch_collection(
+                        &endpoint,
+                        &config.collection,
+                        config.qdrant_timeout_secs,
+                    ) {
+                        Ok(None) => {
+                            checks.push(make_check(
+                                "collection",
+                                STATUS_ERROR,
+                                format!("collection does not exist: {}", config.collection),
+                                "Run ingest to create the collection.",
+                            ));
+                        }
+                        Ok(Some(info)) => match collection_dimension(&info) {
+                            Some(dimension) if dimension == config.vector_size => {
+                                checks.push(make_check(
+                                    "collection",
+                                    STATUS_OK,
+                                    format!("collection exists with vector size {}", dimension),
+                                    "No action needed.",
+                                ));
+                            }
+                            Some(dimension) => {
+                                checks.push(make_check(
+                                    "collection",
+                                    STATUS_ERROR,
+                                    format!(
+                                        "collection vector size {} does not match RAG_VECTOR_SIZE {}",
+                                        dimension, config.vector_size
+                                    ),
+                                    "Recreate the collection with the configured vector size.",
+                                ));
+                            }
+                            None => {
+                                checks.push(make_check(
+                                    "collection",
+                                    STATUS_ERROR,
+                                    "collection exists but vector size could not be determined",
+                                    "Inspect the collection configuration.",
+                                ));
+                            }
+                        },
+                        Err(error) => {
+                            checks.push(make_check(
+                                "collection",
+                                STATUS_ERROR,
+                                error,
+                                "Retry after Qdrant is reachable.",
+                            ));
+                        }
+                    }
+                }
+                Err(error) => {
+                    checks.push(make_check(
+                        "collection",
+                        STATUS_SKIP,
+                        error,
+                        "Fix QDRANT_URL first.",
+                    ));
+                }
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "collection",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+    }
+
+    // 5. cloud
+    if let Some(config) = &config {
+        if !config.cloud.enabled {
+            checks.push(make_check(
+                "cloud",
+                STATUS_SKIP,
+                "cloud checks skipped because RAG_CLOUD_ENABLED is not 1",
+                "Set RAG_CLOUD_ENABLED=1 to enable cloud checks.",
+            ));
+        } else {
+            match config.cloud_embed_dimension() {
+                Some(dimension) if dimension == config.vector_size => {
+                    checks.push(make_check(
+                        "cloud",
+                        STATUS_OK,
+                        "cloud embedding dimension matches RAG_VECTOR_SIZE",
+                        "No action needed.",
+                    ));
+                }
+                Some(dimension) => {
+                    checks.push(make_check(
+                        "cloud",
+                        STATUS_ERROR,
+                        format!(
+                            "cloud embedding dimension {} does not match RAG_VECTOR_SIZE {}",
+                            dimension, config.vector_size
+                        ),
+                        "Set RAG_VECTOR_SIZE to the cloud embedding dimension.",
+                    ));
+                }
+                None => {
+                    checks.push(make_check(
+                        "cloud",
+                        STATUS_ERROR,
+                        "cloud embedding dimension could not be determined",
+                        "Set RAG_CLOUD_EMBED_DIMENSION for the selected model.",
+                    ));
+                }
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "cloud",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+    }
+
+    checks
+}
+
+pub fn parse_collections_response(value: &Value) -> Result<Vec<String>, String> {
+    let result = value.get("result").unwrap_or(value);
+    let collections = result
+        .get("collections")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Qdrant collection listing response could not be parsed".to_string())?;
+    let mut names = Vec::with_capacity(collections.len());
+    for collection in collections {
+        let name = collection
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Qdrant collection listing response could not be parsed".to_string())?;
+        names.push(name.to_string());
+    }
+    Ok(names)
+}
+
+pub fn collection_dimension(value: &Value) -> Option<usize> {
+    let vectors = value
+        .get("result")?
+        .get("config")?
+        .get("params")?
+        .get("vectors")?;
+    dimension_from_vectors(vectors)
+}
+
+fn dimension_from_vectors(value: &Value) -> Option<usize> {
+    if let Some(size) = value.get("size").and_then(as_usize) {
+        return Some(size);
+    }
+    if let Some(object) = value.as_object() {
+        for (_, nested) in object {
+            if let Some(size) = nested.get("size").and_then(as_usize) {
+                return Some(size);
+            }
+        }
+    }
+    None
+}
+
+fn as_usize(value: &Value) -> Option<usize> {
+    if let Some(number) = value.as_u64() {
+        return usize::try_from(number).ok();
+    }
+    if let Some(number) = value.as_f64() {
+        if number.is_finite()
+            && number >= 0.0
+            && number.fract() == 0.0
+            && number <= usize::MAX as f64
+        {
+            return Some(number as usize);
+        }
+    }
+    None
+}
+
+fn percent_encode_segment(value: &str) -> String {
+    use std::fmt::Write as _;
+    let mut output = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                output.push(byte as char);
+            }
+            _ => {
+                let _ = write!(output, "%{:02X}", byte);
+            }
+        }
+    }
+    output
+}
+
+fn list_collections(
+    endpoint: &ragcore::config::ValidatedEndpoint,
+    timeout_secs: f64,
+) -> Result<Vec<String>, String> {
+    let url = format!("{}/collections", endpoint.url().trim_end_matches('/'));
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(request_timeout(timeout_secs))
+        .build()
+        .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+    let response = client
+        .get(&url)
+        .timeout(request_timeout(timeout_secs))
+        .send()
+        .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+    let status = response.status().as_u16();
+    if status >= 400 {
+        return Err(format!("Qdrant collection listing failed: HTTP {status}"));
+    }
+    let text = response
+        .text()
+        .map_err(|_| "Qdrant 応答の読み取りに失敗しました".to_string())?;
+    if text.trim().is_empty() {
+        return Err("Qdrant collection listing response could not be parsed".to_string());
+    }
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|_| "Qdrant collection listing response could not be parsed".to_string())?;
+    parse_collections_response(&value)
+}
+
+fn fetch_collection(
+    endpoint: &ragcore::config::ValidatedEndpoint,
+    collection: &str,
+    timeout_secs: f64,
+) -> Result<Option<Value>, String> {
+    let url = format!(
+        "{}/collections/{}",
+        endpoint.url().trim_end_matches('/'),
+        percent_encode_segment(collection)
+    );
+    let client = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(request_timeout(timeout_secs))
+        .build()
+        .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+    let response = client
+        .get(&url)
+        .timeout(request_timeout(timeout_secs))
+        .send()
+        .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+    let status = response.status().as_u16();
+    if status == 404 {
+        return Ok(None);
+    }
+    if status >= 400 {
+        return Err(format!("Qdrant collection check failed: HTTP {status}"));
+    }
+    let text = response
+        .text()
+        .map_err(|_| "Qdrant 応答の読み取りに失敗しました".to_string())?;
+    if text.trim().is_empty() {
+        return Err("Qdrant collection response could not be parsed".to_string());
+    }
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|_| "Qdrant collection response could not be parsed".to_string())?;
+    Ok(Some(value))
+}
+
+fn request_timeout(secs: f64) -> std::time::Duration {
+    use std::time::Duration;
+    if secs.is_finite() && secs > 0.0 && secs <= 86_400.0 {
+        Duration::from_secs_f64(secs)
+    } else {
+        Duration::from_secs_f64(300.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn make_check_preserves_fields() {
+        let check = make_check("config", "ok", "message", "suggestion");
+        assert_eq!(check.name, "config");
+        assert_eq!(check.status, "ok");
+        assert_eq!(check.message, "message");
+        assert_eq!(check.suggestion, "suggestion");
+    }
+
+    #[test]
+    fn exit_code_is_one_when_any_check_errors() {
+        let checks = vec![
+            make_check("config", "ok", "ok", "none"),
+            make_check("corpus", "error", "missing", "fix"),
+        ];
+        assert_eq!(exit_code(&checks), 1);
+        assert!(has_error(&checks));
+    }
+
+    #[test]
+    fn exit_code_is_zero_without_errors() {
+        let checks = vec![
+            make_check("config", "ok", "ok", "none"),
+            make_check("corpus", "skip", "skipped", "none"),
+        ];
+        assert_eq!(exit_code(&checks), 0);
+        assert!(!has_error(&checks));
+    }
+
+    #[test]
+    fn parse_collections_response_reads_names() {
+        let value = json!({
+            "result": {
+                "collections": [
+                    { "name": "rag_poc_docs" },
+                    { "name": "other" }
+                ]
+            }
+        });
+        assert_eq!(
+            parse_collections_response(&value).unwrap(),
+            vec!["rag_poc_docs".to_string(), "other".to_string()]
+        );
+    }
+
+    #[test]
+    fn parse_collections_response_rejects_missing_collections() {
+        let value = json!({ "result": {} });
+        assert!(parse_collections_response(&value).is_err());
+    }
+
+    #[test]
+    fn collection_dimension_reads_unnamed_vector_size() {
+        let value = json!({
+            "result": {
+                "config": {
+                    "params": {
+                        "vectors": {
+                            "size": 1536,
+                            "distance": "Cosine"
+                        }
+                    }
+                }
+            }
+        });
+        assert_eq!(collection_dimension(&value), Some(1536));
+    }
+
+    #[test]
+    fn collection_dimension_reads_named_vector_size() {
+        let value = json!({
+            "result": {
+                "config": {
+                    "params": {
+                        "vectors": {
+                            "text": { "size": 768, "distance": "Cosine" }
+                        }
+                    }
+                }
+            }
+        });
+        assert_eq!(collection_dimension(&value), Some(768));
+    }
+
+    #[test]
+    fn collection_dimension_returns_none_for_missing_size() {
+        let value = json!({
+            "result": {
+                "config": {
+                    "params": {
+                        "vectors": { "distance": "Cosine" }
+                    }
+                }
+            }
+        });
+        assert_eq!(collection_dimension(&value), None);
+    }
+}

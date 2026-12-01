@@ -590,7 +590,11 @@ impl Config {
             );
         };
         if dim != self.vector_size {
-            return Err("RAG_VECTOR_SIZE does not match cloud embedding dimension".to_string());
+            // どちらをいくつに合わせるかが分かる文言にする（秘密値は出さない）。
+            return Err(format!(
+                "RAG_VECTOR_SIZE ({}) must equal the cloud embedding dimension ({}); set RAG_VECTOR_SIZE={} or change RAG_CLOUD_EMBED_MODEL",
+                self.vector_size, dim, dim
+            ));
         }
         if self.cloud.api_key.is_none() {
             let name = self.cloud.api_key_name.unwrap_or("OPENCODE_GO_API_KEY");
@@ -692,6 +696,20 @@ mod tests {
 
         config.cloud.api_key = Some("dummy-test-key".to_string());
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn dimension_mismatch_message_names_both_values() {
+        let mut config = base();
+        config.cloud.enabled = true;
+        config.cloud.embed_model = "text-embedding-3-small".to_string();
+        config.cloud.api_key = Some("dummy-test-key".to_string());
+        config.vector_size = 512;
+        let err = config.validate().expect_err("mismatch is rejected");
+        assert!(err.contains("RAG_VECTOR_SIZE (512)"));
+        assert!(err.contains("cloud embedding dimension (1536)"));
+        assert!(err.contains("set RAG_VECTOR_SIZE=1536"));
+        assert!(!err.contains("dummy-test-key"));
     }
 
     #[test]

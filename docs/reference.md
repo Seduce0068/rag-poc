@@ -119,6 +119,22 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 `evaluate` は simple と held-out の全クエリを 4 モードで 1 回ずつ検索する。
 旧 Python 実装固有の評価オプション、複数回計測、回答生成の成果物保存には対応しない。
 
+`doctor`:
+
+設定・コーパス・Qdrant・コレクション・クラウド設定を読み取り専用で検査し、
+JSON を標準出力へ返す。オプションはない。
+
+| 検査 | 内容 |
+| --- | --- |
+| `config` | `Config::from_env()` と `validate()` が通るか |
+| `corpus` | 解決後のコーパスディレクトリが存在するか |
+| `qdrant` | Qdrant へ接続しコレクション一覧が取れるか |
+| `collection` | 対象コレクションの有無とベクトル次元が `RAG_VECTOR_SIZE` と一致するか |
+| `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
+
+`status` は `ok` / `error` / `skip`。1 つでも `error` があれば終了コード 1 を返す。
+`suggestion` には次に何をすれば直るかだけを書き、秘密値・URL 全体・レスポンス本文は含めない。
+
 ## 設定（環境変数）
 
 `ragcore/src/config.rs` の既定値は次のとおり。必要なら環境変数で上書きする。

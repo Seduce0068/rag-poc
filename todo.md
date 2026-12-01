@@ -21,11 +21,8 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **次元の一元化（`RAG_VECTOR_SIZE` を正とする）** — `config.rs:535-542` / design / 不一致時の文言に「どちらをいくつに」を出す
-
 ### 優先度: 中
 
-- [ ] **`ragcore doctor` を追加** — `main.rs` / design / 設定・接続・次元・コレクション整合を JSON で返し、直し方を示す
 - [ ] **`ragcore init --preset` で `.env` を生成** — `main.rs` / design / 秘密は `<SET_ME>` プレースホルダのみ
 - [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
 - [ ] **`query --format jsonl|markdown` とスコア内訳を追加** — `main.rs`, `query.rs` / design / 既存 hits スキーマは不変
@@ -39,6 +36,7 @@ status: draft
 
 ## 完了
 
+- [x] `ragcore doctor`（config/corpus/qdrant/collection/cloud を JSON 診断）と次元不一致の文言改善（207 + 8 tests）
 - [x] `RAG_PRESET`（gemini / opencode-go / nvidia）と README のクラウド手順を実態に合わせて再構成（206 tests）
 - [x] 既定コーパスを `corpus-subset` へ変更・429 バックオフにジッタ追加・質問長エラーに上限値（203 tests）
 - [x] markdownlint を CI ゲートへ追加（`extra_gates` + pre-commit、CI success で確認済み）
