@@ -20,31 +20,93 @@ stale_after: "2027-02-28T00:00:00+09:00"
 
 ## まず動かす
 
-リポジトリルートで次を実行する（Kubuntu 想定）。
-別ターミナルで llama-server を起動しておく（Ruri の GGUF を使う例）。
+リポジトリルートで実行する（Kubuntu 想定）。前提・最小 env・コマンド例・よくある失敗を
+シナリオ別に示す。env 名は `docs/reference.md` を正とする。
+
+### シナリオ 1: ローカル完結（llama-server が embed と chat の両方を提供）
+
+**前提**: Rust toolchain、llama-server（埋め込み + chat 両対応の GGUF）、Qdrant が
+ローカル起動済み。
+
+**最小 env**:
 
 ```bash
-llama-server -m ~/models/ruri-F16.gguf --embedding --port 8090 --host 127.0.0.1 -ngl 0 -c 512
-```
-
-```bash
-cargo build --manifest-path ragcore/Cargo.toml
 export RAG_CORPUS_DIR=corpus-subset
 export LLAMA_SERVER_URL=http://127.0.0.1:8090
+export LLAMA_CHAT_URL=http://127.0.0.1:8090
 export QDRANT_URL=http://127.0.0.1:6333
 export EMBED_MODEL=kun432/cl-nagoya-ruri-base
+export CHAT_MODEL=qwen2.5:3b
 export RAG_VECTOR_SIZE=768
 export CHUNK_SIZE=300
 export CHUNK_OVERLAP=50
 export RAG_EMBED_PREFIX_QUERY='クエリ: '
 export RAG_EMBED_PREFIX_PASSAGE='文章: '
+```
 
+**コマンド例**:
+
+```bash
+llama-server -m ~/models/ruri-F16.gguf --embedding --port 8090 --host 127.0.0.1 -ngl 0 -c 512
+cargo build --manifest-path ragcore/Cargo.toml
 ragcore/target/debug/ragcore ingest \
   --corpus-dir "$RAG_CORPUS_DIR" \
   --collection knowledge_rust
 ragcore/target/debug/ragcore query 'Pin<&mut Self> が必要な理由は？' \
   --mode hybrid --json
 ```
+
+**よくある失敗**:
+
+- `answer_error` → chat 未設定（`LLAMA_CHAT_URL` / `LLAMA_SERVER_URL` が chat 非対応）
+- 次元不一致 → `RAG_VECTOR_SIZE` を埋め込みモデルの次元に合わせる
+
+### シナリオ 2: フルクラウド（`RAG_CLOUD_ENABLED=1`、OpenAI 互換エンドポイント）
+
+**前提**: Rust toolchain、Qdrant（ローカルまたは許可済みリモート）、クラウドの API キー。
+埋め込みと chat の両方がクラウド経路になる。
+
+**重要な制約**: `RAG_CLOUD_CHAT_ENABLED=1` は `RAG_CLOUD_ENABLED=1` を要求し、
+`RAG_CLOUD_ENABLED=1` は埋め込みもクラウドへ切り替える。したがって
+「ローカル埋め込み + クラウド chat」の構成は未対応である。
+また OpenCode Go は埋め込みモデルを収録していないため、埋め込みは
+Gemini / NVIDIA NIM / その他の OpenAI 互換 API を使う。
+
+**最小 env**（Gemini の例。`RAG_PRESET=gemini` で接続先と input_type を省略できる）:
+
+```bash
+export RAG_CORPUS_DIR=corpus-subset
+export QDRANT_URL=http://127.0.0.1:6333
+export RAG_VECTOR_SIZE=3072
+export CHUNK_SIZE=800
+export CHUNK_OVERLAP=100
+export RAG_CLOUD_ENABLED=1
+export RAG_CLOUD_CHAT_ENABLED=1
+export RAG_PRESET=gemini
+export RAG_CLOUD_EMBED_MODEL=gemini-embedding-2
+export RAG_CLOUD_EMBED_DIMENSION=3072
+export RAG_CLOUD_MODEL=deepseek-v4.1-flash
+export OPENCODE_GO_API_KEY=<SET_ME>
+export RAG_ALLOW_REMOTE_ENDPOINTS=1
+export RAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com
+```
+
+**コマンド例**:
+
+```bash
+cargo build --manifest-path ragcore/Cargo.toml
+ragcore/target/debug/ragcore ingest \
+  --corpus-dir "$RAG_CORPUS_DIR" \
+  --collection knowledge_rust
+ragcore/target/debug/ragcore query 'Pin<&mut Self> が必要な理由は？' \
+  --mode hybrid --json
+```
+
+**よくある失敗**:
+
+- `answer_error` → `RAG_CLOUD_CHAT_ENABLED=1` 未設定、または API キー未設定
+- 次元不一致 → `RAG_VECTOR_SIZE` と `RAG_CLOUD_EMBED_DIMENSION` を実次元に揃える
+- 429 → 無料枠のレート制限。時間を置くか、入力チャンクを分割して再実行する
 
 ## 目的
 

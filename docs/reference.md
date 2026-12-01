@@ -158,9 +158,10 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `CHUNK_OVERLAP` | `100` | 文字。`CHUNK_SIZE` より小さい値が必要 |
 | `RAG_TOP_K` | `10` | 件。`evaluate` は `max(RAG_TOP_K, 10)` を取得深度に使う |
 | `RAG_RERANK_MAX_DOCS` | `5` | 件。`0` も整数として許容される |
-| `RAG_RERANK_PROMPT_STYLE` | `strict` | `legacy` のみ別様式。未知値・空文字は `strict` |
+| `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |
 | `RAG_QUESTION_MAX_CHARS` | `2000` | 文字。`query` CLI が超過を拒否する |
 | `RAG_KEYWORD_NGRAM` | `0` | `1` で日本語の 2-gram を keyword term に追加（opt-in）。既定は現行契約 |
+| `RAG_PRESET` | 未設定 | `gemini` / `opencode-go` / `nvidia`。クラウド接続先と `input_type` の既定を埋める（個別 env が優先） |
 | `RAG_CLOUD_INPUT_TYPE_QUERY` | 未設定 | 埋め込み要求の `input_type`（検索クエリ側）。未設定ならキーを送らない |
 | `RAG_CLOUD_INPUT_TYPE_PASSAGE` | 未設定 | 埋め込み要求の `input_type`（投入文書側）。未設定ならキーを送らない |
 | `RAG_EMBED_PREFIX_QUERY` | Ruri 系は `クエリ:` の末尾に半角空白1つ、それ以外は空 | 質問への prefix |

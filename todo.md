@@ -21,14 +21,12 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **プロバイダプリセット `RAG_PRESET` を追加** — `config.rs:263-283` / design / 個別 env が優先、既存 203 テスト不変
 - [ ] **次元の一元化（`RAG_VECTOR_SIZE` を正とする）** — `config.rs:535-542` / design / 不一致時の文言に「どちらをいくつに」を出す
 
 ### 優先度: 中
 
 - [ ] **`ragcore doctor` を追加** — `main.rs` / design / 設定・接続・次元・コレクション整合を JSON で返し、直し方を示す
 - [ ] **`ragcore init --preset` で `.env` を生成** — `main.rs` / design / 秘密は `<SET_ME>` プレースホルダのみ
-- [ ] **README を 3 シナリオ（埋め込みのみ / chat 込み / フルクラウド）に再構成** — `README.md` / design
 - [ ] **設定エラー文言に「何を設定すれば直るか」を統一** — `config.rs`, `main.rs` / design
 - [ ] **`query --format jsonl|markdown` とスコア内訳を追加** — `main.rs`, `query.rs` / design / 既存 hits スキーマは不変
 - [ ] **引用の構造化（`citations: [{index,source}]`）** — `query.rs` / design / `answer` は維持
@@ -41,6 +39,7 @@ status: draft
 
 ## 完了
 
+- [x] `RAG_PRESET`（gemini / opencode-go / nvidia）と README のクラウド手順を実態に合わせて再構成（206 tests）
 - [x] 既定コーパスを `corpus-subset` へ変更・429 バックオフにジッタ追加・質問長エラーに上限値（203 tests）
 - [x] markdownlint を CI ゲートへ追加（`extra_gates` + pre-commit、CI success で確認済み）
 - [x] keyword 検索の日本語 2-gram を opt-in で追加（`RAG_KEYWORD_NGRAM`）

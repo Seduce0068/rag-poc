@@ -99,6 +99,36 @@ pub struct Config {
     pub cloud: CloudConfig,
 }
 
+/// `RAG_PRESET` の既知値が埋める既定値（純粋関数・env を読まない）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PresetDefaults {
+    pub base_url: &'static str,
+    pub input_type_query: Option<&'static str>,
+    pub input_type_passage: Option<&'static str>,
+}
+
+/// プリセット名から既定値を解決する。未知・空は `None`。
+pub fn preset_defaults(name: &str) -> Option<PresetDefaults> {
+    match name.trim() {
+        "gemini" => Some(PresetDefaults {
+            base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+            input_type_query: None,
+            input_type_passage: None,
+        }),
+        "opencode-go" => Some(PresetDefaults {
+            base_url: "https://opencode.ai/inference/go/openai/v1",
+            input_type_query: None,
+            input_type_passage: None,
+        }),
+        "nvidia" => Some(PresetDefaults {
+            base_url: "https://integrate.api.nvidia.com/v1",
+            input_type_query: Some("query"),
+            input_type_passage: Some("passage"),
+        }),
+        _ => None,
+    }
+}
+
 fn env_str(name: &str, default: &str) -> String {
     env::var(name).unwrap_or_else(|_| default.to_string())
 }
@@ -246,6 +276,20 @@ impl Config {
         let llama_server_url = env_str("LLAMA_SERVER_URL", "http://127.0.0.1:8090");
         let llama_chat_url = env_str("LLAMA_CHAT_URL", &llama_server_url);
         let embed_model = env_str("EMBED_MODEL", "qwen2.5:3b");
+        // RAG_PRESET: クラウド埋め込みの接続先 / input_type の既定値を埋める。
+        // 個別 env が設定されている場合はそちらが優先される。
+        let rag_preset = env::var("RAG_PRESET")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        let preset = rag_preset.as_deref().and_then(preset_defaults);
+        let preset_base_url = preset.map(|value| value.base_url);
+        let preset_input_type_query = preset
+            .and_then(|value| value.input_type_query)
+            .map(str::to_string);
+        let preset_input_type_passage = preset
+            .and_then(|value| value.input_type_passage)
+            .map(str::to_string);
         let (default_query, default_passage) = if embed_model.to_lowercase().contains("ruri") {
             ("クエリ: ", "文章: ")
         } else {
@@ -263,10 +307,10 @@ impl Config {
         let cloud = CloudConfig {
             enabled: env_flag("RAG_CLOUD_ENABLED"),
             chat_enabled: env_flag("RAG_CLOUD_CHAT_ENABLED"),
-            base_url: env_str(
-                "RAG_CLOUD_BASE_URL",
-                "https://opencode.ai/inference/go/openai/v1",
-            ),
+            // 空文字は未設定として扱い、プリセット → 既定の順でフォールバックする。
+            base_url: env_opt_token("RAG_CLOUD_BASE_URL")
+                .or_else(|| preset_base_url.map(str::to_string))
+                .unwrap_or_else(|| "https://opencode.ai/inference/go/openai/v1".to_string()),
             embed_model: env_str("RAG_CLOUD_EMBED_MODEL", ""),
             embed_dimension: env_usize_opt("RAG_CLOUD_EMBED_DIMENSION")?
                 .or(env_usize_opt("RAG_CLOUD_DIMENSIONS")?),
@@ -278,8 +322,10 @@ impl Config {
                 Ok(value) if !value.trim().is_empty() => Some(value.trim().to_string()),
                 _ => None,
             },
-            input_type_query: env_opt_token("RAG_CLOUD_INPUT_TYPE_QUERY"),
-            input_type_passage: env_opt_token("RAG_CLOUD_INPUT_TYPE_PASSAGE"),
+            input_type_query: env_opt_token("RAG_CLOUD_INPUT_TYPE_QUERY")
+                .or(preset_input_type_query),
+            input_type_passage: env_opt_token("RAG_CLOUD_INPUT_TYPE_PASSAGE")
+                .or(preset_input_type_passage),
         };
 
         let config = Self {
@@ -436,6 +482,12 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if let Ok(value) = env::var("RAG_PRESET") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() && preset_defaults(trimmed).is_none() {
+                return Err("RAG_PRESET must be a known preset".to_string());
+            }
+        }
         if let Some(format) = &self.cloud.encoding_format {
             if format != "base64" && format != "float" {
                 return Err(
@@ -968,6 +1020,33 @@ mod tests {
         let err = config.validate().expect_err("space is rejected");
         assert!(err.contains("RAG_CLOUD_INPUT_TYPE_QUERY"));
         assert!(!err.contains("bad value"));
+    }
+
+    #[test]
+    fn preset_defaults_are_known_only() {
+        assert!(preset_defaults("gemini").is_some());
+        assert!(preset_defaults("opencode-go").is_some());
+        assert!(preset_defaults("nvidia").is_some());
+        assert!(preset_defaults("").is_none());
+        assert!(preset_defaults("unknown").is_none());
+    }
+
+    #[test]
+    fn preset_nvidia_sets_both_input_types() {
+        let preset = preset_defaults("nvidia").expect("known preset");
+        assert_eq!(preset.input_type_query, Some("query"));
+        assert_eq!(preset.input_type_passage, Some("passage"));
+        assert!(preset.base_url.contains("integrate.api.nvidia.com"));
+    }
+
+    #[test]
+    fn preset_gemini_has_no_input_type() {
+        let preset = preset_defaults("gemini").expect("known preset");
+        assert!(preset.input_type_query.is_none());
+        assert!(preset.input_type_passage.is_none());
+        assert!(preset
+            .base_url
+            .contains("generativelanguage.googleapis.com"));
     }
 
     #[test]
