@@ -84,6 +84,20 @@ enum Command {
         #[arg(long, default_value = "json")]
         format: String,
     },
+    /// 既存コーパスから qrels のスケルトンを生成する
+    GenQrels {
+        #[arg(long, env = "RAG_CORPUS_DIR")]
+        corpus_dir: Option<String>,
+        /// 出力先
+        #[arg(long)]
+        output: String,
+        /// 生成する heldout クエリの上限
+        #[arg(long, default_value_t = 20)]
+        heldout_limit: usize,
+        /// 既存ファイルを上書きする
+        #[arg(long)]
+        force: bool,
+    },
     /// プリセットから .env を生成する
     Init {
         /// gemini / opencode-go / nvidia / local
@@ -110,6 +124,45 @@ pub fn preset_env(preset: &str) -> Result<String, String> {
         _ => return Err("unknown preset for init: use local | gemini | nvidia | opencode-go".to_string()),
     };
     Ok(body.to_string())
+}
+
+/// qrels のスケルトンを書き出す。
+fn run_gen_qrels(
+    config: &ragcore::config::Config,
+    output: &str,
+    heldout_limit: usize,
+    force: bool,
+) -> Result<(), String> {
+    if heldout_limit == 0 {
+        return Err("--heldout-limit must be positive".to_string());
+    }
+    let path = std::path::Path::new(output);
+    if path.exists() && !force {
+        return Err(format!(
+            "{output} already exists; pass --force to overwrite"
+        ));
+    }
+    let root = config.resolve_corpus_dir(&config.corpus_dir)?;
+    let files = ragcore::ingest::collect_markdown(&root)?;
+    let names: Vec<String> = files
+        .iter()
+        .filter_map(|file| {
+            file.strip_prefix(&root)
+                .ok()
+                .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    let skeleton = ragcore::evaluate::qrels_skeleton(&names, heldout_limit);
+    let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
+    std::fs::write(path, format!("{text}\n")).map_err(|_| format!("failed to write {output}"))?;
+    println!(
+        "wrote {output} with {} heldout entries; fill <FILL_QUERY> and <FILL_TERM>",
+        skeleton["heldout_queries"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(0)
+    );
+    Ok(())
 }
 
 /// `.env` を生成する。既存ファイルは `force` が無い限り上書きしない。
@@ -206,7 +259,15 @@ fn main() {
     let first = args.get(1).map(String::as_str).unwrap_or_default();
     let is_cli = matches!(
         first,
-        "ingest" | "query" | "evaluate" | "doctor" | "init" | "--help" | "-h" | "help"
+        "ingest"
+            | "query"
+            | "evaluate"
+            | "doctor"
+            | "init"
+            | "gen-qrels"
+            | "--help"
+            | "-h"
+            | "help"
     );
     if is_cli {
         match Cli::try_parse() {
@@ -609,6 +670,17 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
             }
             Ok(())
+        }
+        Command::GenQrels {
+            corpus_dir,
+            output,
+            heldout_limit,
+            force,
+        } => {
+            if let Some(dir) = corpus_dir {
+                config.corpus_dir = std::path::PathBuf::from(dir);
+            }
+            run_gen_qrels(&config, &output, heldout_limit, force)
         }
         Command::Evaluate {
             qrels,

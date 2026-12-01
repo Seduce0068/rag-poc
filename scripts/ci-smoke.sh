@@ -12,6 +12,7 @@ cargo build --manifest-path ragcore/Cargo.toml --locked
 "$BIN" evaluate --help
 "$BIN" doctor --help
 "$BIN" init --help
+"$BIN" gen-qrels --help
 
 # 再実行しても通るよう、生成物を先に消す。
 rm -f /tmp/ragcore-ci.env

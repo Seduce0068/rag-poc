@@ -137,6 +137,19 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 `evaluate` は simple と held-out の全クエリを 4 モードで 1 回ずつ検索する。
 旧 Python 実装固有の評価オプション、複数回計測、回答生成の成果物保存には対応しない。
 
+`gen-qrels`:
+
+既存コーパスから qrels のスケルトンを生成する。`relevant_sources` はコーパス内の
+Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM>` の
+プレースホルダを置く。生成物は `doctor --qrels` を通過する。
+
+| オプション | 動作 |
+| --- | --- |
+| `--corpus-dir DIR` | 対象コーパス（既定 `RAG_CORPUS_DIR`） |
+| `--output PATH` | 必須の出力先 |
+| `--heldout-limit N` | 生成する heldout エントリの上限（既定 20） |
+| `--force` | 既存ファイルを上書きする |
+
 `init`:
 
 `.env` をプリセットから生成する。認証情報は `<SET_ME>` プレースホルダだけを書き、

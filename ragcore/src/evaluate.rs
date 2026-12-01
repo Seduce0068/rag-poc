@@ -770,6 +770,42 @@ pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<Str
         .collect()
 }
 
+/// qrels のスケルトンを組み立てる（純粋関数）。
+///
+/// `names` はコーパス内の Markdown の相対パス。heldout は 1 ファイル 1 クエリで作り、
+/// `relevant_sources` を事前に埋めておく。query / expected は `<FILL_...>` のプレースホルダ。
+pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
+    let simple = json!({
+        "query": "<FILL_QUERY>",
+        "expected": ["<FILL_TERM>"],
+    });
+    let mut seen = std::collections::HashSet::new();
+    let heldout: Vec<Value> = names
+        .iter()
+        .filter(|name| seen.insert((*name).clone()))
+        .take(heldout_limit)
+        .map(|name| {
+            let id = name
+                .rsplit('/')
+                .next()
+                .unwrap_or(name)
+                .trim_end_matches(".md")
+                .to_string();
+            json!({
+                "id": id,
+                "query": "<FILL_QUERY>",
+                "expected": ["<FILL_TERM>"],
+                "relevant_sources": [name],
+            })
+        })
+        .collect();
+    json!({
+        "schema_version": 1,
+        "simple_queries": [simple],
+        "heldout_queries": heldout,
+    })
+}
+
 /// qrels ファイルを単独で検証する（doctor から使う）。
 pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
     let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
@@ -1264,6 +1300,22 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary file was left behind");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn qrels_skeleton_prefills_relevant_sources() {
+        let names = vec![
+            "a/one.md".to_string(),
+            "a/one.md".to_string(),
+            "b/two.md".to_string(),
+        ];
+        let skeleton = qrels_skeleton(&names, 10);
+        assert_eq!(skeleton["schema_version"], json!(1));
+        assert_eq!(skeleton["simple_queries"].as_array().unwrap().len(), 1);
+        let heldout = skeleton["heldout_queries"].as_array().unwrap();
+        assert_eq!(heldout.len(), 2);
+        assert_eq!(heldout[0]["id"], json!("one"));
+        assert_eq!(heldout[0]["relevant_sources"], json!(["a/one.md"]));
     }
 
     #[test]

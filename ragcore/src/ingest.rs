@@ -700,7 +700,7 @@ fn heading_text(line: &str) -> &str {
 /// （`gate.rs` の走査上限 diagnostics と同じ契約）。非コーパスディレクトリ
 /// （`.git` / `target` / `node_modules` / `__pycache__`）はサブツリーごとスキップする。
 /// symlink は従来どおり追わない。
-fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     // (ディレクトリ, 深さ) をスタックに積む。ルートの深さは 0。
     let mut stack = vec![(root.to_path_buf(), 0u32)];

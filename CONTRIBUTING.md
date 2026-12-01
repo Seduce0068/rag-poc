@@ -95,3 +95,18 @@ git -c user.name=dsh-agent \
 - [SECURITY.md](SECURITY.md) — 脆弱性の報告先と対応方針
 - [README.md](README.md) — セットアップ・使い方
 - `docs/` — 旧 Python 実装の設計・実測資料（履歴アーカイブ）
+
+## 後片付け
+
+検証で作った一時物はコミットしない。作業後に次を実行する。
+
+```bash
+# 検証用コーパス・チェックポイント（追跡対象外）
+rm -rf ragcore/target/prune-corpus ragcore/target/nim-422 ragcore/target/nim-corpus
+rm -f ragcore/target/ingest-checkpoint.json
+# /tmp に残した生成物
+rm -f /tmp/ragcore-ci.env /tmp/ragcore-init-test.env /tmp/qrels-gen.json
+```
+
+Qdrant に残した検証用コレクションは `doctor` の `collections` チェックで確認できる。
+削除する場合は Qdrant の API（`DELETE /collections/<name>`）を明示的に実行する。

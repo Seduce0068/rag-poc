@@ -25,11 +25,10 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **qrels スケルトン生成（`gen-qrels`）** — `main.rs`, `evaluate.rs` / discovery / 既存は `--force` なしで拒否
-- [ ] **検証用残骸の掃除手順** — `CONTRIBUTING.md` / discovery / target 配下の ad-hoc と /tmp の env
-
 ## 完了
 
+- [x] `gen-qrels`（コーパスから qrels 雛形を生成、`doctor --qrels` を通過、6 エントリを実測）
+- [x] 後片付け手順を CONTRIBUTING に追加
 - [x] ingest の差分削除（`RAG_INGEST_PRUNE`、削除ファイル 12 chunk を実測で prune、truncated 時は fail-close）
 - [x] `doctor --format text`（`[status] name: message` + エラー時の hint）
 - [x] CI とローカルの煙テストを `scripts/ci-smoke.sh` に一本化（冪等）
