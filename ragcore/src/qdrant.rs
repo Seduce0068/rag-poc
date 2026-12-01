@@ -483,6 +483,8 @@ mod tests {
                 api_key: None,
                 api_key_name: None,
                 encoding_format: None,
+                input_type_query: None,
+                input_type_passage: None,
             },
         }
     }

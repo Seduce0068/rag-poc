@@ -192,6 +192,21 @@ fn current_keys(points: &[Value]) -> HashSet<String> {
 }
 
 /// チェックポイントの既定パス。リポジトリ内の `ragcore/target/` 配下に置き、
+/// 空本文の point を除去し、除去件数を返す（クラウド経路のみ使用）。
+///
+/// 見出しのみのセクションは旧 Python 契約で空チャンクを保持するが、
+/// クラウド埋め込み API は空入力を 400 で拒否するため、情報を持たない
+/// 空チャンクだけを投入対象から外す。ローカル経路の挙動は変更しない。
+fn drop_blank_points(points: &mut Vec<Value>) -> usize {
+    let before = points.len();
+    points.retain(|point| {
+        point["payload"]["text"]
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty())
+    });
+    before - points.len()
+}
+
 /// コーパス dir（外部 opt-in の可能性がある）には一切書き込まない。
 fn default_checkpoint_path() -> PathBuf {
     crate::config::repo_root()
@@ -216,6 +231,7 @@ fn embed_points(embedder: &Embedder, config: &Config, batch: &mut [Value]) -> Re
         &inputs,
         Some(&config.embed_prefix_passage),
         crate::embedder::validate_dim_for(config),
+        crate::embedder::EmbedRole::Passage,
     )?;
     if vectors.len() != batch.len() {
         return Err("embedded vector count mismatch".to_string());
@@ -865,7 +881,20 @@ pub fn run_with_checkpoint(
             config.chunk_overlap,
         )?);
     }
-    eprintln!("[ingest] files={} chunks={}", files.len(), points.len());
+    // 見出しのみのセクションは旧 Python 契約で空チャンクを保持するが、
+    // クラウド埋め込み API は空入力を 400 で拒否する（ローカルは許容）。
+    // クラウド経路に限り、情報を持たない空チャンクを投入対象から外す。
+    let dropped_blank = if crate::embedder::use_cloud_embedder(config) {
+        drop_blank_points(&mut points)
+    } else {
+        0
+    };
+    eprintln!(
+        "[ingest] files={} chunks={} blank_skipped={}",
+        files.len(),
+        points.len(),
+        dropped_blank
+    );
 
     let embedder = Embedder::from_config(config)?;
     let vector_size = resolved_vector_size(config);
@@ -1090,6 +1119,8 @@ mod tests {
                 enabled: false,
                 chat_enabled: false,
                 encoding_format: None,
+                input_type_query: None,
+                input_type_passage: None,
                 base_url: "https://opencode.ai/inference/go/openai/v1".to_string(),
                 embed_model: String::new(),
                 embed_dimension: None,
@@ -1113,6 +1144,21 @@ mod tests {
 
         config.cloud.embed_dimension = Some(4096);
         assert_eq!(resolved_vector_size(&config), 4096);
+    }
+
+    #[test]
+    fn drop_blank_points_removes_only_blank_texts() {
+        let mut points = vec![
+            json!({"payload": {"text": "keep"}}),
+            json!({"payload": {"text": ""}}),
+            json!({"payload": {"text": "   \n  "}}),
+            json!({"payload": {}}),
+            json!({"payload": {"text": "also keep"}}),
+        ];
+        assert_eq!(drop_blank_points(&mut points), 3);
+        assert_eq!(points.len(), 2);
+        assert_eq!(points[0]["payload"]["text"], json!("keep"));
+        assert_eq!(points[1]["payload"]["text"], json!("also keep"));
     }
 
     #[test]

@@ -14,6 +14,10 @@ pub struct CloudConfig {
     pub enabled: bool,
     pub chat_enabled: bool,
     pub encoding_format: Option<String>,
+    /// 埋め込み要求の `input_type`（query 側）。None ならキーを送らない。
+    pub input_type_query: Option<String>,
+    /// 埋め込み要求の `input_type`（passage 側）。None ならキーを送らない。
+    pub input_type_passage: Option<String>,
     pub base_url: String,
     pub embed_model: String,
     pub embed_dimension: Option<usize>,
@@ -29,6 +33,8 @@ impl std::fmt::Debug for CloudConfig {
             .field("enabled", &self.enabled)
             .field("chat_enabled", &self.chat_enabled)
             .field("encoding_format", &self.encoding_format)
+            .field("input_type_query", &self.input_type_query)
+            .field("input_type_passage", &self.input_type_passage)
             .field("base_url", &self.base_url)
             .field("embed_model", &self.embed_model)
             .field("embed_dimension", &self.embed_dimension)
@@ -99,6 +105,14 @@ fn env_str(name: &str, default: &str) -> String {
 
 fn env_flag(name: &str) -> bool {
     env::var(name).map(|v| v == "1").unwrap_or(false)
+}
+
+/// 空・未設定を `None` にする任意トークン（`RAG_CLOUD_INPUT_TYPE_*` 用）。
+fn env_opt_token(name: &str) -> Option<String> {
+    match env::var(name) {
+        Ok(value) if !value.trim().is_empty() => Some(value.trim().to_string()),
+        _ => None,
+    }
 }
 
 fn env_usize(name: &str, default: usize) -> Result<usize, String> {
@@ -264,6 +278,8 @@ impl Config {
                 Ok(value) if !value.trim().is_empty() => Some(value.trim().to_string()),
                 _ => None,
             },
+            input_type_query: env_opt_token("RAG_CLOUD_INPUT_TYPE_QUERY"),
+            input_type_passage: env_opt_token("RAG_CLOUD_INPUT_TYPE_PASSAGE"),
         };
 
         let config = Self {
@@ -428,6 +444,25 @@ impl Config {
                 );
             }
         }
+        for (name, value) in [
+            ("RAG_CLOUD_INPUT_TYPE_QUERY", &self.cloud.input_type_query),
+            (
+                "RAG_CLOUD_INPUT_TYPE_PASSAGE",
+                &self.cloud.input_type_passage,
+            ),
+        ] {
+            if let Some(token) = value {
+                if token.is_empty()
+                    || !token
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+                {
+                    return Err(format!(
+                        "{name} (input_type) must use only ASCII letters, digits, '_' or '-'"
+                    ));
+                }
+            }
+        }
         if self.collection.trim().is_empty() {
             return Err("RAG_COLLECTION (collection) must not be empty".to_string());
         }
@@ -522,6 +557,8 @@ mod tests {
             enabled: false,
             chat_enabled: false,
             encoding_format: None,
+            input_type_query: None,
+            input_type_passage: None,
             base_url: "https://opencode.ai/inference/go/openai/v1".to_string(),
             embed_model: String::new(),
             embed_dimension: None,
@@ -918,6 +955,19 @@ mod tests {
             Some(value) => env::set_var("RAG_INGEST_CHECKPOINT", value),
             None => env::remove_var("RAG_INGEST_CHECKPOINT"),
         }
+    }
+
+    #[test]
+    fn cloud_input_type_is_optional_and_validated() {
+        let mut config = base();
+        config.cloud.input_type_query = Some("query".to_string());
+        config.cloud.input_type_passage = Some("passage".to_string());
+        assert!(config.validate().is_ok());
+
+        config.cloud.input_type_query = Some("bad value".to_string());
+        let err = config.validate().expect_err("space is rejected");
+        assert!(err.contains("RAG_CLOUD_INPUT_TYPE_QUERY"));
+        assert!(!err.contains("bad value"));
     }
 
     #[test]

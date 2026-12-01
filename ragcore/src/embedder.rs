@@ -15,6 +15,15 @@ use crate::llama::LlamaClient;
 ///
 /// `CloudClient` は `LlamaClient` より大きいため `Box` で保持し、
 /// clippy の `large_enum_variant` を回避する。
+/// 埋め込みの用途。クラウド経路で `input_type` を切り替える。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmbedRole {
+    /// 検索クエリ側。
+    Query,
+    /// 投入する文書側。
+    Passage,
+}
+
 pub enum Embedder {
     Local(LlamaClient),
     Cloud(Box<CloudClient>),
@@ -64,12 +73,17 @@ impl Embedder {
         texts: &[&str],
         prefix: Option<&str>,
         validate_dim: Option<usize>,
+        role: EmbedRole,
     ) -> Result<Vec<Vec<f64>>, String> {
         let owned: Vec<String> = texts.iter().map(|text| (*text).to_string()).collect();
         match self {
             Self::Local(client) => client.embed(&owned, prefix.unwrap_or_default(), validate_dim),
             Self::Cloud(client) => {
-                let vectors = client.embed(&owned)?;
+                let input_type = match role {
+                    EmbedRole::Query => client.input_type_query(),
+                    EmbedRole::Passage => client.input_type_passage(),
+                };
+                let vectors = client.embed(&owned, input_type)?;
                 // `CloudClient` は設定由来の次元を既に検証している。呼び出し側が
                 // 明示的に次元を渡した場合のみ、追加の防御チェックを行う。
                 if validate_dim.is_some_and(|dim| vectors.iter().any(|vector| vector.len() != dim))
@@ -126,6 +140,8 @@ mod tests {
                 api_key: None,
                 api_key_name: None,
                 encoding_format: None,
+                input_type_query: None,
+                input_type_passage: None,
             },
         }
     }

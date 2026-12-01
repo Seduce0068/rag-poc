@@ -40,6 +40,8 @@ struct EmbeddingRequest<'a> {
     dimensions: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     encoding_format: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_type: Option<&'a str>,
 }
 
 fn build_request_body<'a>(
@@ -47,12 +49,14 @@ fn build_request_body<'a>(
     texts: &'a [String],
     dimensions: Option<usize>,
     encoding_format: Option<&'a str>,
+    input_type: Option<&'a str>,
 ) -> EmbeddingRequest<'a> {
     EmbeddingRequest {
         model,
         input: texts,
         dimensions,
         encoding_format,
+        input_type,
     }
 }
 
@@ -789,6 +793,8 @@ pub struct CloudClient {
     chat_model: String,
     dimensions: Option<usize>,
     encoding_format: Option<String>,
+    input_type_query: Option<String>,
+    input_type_passage: Option<String>,
     chat_enabled: bool,
     chat_timeout: Duration,
     api_key: String,
@@ -804,6 +810,8 @@ impl fmt::Debug for CloudClient {
             .field("chat_model", &self.chat_model)
             .field("dimensions", &self.dimensions)
             .field("encoding_format", &self.encoding_format)
+            .field("input_type_query", &self.input_type_query)
+            .field("input_type_passage", &self.input_type_passage)
             .field("chat_enabled", &self.chat_enabled)
             .field("usage", &self.usage)
             .field("last_attempts", &self.last_attempts())
@@ -848,6 +856,8 @@ impl CloudClient {
             chat_model: cloud.model.clone(),
             dimensions: config.cloud_embed_dimension(),
             encoding_format: cloud.encoding_format.clone(),
+            input_type_query: cloud.input_type_query.clone(),
+            input_type_passage: cloud.input_type_passage.clone(),
             chat_enabled: cloud.chat_enabled,
             chat_timeout: request_timeout(config.effective_answer_timeout()),
             api_key: api_key.to_string(),
@@ -860,14 +870,32 @@ impl CloudClient {
     ///
     /// `reqwest::Error` の `Display` は URL を含む可能性があるため、そのまま
     /// エラー文言にせず固定文言へ変換する。レスポンス本文も一切保持しない。
-    pub fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+    pub fn embed(
+        &self,
+        texts: &[String],
+        input_type: Option<&str>,
+    ) -> Result<Vec<Vec<f64>>, String> {
         self.usage.begin_request();
         self.call_state.begin();
-        let result = self.embed_inner(texts);
+        let result = self.embed_inner(texts, input_type);
         self.finish_call(result)
     }
 
-    fn embed_inner(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+    /// query 用 `input_type`（未設定なら `None`）。
+    pub fn input_type_query(&self) -> Option<&str> {
+        self.input_type_query.as_deref()
+    }
+
+    /// passage 用 `input_type`（未設定なら `None`）。
+    pub fn input_type_passage(&self) -> Option<&str> {
+        self.input_type_passage.as_deref()
+    }
+
+    fn embed_inner(
+        &self,
+        texts: &[String],
+        input_type: Option<&str>,
+    ) -> Result<Vec<Vec<f64>>, String> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
@@ -877,6 +905,7 @@ impl CloudClient {
             texts,
             self.dimensions,
             self.encoding_format.as_deref(),
+            input_type,
         );
         let mut failures = 0usize;
         loop {
@@ -1103,17 +1132,50 @@ mod tests {
                 api_key: Some("dummy-test-key".to_string()),
                 api_key_name: Some("DUMMY_KEY_ENV"),
                 encoding_format: None,
+                input_type_query: None,
+                input_type_passage: None,
             },
         }
+    }
+
+    #[test]
+    fn request_body_carries_input_type_only_when_set() {
+        let texts = vec!["one".to_string()];
+
+        let without =
+            serde_json::to_value(build_request_body("m", &texts, None, None, None)).expect("json");
+        assert!(without.get("input_type").is_none());
+
+        let query =
+            serde_json::to_value(build_request_body("m", &texts, None, None, Some("query")))
+                .expect("json");
+        assert_eq!(query["input_type"], json!("query"));
+
+        let passage =
+            serde_json::to_value(build_request_body("m", &texts, None, None, Some("passage")))
+                .expect("json");
+        assert_eq!(passage["input_type"], json!("passage"));
+    }
+
+    #[test]
+    fn client_exposes_configured_input_types_per_role() {
+        let client = CloudClient::from_config(&test_config()).expect("client");
+        assert!(client.input_type_query().is_none());
+        assert!(client.input_type_passage().is_none());
     }
 
     #[test]
     fn request_body_has_model_input_and_optional_dimensions() {
         let texts = vec!["first".to_string(), "second".to_string()];
 
-        let with_dim =
-            serde_json::to_value(build_request_body("embed-model", &texts, Some(3), None))
-                .expect("serializable request");
+        let with_dim = serde_json::to_value(build_request_body(
+            "embed-model",
+            &texts,
+            Some(3),
+            None,
+            None,
+        ))
+        .expect("serializable request");
         let object = with_dim.as_object().expect("request is an object");
         assert_eq!(object.len(), 3);
         assert_eq!(
@@ -1132,7 +1194,7 @@ mod tests {
         assert!(!object.contains_key("x-opencode-session"));
 
         let without_dim =
-            serde_json::to_value(build_request_body("embed-model", &texts, None, None))
+            serde_json::to_value(build_request_body("embed-model", &texts, None, None, None))
                 .expect("serializable request");
         let object = without_dim.as_object().expect("request is an object");
         assert_eq!(object.len(), 2);

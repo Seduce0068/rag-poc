@@ -21,7 +21,7 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **ragcore のクラウド埋め込みに `input_type` 対応を追加** — `cloud.rs` / console 接続先の埋め込みは `input_type` 必須のため、キーレス認証で end-to-end 実行できない
+- [ ] **Gemini の無料埋め込みを有効化（有効な API キー待ち）** — console google 接続は埋め込み非公開、ネイティブ鍵も無効。NVIDIA NIM 経路は実証済み
 
 ### 優先度: 中
 
@@ -34,6 +34,7 @@ status: draft
 
 ## 完了
 
+- [x] クラウド埋め込みの `input_type` 対応・空チャンク除外・console キーレスで e2e 実測（202 tests）
 - [x] クラウド実 API の usage 照合（キーレス認証で実測・`cloud.rs` に回帰テスト追加、198 tests）
 - [x] recreate 段階別失敗ログ・encoding_format・Qdrant scroll 上限の設定可能化（196 tests）
 - [x] evaluate への usage/レイテンシ/repeat 記録と check_eval_results のサイズ上限（194 tests）

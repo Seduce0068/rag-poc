@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::cloud::mask_error_message;
 use crate::cloud::CloudClient;
 use crate::config::Config;
-use crate::embedder::{validate_dim_for, Embedder};
+use crate::embedder::{validate_dim_for, EmbedRole, Embedder};
 // chat 経路（埋め込みではない）は従来どおり LlamaClient を直接使う。
 use crate::llama::LlamaClient;
 use crate::qdrant::QdrantClient;
@@ -45,6 +45,7 @@ fn dense_points(config: &Config, question: &str, top_k: usize) -> Result<Vec<Val
         &texts,
         Some(&config.embed_prefix_query),
         validate_dim_for(config),
+        EmbedRole::Query,
     )?;
     let vector = vectors.into_iter().next().ok_or("no embedding returned")?;
     let qdrant = QdrantClient::new(
@@ -461,6 +462,8 @@ mod tests {
                 api_key: None,
                 api_key_name: None,
                 encoding_format: None,
+                input_type_query: None,
+                input_type_passage: None,
             },
         }
     }

@@ -158,6 +158,27 @@ BYOK 経路では `cost` 自体が省略されるため、欠落を 0 として�
 
 実測形状は `cloud.rs` の `measured_console_usage_shape_is_tolerated` で回帰テスト化した。
 
+### 無料埋め込みモデルの実測（2026-12-01）
+
+OpenCode Console のキーレス認証は、Console に登録したプロバイダもまとめて使える。
+`opencode-console token` の Bearer トークンで console 接続先
+`https://opencode.ai/inference/custom/<conn_id>` の `/embeddings` を呼べる。
+
+- 実測で成功した無料埋め込み: `nvidia/nemotron-3.5-embed-1b`（2048 次元）、
+  `nvidia/nemotron-3.5-embed-8b`（4096 次元）。いずれも `input_type` 必須。
+- end-to-end 実測: 5 ファイル 66 チャンクを投入し、`hybrid-rerank` で検索・回答まで
+  成功（cloud chat は 1 回リトライ後に回復）。
+- Gemini 側: Console の google 接続は埋め込みモデルを公開しておらず
+  （`gemini-embedding-001` は unavailable、`gemini-embedding-2` は 404）、
+  ネイティブ API の鍵も無効だった。無料埋め込みは NVIDIA NIM 経路のみ実証済み。
+
+### 実測で見つけた不具合の修正
+
+クラウド埋め込み API は空入力を 400（`input[i] must not be blank or empty`）で
+拒否する。旧 Python 契約で見出しのみのセクションは空チャンクを保持するため、
+クラウド経路だけ空チャンクを投入対象から外す `drop_blank_points` を追加した
+（ローカル経路の挙動は不変）。
+
 ### 未完了
 
 ragcore の埋め込み経路は console 接続先を使えない。console の埋め込みモデルは
