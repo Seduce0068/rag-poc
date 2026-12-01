@@ -203,6 +203,25 @@ fn modified_matches(hit: &Value, threshold: &str) -> bool {
         .is_some_and(|modified| modified >= threshold)
 }
 
+/// `YYYY-MM-DD` 形式かつ実在する日付か（うるう年を含めて検証する）。
+fn valid_iso_date(value: &str) -> bool {
+    if !is_iso_date(value) {
+        return false;
+    }
+    let year: u32 = value[0..4].parse().unwrap_or(0);
+    let month: u32 = value[5..7].parse().unwrap_or(0);
+    let day: u32 = value[8..10].parse().unwrap_or(0);
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days_in_month).contains(&day)
+}
+
 /// `YYYY-MM-DD` 形式かどうか。
 fn is_iso_date(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -277,6 +296,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     question.chars().count(),
                     config.question_max_chars
                 ));
+            }
+            if let Some(threshold) = &modified_after {
+                if !valid_iso_date(threshold) {
+                    return Err(format!(
+                        "--modified-after must be a real date in YYYY-MM-DD form, got '{threshold}'"
+                    ));
+                }
             }
             let k = top_k.filter(|&value| value > 0).unwrap_or(config.top_k);
             let result = ragcore::query::search(&config, &question, &mode, k)?;
@@ -382,7 +408,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
                 other => {
                     return Err(format!(
-                        "unknown --format '{other}'; use text | json | jsonl | markdown"
+                        "unknown --format '{other}'; use text | json | jsonl | markdown | csv | tsv"
                     ))
                 }
             }
@@ -669,6 +695,15 @@ mod init_tests {
     fn tsv_field_flattens_separators() {
         assert_eq!(super::tsv_field("a\tb"), "a b");
         assert_eq!(super::tsv_field("a\nb"), "a b");
+    }
+
+    #[test]
+    fn valid_iso_date_rejects_impossible_dates() {
+        assert!(super::valid_iso_date("2026-12-01"));
+        assert!(super::valid_iso_date("2024-02-29"));
+        assert!(!super::valid_iso_date("2026-02-29"));
+        assert!(!super::valid_iso_date("2026-99-99"));
+        assert!(!super::valid_iso_date("2026-1-1"));
     }
 
     #[test]
