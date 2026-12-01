@@ -152,10 +152,29 @@ fn env_opt_token(name: &str) -> Option<String> {
 
 fn env_usize(name: &str, default: usize) -> Result<usize, String> {
     match env::var(name) {
+        // 空文字は「未設定」として既定値を使う（数値系の他の env と揃える）。
+        Ok(value) if value.trim().is_empty() => Ok(default),
         Ok(value) => value
+            .trim()
             .parse::<usize>()
             .map_err(|_| format!("{name} must be a non-negative integer")),
         Err(_) => Ok(default),
+    }
+}
+
+/// 既定が有効のフラグ（opt-out）。`0/false/no/off` だけを無効とし、
+/// それ以外の非空値は解釈できずエラーにする（`false` のつもりが有効になる事故を防ぐ）。
+fn env_opt_out_flag(name: &str) -> Result<bool, String> {
+    match env::var(name) {
+        Ok(value) if value.trim().is_empty() => Ok(true),
+        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
+            "0" | "false" | "no" | "off" => Ok(false),
+            "1" | "true" | "yes" | "on" => Ok(true),
+            _ => Err(format!(
+                "{name} must be one of 0/1/false/true/no/yes/off/on"
+            )),
+        },
+        Err(_) => Ok(true),
     }
 }
 
@@ -335,12 +354,8 @@ impl Config {
             allow_external_corpus: env_flag("RAG_ALLOW_EXTERNAL_CORPUS"),
             // bool なので validate() は不要（値が不正なら単に無効として扱う）。
             // 既定は有効（opt-out）。壊れたチェックポイントは ingest 側で fail-open。
-            ingest_checkpoint: env::var("RAG_INGEST_CHECKPOINT")
-                .map(|value| value.trim() != "0")
-                .unwrap_or(true),
-            ingest_prune: env::var("RAG_INGEST_PRUNE")
-                .map(|value| value.trim() != "0")
-                .unwrap_or(true),
+            ingest_checkpoint: env_opt_out_flag("RAG_INGEST_CHECKPOINT")?,
+            ingest_prune: env_opt_out_flag("RAG_INGEST_PRUNE")?,
             keyword_ngram: env_flag("RAG_KEYWORD_NGRAM"),
             chat_session_id: env_str("RAG_CHAT_SESSION_ID", "ragcore-session"),
             collection: env_str("RAG_COLLECTION", "rag_poc_docs"),
@@ -629,6 +644,11 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    /// 環境変数を書き換えるテスト同士が並列で衝突しないよう直列化する。
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
     use super::*;
 
     fn base_cloud() -> CloudConfig {
@@ -750,7 +770,34 @@ mod tests {
     }
 
     #[test]
+    fn opt_out_flags_parse_explicit_values() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let previous = env::var_os("RAG_INGEST_PRUNE");
+        for value in ["0", "false", "no", "off"] {
+            env::set_var("RAG_INGEST_PRUNE", value);
+            assert!(
+                !Config::from_env().unwrap().ingest_prune,
+                "{value} disables"
+            );
+        }
+        for value in ["1", "true", "yes", "on", ""] {
+            env::set_var("RAG_INGEST_PRUNE", value);
+            assert!(
+                Config::from_env().unwrap().ingest_prune,
+                "{value} keeps enabled"
+            );
+        }
+        env::set_var("RAG_INGEST_PRUNE", "abc");
+        assert!(Config::from_env().is_err());
+        match previous {
+            Some(value) => env::set_var("RAG_INGEST_PRUNE", value),
+            None => env::remove_var("RAG_INGEST_PRUNE"),
+        }
+    }
+
+    #[test]
     fn numeric_timeouts_fail_closed() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         let previous = env::var_os("RAG_CLOUD_TIMEOUT");
         env::set_var("RAG_CLOUD_TIMEOUT", "abc");
         assert!(Config::from_env().is_err());
@@ -1060,6 +1107,7 @@ mod tests {
 
     #[test]
     fn ingest_checkpoint_flag_defaults_on_and_can_be_disabled() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         // 既定（未設定）は有効、"0" で無効、"1" で有効。bool なので validate() は不要。
         let previous = env::var_os("RAG_INGEST_CHECKPOINT");
         env::remove_var("RAG_INGEST_CHECKPOINT");

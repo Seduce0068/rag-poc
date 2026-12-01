@@ -253,8 +253,8 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |
 | `RAG_QUESTION_MAX_CHARS` | `2000` | 文字。`query` CLI が超過を拒否する |
 | `RAG_KEYWORD_NGRAM` | `0` | `1` で日本語の 2-gram を keyword term に追加（opt-in）。既定は現行契約 |
-| `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0` で無効化。壊れたチェックポイントは無視して全量再投入する（fail-open） |
-| `RAG_INGEST_PRUNE` | 有効 | 既定で有効（opt-out）。`0` で無効化。コーパスから消えたファイルの chunk を削除する。コレクション一覧が上限で打ち切られた場合は削除しない（fail-close） |
+| `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。壊れたチェックポイントは無視して全量再投入する（fail-open） |
+| `RAG_INGEST_PRUNE` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。コーパスから消えたファイルの chunk を削除する。コレクション一覧が上限で打ち切られた場合は削除しない（fail-close） |
 | `RAG_EVAL_REPEAT` | `1` | `evaluate` の計測回数（1〜100 にクランプ） |
 | `RAG_PRESET` | 未設定 | `gemini` / `opencode-go` / `nvidia`。クラウド接続先と `input_type` の既定を埋める（個別 env が優先） |
 | `RAG_CLOUD_INPUT_TYPE_QUERY` | 未設定 | 埋め込み要求の `input_type`（検索クエリ側）。未設定ならキーを送らない |
@@ -292,6 +292,7 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 - クラウド埋め込みの期待次元は `RAG_CLOUD_EMBED_DIMENSION`、複数形、既知モデル表の順に解決する。既知値は `text-embedding-3-small=1536` / `qwen3-embedding-8b=4096` / `gemini-embedding-2=3072`。解決値と `RAG_VECTOR_SIZE` が一致しない場合は停止する。
 - ローカルの Ruri 系モデルは `RAG_VECTOR_SIZE=768` かつ `CHUNK_SIZE<=512` が必須。ローカルモデルの次元を既知モデル表で自動上書きすることはない。
 - `RAG_EMBED_PREFIX_QUERY` / `RAG_EMBED_PREFIX_PASSAGE` を明示すると、モデル名から決まる既定 prefix より優先される。クラウド経路では旧 Python 契約に合わせて prefix を付与しない。
+- 数値系 env は空文字を未設定として扱い、解釈できない値はエラーにする。
 - タイムアウトは有限かつ `(0, 86400]` 秒。数値として読めない値・範囲外の値は設定検証で拒否する（既定への暗黙フォールバックはしない。空文字は未設定扱い）。
 - 認証キーは `OPENCODE_GO_API_KEY` が空の場合だけ `OPENCODE_API_KEY` を使う。値はログ・例外・成果物へ出力しない。
 - 現行 `evaluate` の成果物には `collection` / `embed_model` / `chat_model` / `vector_size` / `top_k` / `qrels_label` / `modes` を記録する。`corpus_sha256`・`repeat`・回答・レイテンシ・usage は記録しない。
