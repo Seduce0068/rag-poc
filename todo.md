@@ -29,6 +29,7 @@ status: draft
 - [ ] **ingest の進捗表示** — `ingest.rs` / discovery / バッチごとに `embedded n/total` を stderr へ
 - [ ] **`doctor --qrels` を追加** — `doctor.rs`, `evaluate.rs` / discovery / qrels の型・非空を単独検証
 - [ ] **`run_init` の CLI 配線テスト** — `main.rs` / discovery / 一時ディレクトリで `--force` と非上書きを検証
+
 ### 優先度: 低
 
 - [ ] **`doctor` のパス表示を相対化** — `doctor.rs` / discovery / 共有ログに絶対パスを残さない
