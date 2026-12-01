@@ -442,10 +442,11 @@ fn run_multi_mode(
         filters,
         output,
     } = request;
-    if !matches!(format, "json" | "text" | "markdown") {
-        return Err(format!(
-            "--format {format} does not support multiple --mode values; use json, text or markdown"
-        ));
+    if !matches!(
+        format,
+        "json" | "text" | "markdown" | "jsonl" | "csv" | "tsv"
+    ) {
+        return Err(format!("unknown --format '{format}'"));
     }
     let mut sections = Vec::new();
     let mut first_hits: Option<Vec<Value>> = None;
@@ -509,6 +510,74 @@ fn run_multi_mode(
             }
             if let Some(error) = &answer_error {
                 outln!(out, "\n> answer_error: {error}");
+            }
+        }
+        "jsonl" => {
+            for section in &sections {
+                let mode = section["mode"].as_str().unwrap_or("-");
+                if let Some(hits) = section["hits"].as_array() {
+                    for hit in hits {
+                        let mut row = hit.clone();
+                        if let Some(object) = row.as_object_mut() {
+                            object.insert("mode".to_string(), json!(mode));
+                        }
+                        outln!(
+                            out,
+                            "{}",
+                            serde_json::to_string(&row).map_err(|e| e.to_string())?
+                        );
+                    }
+                }
+            }
+        }
+        "csv" => {
+            outln!(
+                out,
+                "mode,score,base_score,llm_score,final_score,reranked_by_llm,source,text"
+            );
+            for section in &sections {
+                let mode = section["mode"].as_str().unwrap_or("-");
+                if let Some(hits) = section["hits"].as_array() {
+                    for hit in hits {
+                        outln!(
+                            out,
+                            "{},{},{},{},{},{},{},{}",
+                            csv_field(mode),
+                            csv_field(&hit["score"].to_string()),
+                            csv_field(&hit["base_score"].to_string()),
+                            csv_field(&hit["llm_score"].to_string()),
+                            csv_field(&hit["final_score"].to_string()),
+                            csv_field(&hit["reranked_by_llm"].to_string()),
+                            csv_field(hit["source"].as_str().unwrap_or("")),
+                            csv_field(hit["text"].as_str().unwrap_or(""))
+                        );
+                    }
+                }
+            }
+        }
+        "tsv" => {
+            outln!(
+                out,
+                "mode\tscore\tbase_score\tllm_score\tfinal_score\treranked_by_llm\tsource\ttext"
+            );
+            for section in &sections {
+                let mode = section["mode"].as_str().unwrap_or("-");
+                if let Some(hits) = section["hits"].as_array() {
+                    for hit in hits {
+                        outln!(
+                            out,
+                            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                            tsv_field(mode),
+                            tsv_field(&hit["score"].to_string()),
+                            tsv_field(&hit["base_score"].to_string()),
+                            tsv_field(&hit["llm_score"].to_string()),
+                            tsv_field(&hit["final_score"].to_string()),
+                            tsv_field(&hit["reranked_by_llm"].to_string()),
+                            tsv_field(hit["source"].as_str().unwrap_or("")),
+                            tsv_field(hit["text"].as_str().unwrap_or(""))
+                        );
+                    }
+                }
             }
         }
         _ => {

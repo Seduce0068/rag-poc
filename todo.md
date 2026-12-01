@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] 複数モードで `jsonl` / `csv` / `tsv` を解禁（`mode` 列を付与）。6 format × 単一/複数モード × `--output` の全 12 組合せで stdout とファイル一致を実測
 - [x] README の CLI 節を現行機能（init / doctor / gen-qrels / format / filter / baseline）に更新
 - [x] 破壊的操作の監査（`delete_collection` は staging 限定と確認）・予約接尾辞 `__staging` の拒否・`query` 節の表崩れ修復
 - [x] `--recreate` の空コーパス全消失を防止（`--allow-empty` で明示許可。ガードで 13 件保全、許可時のみ 0 件化を実測）

@@ -106,7 +106,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | オプション | 動作 |
 | --- | --- |
 | `QUESTION` | 必須の位置引数。`RAG_QUESTION_MAX_CHARS` 超過は CLI が拒否する |
-| `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`）。カンマ区切りで複数指定するとモード比較出力になる（`json` / `text` / `markdown` のみ） |
+| `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`）。カンマ区切りで複数指定するとモード比較出力になる（全 format 対応。`jsonl` は各 hit に `mode`、`csv`/`tsv` は先頭列に `mode` が付く） |
 | `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う。上限は 1000 |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
