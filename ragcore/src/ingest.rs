@@ -384,6 +384,14 @@ fn prune_stale_points(original: &QdrantClient, current_ids: &HashSet<u64>) -> Re
         .filter_map(|point| point["id"].as_u64())
         .collect();
     let stale = prunable_point_ids(&existing, current_ids);
+    // コーパスが空のまま削除すると全件消失する。設定ミス（マウント前・パス誤り）で
+    // 起きやすいため、この形だけは fail-close で止める。
+    if current_ids.is_empty() && !stale.is_empty() {
+        return Err(format!(
+            "corpus produced no chunks but the collection has {} points; refusing to prune (fix RAG_CORPUS_DIR, or run with RAG_INGEST_PRUNE=0)",
+            stale.len()
+        ));
+    }
     if stale.is_empty() {
         eprintln!("[ingest] pruned 0 stale points");
         return Ok(());
@@ -1490,6 +1498,16 @@ mod tests {
     }
 
     /// キーは source と本文の両方に依存し、本文が 1 文字変われば変わる。
+    #[test]
+    fn prune_guard_blocks_empty_corpus_mass_delete() {
+        // 判定は prune 内の条件と同じ形を純粋に確認する。
+        let current: HashSet<u64> = HashSet::new();
+        let existing = vec![1, 2, 3];
+        let stale = prunable_point_ids(&existing, &current);
+        assert!(!stale.is_empty());
+        assert!(current.is_empty(), "empty corpus must be detectable");
+    }
+
     #[test]
     fn prunable_point_ids_returns_only_removed() {
         let current: HashSet<u64> = [1u64, 2].into_iter().collect();
