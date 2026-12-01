@@ -195,6 +195,12 @@ JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も�
 `status` は `ok` / `error` / `skip`。1 つでも `error` があれば終了コード 1 を返す。
 `suggestion` には次に何をすれば直るかだけを書き、秘密値・URL 全体・レスポンス本文は含めない。
 
+## 安全性
+
+`ragcore` は `#![forbid(unsafe_code)]` を lib と bin の両方に置いており、
+`unsafe` ブロック・関数・トレイトを書くとコンパイルが通らない。
+CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している。
+
 ## 終了コード
 
 | コード | 意味 |

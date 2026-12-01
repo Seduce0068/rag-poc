@@ -27,6 +27,7 @@ status: draft
 
 ## 完了
 
+- [x] `#![forbid(unsafe_code)]` を lib/bin に追加（意図的な `unsafe` 追加がコンパイルエラーになることを実測）
 - [x] テスト外の panic 候補を点検（`unreachable!` 2 箇所を Err へ、残り 5 箇所は検査済みと PENDING に記録）
 - [x] `scripts/qdrant-cleanup-preview.sh`（候補表示のみ・削除しない）と整理手順の文書化
 - [x] クラウド埋め込みの実経路を最小コーパスで検証（dense 検索・heading フィルタ・チェックポイント）し、429 対処とともに文書化

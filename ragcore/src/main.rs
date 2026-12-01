@@ -1,5 +1,7 @@
 //! Rust のみの RAG CLI。stdin JSON の op モードも後方互換で維持する。
 
+#![forbid(unsafe_code)]
+
 /// 出力バッファへ 1 行積む（書き込みは失敗しないので Result は捨てる）。
 macro_rules! outln {
     ($out:expr, $($arg:tt)*) => {{

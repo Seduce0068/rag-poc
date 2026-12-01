@@ -15,6 +15,8 @@
 //!
 //! `unsafe` ブロック・関数・トレイトは一切使用しない。
 
+#![forbid(unsafe_code)]
+
 pub mod cloud;
 pub mod config;
 pub mod embedder;
