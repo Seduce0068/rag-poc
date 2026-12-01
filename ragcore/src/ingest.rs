@@ -906,7 +906,13 @@ fn resolved_vector_size(config: &Config) -> usize {
     }
 }
 
-pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Result<(), String> {
+pub fn run(
+    config: &Config,
+    corpus_dir: &Path,
+    recreate: bool,
+    yes: bool,
+    allow_empty: bool,
+) -> Result<(), String> {
     let checkpoint_path = config.ingest_checkpoint.then(default_checkpoint_path);
     run_with_checkpoint(
         config,
@@ -914,6 +920,7 @@ pub fn run(config: &Config, corpus_dir: &Path, recreate: bool, yes: bool) -> Res
         recreate,
         yes,
         checkpoint_path.as_deref(),
+        allow_empty,
     )
 }
 
@@ -926,6 +933,7 @@ pub fn run_with_checkpoint(
     recreate: bool,
     yes: bool,
     checkpoint_path: Option<&Path>,
+    allow_empty: bool,
 ) -> Result<(), String> {
     // 旧 Python resolve_corpus_dir() 相当の範囲制限。main.rs は --corpus-dir の
     // 上書き値を config.corpus_dir へ反映してから渡すため、実効パスをここで検証
@@ -1006,6 +1014,17 @@ pub fn run_with_checkpoint(
         None
     };
     let total = points.len();
+    // 空コーパスで --recreate すると既存コレクションを空で置き換えてしまう。
+    // 設定ミスで起きやすいため、明示許可（--allow-empty）が無い限り止める。
+    if total == 0 && recreate && !allow_empty && original.collection_exists()? {
+        let scanned = original.scroll_all()?;
+        if !scanned.points.is_empty() {
+            return Err(format!(
+                "corpus produced no chunks but the collection has {} points; refusing to recreate (pass --allow-empty to force, or fix RAG_CORPUS_DIR)",
+                scanned.points.len()
+            ));
+        }
+    }
     let updated_keys = if checkpoint_enabled {
         // チェックポイント更新用のキーは元の points 全件から作る。
         current_keys(&points)
@@ -1319,7 +1338,7 @@ mod tests {
     fn run_rejects_external_corpus_dir_before_any_io() {
         let config = test_config();
         let outside = outside_repo_dir();
-        let err = run(&config, &outside, false, false).unwrap_err();
+        let err = run(&config, &outside, false, false, false).unwrap_err();
         assert!(err.contains("RAG_ALLOW_EXTERNAL_CORPUS=1"));
         assert!(!err.contains(outside.to_string_lossy().as_ref()));
     }
@@ -1329,14 +1348,21 @@ mod tests {
         let mut config = test_config();
         config.allow_external_corpus = true;
         // 存在しないパスなので、HTTP に進む前の is_dir チェックで止まる。
-        let err = run(&config, &outside_repo_dir(), false, false).unwrap_err();
+        let err = run(&config, &outside_repo_dir(), false, false, false).unwrap_err();
         assert_eq!(err, "corpus dir not found");
     }
 
     #[test]
     fn run_accepts_relative_corpus_dir_under_repo_root() {
         let config = test_config();
-        let err = run(&config, Path::new("missing-in-repo-corpus"), false, false).unwrap_err();
+        let err = run(
+            &config,
+            Path::new("missing-in-repo-corpus"),
+            false,
+            false,
+            false,
+        )
+        .unwrap_err();
         assert_eq!(err, "corpus dir not found");
     }
 

@@ -41,6 +41,9 @@ enum Command {
         recreate: bool,
         #[arg(long)]
         yes: bool,
+        /// コーパスが空でも --recreate を許可する（全件削除を明示的に選ぶ）
+        #[arg(long)]
+        allow_empty: bool,
     },
     /// 質問して検索結果を返す
     Query {
@@ -561,6 +564,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             collection,
             recreate,
             yes,
+            allow_empty,
         } => {
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
@@ -568,7 +572,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             if let Some(name) = collection {
                 config.collection = name;
             }
-            ragcore::ingest::run(&config, &config.corpus_dir, recreate, yes)
+            ragcore::ingest::run(&config, &config.corpus_dir, recreate, yes, allow_empty)
         }
         Command::Query {
             question,
