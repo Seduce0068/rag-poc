@@ -21,11 +21,18 @@ status: draft
 
 ### 優先度: 高
 
+- [ ] **`doctor` にコレクション差分チェックを追加** — `doctor.rs` / discovery / 設定コレクションの不在を error、未使用コレクションを message に出す `diff_collections`
+
 ### 優先度: 中
+
+- [ ] **`evaluate` の `summary` を集約する** — `evaluate.rs` / discovery / モード別 recall 率と heldout の recall@10・nDCG@10 平均
+- [ ] **`RAG_INGEST_CHECKPOINT` を既定有効（opt-out）へ** — `config.rs` / discovery / 未設定は true、"0" で無効。壊れたチェックポイントは現行どおり fail-open
+- [ ] **`doctor` に埋め込み接続チェックを追加** — `doctor.rs` / discovery / local は llama `/v1/models`、cloud は `/models` を 1 回だけ確認
 
 ### 優先度: 低
 
-（すべて完了）
+- [ ] **`query --format csv` / `tsv` を追加** — `main.rs` / discovery / CSV は RFC 4180 準拠のクォート
+- [ ] **NVIDIA 422（content safety）を分類して案内を出す** — `cloud.rs` / discovery / 「該当チャンクを除外するか別モデルを使用」を suggestion に含める
 
 ## 完了
 
