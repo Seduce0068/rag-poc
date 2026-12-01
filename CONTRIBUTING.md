@@ -110,3 +110,28 @@ rm -f /tmp/ragcore-ci.env /tmp/ragcore-init-test.env /tmp/qrels-gen.json
 
 Qdrant に残した検証用コレクションは `doctor` の `collections` チェックで確認できる。
 削除する場合は Qdrant の API（`DELETE /collections/<name>`）を明示的に実行する。
+
+## 手動検証（Qdrant 実接続）
+
+`scripts/ci-smoke.sh` はネットワークに依存しない経路だけを確認する。Qdrant を要する
+経路は次の手順で手動確認する（Qdrant が `127.0.0.1:6333` で動いている前提）。
+
+```bash
+B=ragcore/target/debug/ragcore
+
+# 1. 接続確認
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:6333/collections   # 200
+
+# 2. keyword 検索（埋め込みサーバ不要）
+$B query "セキュリティ" --mode keyword --no-answer --format jsonl | wc -l
+
+# 3. dense 検索（llama-server が必要。停止中は明示エラーになる）
+$B query "セキュリティ" --mode dense --no-answer
+
+# 4. 埋め込み不能時に部分コレクションを残さないこと
+RAG_COLLECTION=ragcore_verify_tmp $B ingest --corpus-dir corpus-subset --yes
+curl -s http://127.0.0.1:6333/collections | grep -c ragcore_verify_tmp   # 0
+```
+
+期待結果: 1 は `200`、2 は 0 以上の件数、3 は `llama-server への接続に失敗しました`、
+4 は 2 行目の grep が `0`（失敗時にコレクションを作らない fail-close）。
