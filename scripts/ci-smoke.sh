@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 BIN=ragcore/target/debug/ragcore
 
+cargo fmt --manifest-path ragcore/Cargo.toml -- --check
 cargo build --manifest-path ragcore/Cargo.toml --locked
 "$BIN" --help
 "$BIN" ingest --help

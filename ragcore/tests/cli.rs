@@ -10,10 +10,7 @@ fn bin() -> &'static str {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "ragcore-cli-test-{}-{name}",
-        std::process::id()
-    ));
+    let path = std::env::temp_dir().join(format!("ragcore-cli-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("temp dir");
     path
