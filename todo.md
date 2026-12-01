@@ -24,16 +24,16 @@ status: draft
 ### 優先度: 中
 
 - [ ] **ingest の差分モード（削除ファイルの chunk 削除）** — `ingest.rs` / discovery / scroll truncated 時は削除しない
-- [ ] **CI とローカルの cwd 前提を統一** — `ci.yml`, `CONTRIBUTING.md` / discovery / smoke コマンドのパス差
 
 ### 優先度: 低
 
-- [ ] **`doctor --format text`** — `doctor.rs`, `main.rs` / discovery / 既定は json のまま
 - [ ] **qrels スケルトン生成（`gen-qrels`）** — `main.rs`, `evaluate.rs` / discovery / 既存は `--force` なしで拒否
 - [ ] **検証用残骸の掃除手順** — `CONTRIBUTING.md` / discovery / target 配下の ad-hoc と /tmp の env
 
 ## 完了
 
+- [x] `doctor --format text`（`[status] name: message` + エラー時の hint）
+- [x] CI とローカルの煙テストを `scripts/ci-smoke.sh` に一本化（冪等）
 - [x] `query --mode` のカンマ区切り比較出力（未知モード・非対応 format はエラー）
 - [x] 空 workspace の罠対応（gitignore `/target/`・`.env`、pre-commit clippy を CI と同一、CONTRIBUTING に manifest-path 必須を明記）
 - [x] hit のスコア内訳（`base_score` / `llm_score` / `final_score` / `reranked_by_llm`）

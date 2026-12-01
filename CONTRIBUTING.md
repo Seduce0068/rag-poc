@@ -42,20 +42,17 @@ cargo test --manifest-path ragcore/Cargo.toml
 # 3. 静的解析（unsafe の新規使用を禁止）
 cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings -D clippy::undocumented_unsafe_blocks
 
-# 4. ビルドと CLI スモーク
-cargo build --manifest-path ragcore/Cargo.toml
-ragcore/target/debug/ragcore --help
-echo '{"op":"cosine","a":[1.0],"b":[1.0]}' | ragcore/target/debug/ragcore
-echo '{"op":"check_eval_results","paths":["eval-results-baseline.json","eval-results-ruri-subset.json"]}' | ragcore/target/debug/ragcore
+# 4. CLI の煙テスト（CI と同一のスクリプト。リポジトリ直下から実行）
+bash scripts/ci-smoke.sh
 
 # 5. ドキュメント lint
-markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md ragcore/README.md docs/*.md
+npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md
 
 # 6. シークレットスキャン（コミット履歴全体）
 betterleaks git
 
-# CI では `rust-gates.yml@v1` の `extra_gates` に同一の markdownlint コマンド
-# （`npx -y markdownlint-cli2 ...`）を追加済み。OKF 検証はローカル検証として残す。
+# CI では `rust-gates.yml@v1` の `extra_gates` が同じ `scripts/ci-smoke.sh` と
+# markdownlint を実行する。OKF 検証はローカル検証として残す。
 # ローカル pre-commit にも markdownlint-cli2 フックを追加済み。
 ```
 

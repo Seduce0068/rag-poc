@@ -24,17 +24,8 @@ jobs:
       # cargo-audit は委譲先の audit input でツール導入ごと実行する（ragcore/Cargo.lock あり）。
       audit: true
       extra_gates: |
-        cargo build --locked
-        ./target/debug/ragcore --help
-        ./target/debug/ragcore ingest --help
-        ./target/debug/ragcore query --help
-        ./target/debug/ragcore evaluate --help
-        ./target/debug/ragcore doctor --help
-        ./target/debug/ragcore init --help
-        RAG_PRESET=gemini ./target/debug/ragcore init --preset gemini --output /tmp/ragcore-ci.env
-        grep -q 'RAG_PRESET=gemini' /tmp/ragcore-ci.env
-        echo '{"op":"cosine","a":[1.0],"b":[1.0]}' | ./target/debug/ragcore
-        echo '{"op":"check_eval_results","paths":["../eval-results-baseline.json","../eval-results-ruri-subset.json"]}' | ./target/debug/ragcore
+        # 煙テストはローカルと同一のスクリプトを使う（cwd は ragcore/ なので 1 つ上へ）。
+        (cd .. && bash scripts/ci-smoke.sh)
         (cd .. && npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md)
 
   secret-scan:

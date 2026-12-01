@@ -97,8 +97,22 @@ pub fn exit_code(checks: &[Check]) -> i32 {
     }
 }
 
+/// 1 チェックを人間向け 1 行にする（`text` 形式）。
+pub fn check_line(check: &Check) -> String {
+    let mut line = format!("[{}] {}: {}", check.status, check.name, check.message);
+    if check.status == STATUS_ERROR {
+        line.push_str(&format!("\n  hint: {}", check.suggestion));
+    }
+    line
+}
+
 /// doctor 本体。`Some` のときだけ qrels 検査を追加する。
-pub fn run_with_qrels(qrels: Option<&str>) -> Result<(), String> {
+pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<(), String> {
+    if format != "json" && format != "text" {
+        return Err(format!(
+            "unknown --format '{format}' for doctor; use json | text"
+        ));
+    }
     let mut checks = run_checks();
     if let Some(path) = qrels {
         checks.push(
@@ -113,11 +127,17 @@ pub fn run_with_qrels(qrels: Option<&str>) -> Result<(), String> {
             },
         );
     }
-    let payload = serde_json::json!({ "checks": checks });
-    println!(
-        "{}",
-        serde_json::to_string(&payload).map_err(|error| error.to_string())?
-    );
+    if format == "text" {
+        for check in &checks {
+            println!("{}", check_line(check));
+        }
+    } else {
+        let payload = serde_json::json!({ "checks": checks });
+        println!(
+            "{}",
+            serde_json::to_string(&payload).map_err(|error| error.to_string())?
+        );
+    }
     if exit_code(&checks) == 1 {
         process::exit(1);
     }
@@ -654,6 +674,14 @@ mod tests {
             Some("https://example.invalid/v1/models".to_string())
         );
         assert_eq!(resolve_embedding_check_url(false, "x", ""), None);
+    }
+
+    #[test]
+    fn check_line_includes_hint_only_on_error() {
+        let ok = make_check("config", STATUS_OK, "fine", "No action needed.");
+        assert_eq!(check_line(&ok), "[ok] config: fine");
+        let err = make_check("config", STATUS_ERROR, "bad", "Fix it.");
+        assert!(check_line(&err).contains("hint: Fix it."));
     }
 
     #[test]

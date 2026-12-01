@@ -80,6 +80,9 @@ enum Command {
         /// qrels ファイルも検証する
         #[arg(long)]
         qrels: Option<String>,
+        /// 出力形式: json（既定）/ text
+        #[arg(long, default_value = "json")]
+        format: String,
     },
     /// プリセットから .env を生成する
     Init {
@@ -410,8 +413,8 @@ fn first_line(text: &str) -> String {
 }
 
 fn run_cli(cli: Cli) -> Result<(), String> {
-    if let Command::Doctor { qrels } = &cli.command {
-        return doctor::run_with_qrels(qrels.as_deref());
+    if let Command::Doctor { qrels, format } = &cli.command {
+        return doctor::run_with_qrels(qrels.as_deref(), format);
     }
     if let Command::Init {
         preset,

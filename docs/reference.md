@@ -150,6 +150,11 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 `doctor`:
 
+| オプション | 動作 |
+| --- | --- |
+| `--qrels PATH` | qrels の検証も行う |
+| `--format FMT` | `json`（既定）/ `text`。`text` は `[status] name: message` の 1 行形式 |
+
 設定・コーパス・Qdrant・コレクション・クラウド設定を読み取り専用で検査し、
 JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も追加する。
 
