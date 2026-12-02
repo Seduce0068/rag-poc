@@ -23,9 +23,7 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`RAG_KEYWORD_NGRAM` を CLI から指定できない** — 根拠 `ragcore/src/config.rs:359` / R1-ST02 / 実装済みの検索挙動に CLI から到達できず、env を知らないと存在しないように見える
 - [ ] **env 表に `RAG_CLOUD_ENCODING_FORMAT` / `RAG_CHAT_SESSION_ID` が無い** — 根拠 `docs/reference.md:557` / R2-FG01 / 本文にしか登場せず、表から発見できない
-- [ ] **`evaluate` の反復回数を CLI で指定できない** — 根拠 `ragcore/src/main.rs:82` / R2-FG01 / `RAG_EVAL_REPEAT` 専用で、`--repeat` が無い
 - [ ] **出力整形が単一モードと複数モードで二重実装** — 根拠 `ragcore/src/main.rs:812` / R4-DP02 / 形式追加・列変更のたびに 2 箇所を直す必要があり、片側だけ更新されると不整合になる
 - [ ] **`ci-smoke.sh` が `cargo test` を実行しない** — 根拠 `scripts/ci-smoke.sh:7` / R3-TQ01 / ローカル煙テストだけでは単体・統合テストの回帰を検知できない（CI 側は委譲先が実行）
 - [ ] **cloud のリトライ実行経路にテストが無い** — 根拠 `ragcore/src/cloud.rs:941` / R3-TQ02 / 429/5xx の再試行・上限到達・回復判定が未検証
@@ -33,8 +31,6 @@ status: draft
 
 - [ ] **prune の scroll 打ち切りを fail-close に統一** — 根拠 `ragcore/src/ingest.rs:375` / R2-ER03 / recreate は Err、通常経路は警告して Ok のため stale が残り続ける
 - [ ] **checkpoint 書き込みを prune 成功後へ移す** — 根拠 `ragcore/src/ingest.rs:1068` / R2-DI03 / prune 失敗時に checkpoint だけ進み、幽霊ヒットが残る
-- [ ] **`--format` の妥当性検証を検索前に行う** — 根拠 `ragcore/src/main.rs:901` / R1-AP01 / 不正値でも検索と回答生成が走ってから失敗する（複数モードだけ事前検証）
-- [ ] **`--max-recall-drop` / `--max-ndcg-drop` を引数段階で検証** — 根拠 `ragcore/src/main.rs:947` / R1-AP04 / baseline 未指定だと不正値が黙って通る
 - [ ] **`validate()` でクラウド endpoint の完全検証を行う** — 根拠 `ragcore/src/config.rs:609` / R1-CF01 / `cloud_endpoint()` の remote 許可・資格情報検査を通らず、設定検証の fail-closed 性が弱い
 - [ ] **複数モードの JSON スキーマを docs に明記** — 根拠 `ragcore/src/main.rs:815` / R1-AP02 / 単一モードと別スキーマなのに未記載
 - [ ] **フラグ総則と opt-out の記述矛盾を解消** — 根拠 `docs/reference.md:263` / R1-CF02 / 「`1` のみ有効」と書きつつ opt-out は true/false を受理
@@ -42,7 +38,6 @@ status: draft
 - [ ] **`ragcore/README.md` のサブコマンド一覧を更新** — 根拠 `ragcore/README.md:22` / R5-DC03 / `doctor`・`gen-qrels`・`init` が無い
 - [ ] **`doctor` で staging 残骸を検出** — 根拠 `ragcore/src/doctor.rs:433` / R4-DR02 / `{collection}__staging` を未使用コレクションとして OK 報告してしまう
 - [ ] **`mask_error_message` に設定済みキー実値のマスクを追加** — 根拠 `ragcore/src/cloud.rs:496` / R3-AU01 / Bearer/sk-/URL/パスのみで任意文字列キーは対象外
-- [ ] **`--recreate` のヘルプとエラーに破壊的影響を明記** — 根拠 `ragcore/src/main.rs:41` / R5-US01 / 何が置き換わるかがヘルプから読めない
 - [ ] **markdownlint-cli2 のバージョンを固定** — 根拠 `.pre-commit-config.yaml:16` / R4-CI02 / `npx -y` の未ピンで CI 再現性が下がる
 - [ ] **ローカルの脆弱性スキャン方針を決める** — 根拠 `.pre-commit-config.yaml:19` / R3-DE02 / cargo-audit は CI 委譲のみでローカルに無い
 - [ ] **ingest の `run()` 統合テストを追加** — 根拠 `ragcore/src/ingest.rs:1338` / R5-TS02 / 純粋関数は厚いが checkpoint/prune/昇格の接続が未検証
@@ -65,6 +60,8 @@ status: draft
 - [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
+
+- [x] CLI 拡張: `--ngram` / `--no-ngram`、`evaluate --repeat`、`--format` の事前検証、`--max-*-drop` の引数段階検証、`--recreate` の破壊性をヘルプに明記
 
 - [x] checkpoint に payload スキーマ版を持たせ、版が変われば全量再投入に切り替わるようにした（`heading`/`modified` 追加後の旧 payload 残留を防ぐ）
 

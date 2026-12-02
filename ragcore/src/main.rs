@@ -37,8 +37,10 @@ enum Command {
         corpus_dir: Option<String>,
         #[arg(long, env = "RAG_COLLECTION")]
         collection: Option<String>,
+        /// staging へ全件投入し、検証後に元コレクションを置き換える（既存データは消える）
         #[arg(long)]
         recreate: bool,
+        /// --recreate の確認。既存コレクションが置き換わることを承知している場合のみ付ける
         #[arg(long)]
         yes: bool,
         /// コーパスが空でも --recreate を許可する（全件削除を明示的に選ぶ）
@@ -59,6 +61,12 @@ enum Command {
         /// `--format json` の別名（後方互換）
         #[arg(long)]
         json: bool,
+        /// キーワード検索で文字 n-gram を使う（`RAG_KEYWORD_NGRAM=1` 相当）
+        #[arg(long)]
+        ngram: bool,
+        /// キーワード検索で文字 n-gram を使わない（環境変数より優先）
+        #[arg(long)]
+        no_ngram: bool,
         /// source がこの接頭辞で始まる hit だけを残す
         #[arg(long)]
         source_prefix: Option<String>,
@@ -96,6 +104,9 @@ enum Command {
         /// クエリ別の結果を CSV でも書き出す
         #[arg(long)]
         csv: Option<String>,
+        /// 各クエリ・モードの計測回数（既定 RAG_EVAL_REPEAT、1〜100）
+        #[arg(long)]
+        repeat: Option<usize>,
     },
     /// 設定と接続先を読み取り専用で検査する
     Doctor {
@@ -465,6 +476,20 @@ pub fn results_csv(artifact: &Value) -> String {
     out
 }
 
+/// 出力形式の妥当性を 1 箇所で検証する（単一・複数モードで同じ文言）。
+fn ensure_known_format(format: &str) -> Result<(), String> {
+    if matches!(
+        format,
+        "json" | "text" | "markdown" | "jsonl" | "csv" | "tsv"
+    ) {
+        Ok(())
+    } else {
+        Err(format!(
+            "unknown --format '{format}'; use text | json | jsonl | markdown | csv | tsv"
+        ))
+    }
+}
+
 /// 組み立てた出力を stdout と（指定があれば）ファイルへ同じ内容で書く。
 fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
     use std::io::Write as _;
@@ -502,14 +527,7 @@ fn run_multi_mode(
         filters,
         output,
     } = request;
-    if !matches!(
-        format,
-        "json" | "text" | "markdown" | "jsonl" | "csv" | "tsv"
-    ) {
-        return Err(format!(
-            "unknown --format '{format}'; use text | json | jsonl | markdown | csv | tsv"
-        ));
-    }
+    ensure_known_format(format)?;
     let mut sections = Vec::new();
     let mut first_hits: Option<Vec<Value>> = None;
     for mode in modes {
@@ -713,6 +731,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             mode,
             top_k,
             format,
+            ngram,
+            no_ngram,
             json: as_json,
             source_prefix,
             heading_contains,
@@ -766,6 +786,21 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             // `--json` は `--format json` の別名。複数モードでも同じ解決を使う。
             let effective_format = if as_json { "json" } else { format.as_str() };
+            // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
+            ensure_known_format(effective_format)?;
+            // n-gram は CLI が環境変数より優先する。
+            let keyword_ngram = match (ngram, no_ngram) {
+                (true, true) => {
+                    return Err("--ngram and --no-ngram cannot be used together".to_string())
+                }
+                (true, false) => true,
+                (false, true) => false,
+                (false, false) => config.keyword_ngram,
+            };
+            let config = ragcore::config::Config {
+                keyword_ngram,
+                ..config
+            };
             if modes.len() > 1 {
                 let filters = HitFilters {
                     source_prefix: &source_prefix,
@@ -932,7 +967,17 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             max_recall_drop,
             max_ndcg_drop,
             csv,
+            repeat,
         } => {
+            // 範囲外のしきい値は baseline の有無に関わらず受け付けない。
+            for (name, value) in [
+                ("--max-recall-drop", max_recall_drop),
+                ("--max-ndcg-drop", max_ndcg_drop),
+            ] {
+                if !(0.0..=1.0).contains(&value) {
+                    return Err(format!("{name} must be between 0.0 and 1.0"));
+                }
+            }
             if let Some(baseline_path) = &baseline {
                 if std::path::Path::new(baseline_path) == std::path::Path::new(&output) {
                     return Err(
@@ -941,7 +986,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     );
                 }
             }
-            ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output))?;
+            if let Some(value) = repeat {
+                if !(1..=100).contains(&value) {
+                    return Err("--repeat must be between 1 and 100".to_string());
+                }
+            }
+            ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output), repeat)?;
             if let Some(csv_path) = &csv {
                 let artifact = read_json_file(Path::new(&output))?;
                 let body = results_csv(&artifact);

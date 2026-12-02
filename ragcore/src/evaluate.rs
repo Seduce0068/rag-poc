@@ -465,13 +465,14 @@ pub fn run_with_search<F>(
     config: &Config,
     qrels_path: &Path,
     output: &Path,
+    repeat_override: Option<usize>,
     search_fn: F,
 ) -> Result<(), String>
 where
     F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
 {
     let raw = fs::read_to_string(qrels_path).map_err(|e| format!("qrels read failed: {e}"))?;
-    let repeat = eval_repeat();
+    let repeat = repeat_override.unwrap_or_else(eval_repeat).clamp(1, 100);
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|e| format!("invalid qrels JSON: {e}"))?;
     let simple = qrels["simple_queries"]
@@ -848,8 +849,13 @@ pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
     validate_qrels(simple, heldout)
 }
 
-pub fn run(config: &Config, qrels_path: &Path, output: &Path) -> Result<(), String> {
-    run_with_search(config, qrels_path, output, search)
+pub fn run(
+    config: &Config,
+    qrels_path: &Path,
+    output: &Path,
+    repeat: Option<usize>,
+) -> Result<(), String> {
+    run_with_search(config, qrels_path, output, repeat, search)
 }
 
 #[cfg(test)]
@@ -943,9 +949,13 @@ mod tests {
         });
         fs::write(&qrels_path, serde_json::to_string(&qrels).unwrap()).unwrap();
 
-        run_with_search(&config, &qrels_path, &output_path, |_cfg, _q, _m, _k| {
-            Ok(ok_result("token.md"))
-        })
+        run_with_search(
+            &config,
+            &qrels_path,
+            &output_path,
+            None,
+            |_cfg, _q, _m, _k| Ok(ok_result("token.md")),
+        )
         .unwrap();
 
         let artifact: Value =
@@ -1026,9 +1036,13 @@ mod tests {
         });
         fs::write(&qrels_path, serde_json::to_string(&qrels).unwrap()).unwrap();
 
-        run_with_search(&config, &qrels_path, &output_path, |_cfg, _q, _m, _k| {
-            Ok(ok_result("doc.md"))
-        })
+        run_with_search(
+            &config,
+            &qrels_path,
+            &output_path,
+            None,
+            |_cfg, _q, _m, _k| Ok(ok_result("doc.md")),
+        )
         .unwrap();
 
         let artifact: Value =
@@ -1074,9 +1088,13 @@ mod tests {
         });
         fs::write(&qrels_path, serde_json::to_string(&qrels).unwrap()).unwrap();
 
-        let err = run_with_search(&config, &qrels_path, &output_path, |_cfg, _q, _m, _k| {
-            Err("boom".to_string())
-        })
+        let err = run_with_search(
+            &config,
+            &qrels_path,
+            &output_path,
+            None,
+            |_cfg, _q, _m, _k| Err("boom".to_string()),
+        )
         .unwrap_err();
         assert!(err.contains("boom"), "unexpected error: {err}");
 

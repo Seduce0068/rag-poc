@@ -214,6 +214,46 @@ fn evaluate_rejects_qrels_without_queries() {
 }
 
 #[test]
+fn query_rejects_conflicting_ngram_flags() {
+    let output = Command::new(bin())
+        .args(["query", "x", "--ngram", "--no-ngram", "--no-answer"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used together"));
+}
+
+#[test]
+fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
+    let dir = temp_dir("thresholds");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"schema_version":1,"simple_queries":[{"query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    for args in [
+        vec!["--max-recall-drop", "2"],
+        vec!["--max-ndcg-drop", "1.5"],
+        vec!["--repeat", "0"],
+    ] {
+        let mut cmd = Command::new(bin());
+        cmd.args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+        ]);
+        cmd.args(&args);
+        let output = cmd.output().expect("run");
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(!String::from_utf8_lossy(&output.stderr).is_empty());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn query_rejects_unknown_format() {
     let output = Command::new(bin())
         .args(["query", "hello", "--format", "xml"])

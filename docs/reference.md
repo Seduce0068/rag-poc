@@ -115,6 +115,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
 | `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
 | `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
+| `--ngram` | キーワード検索で文字 n-gram を使う（`RAG_KEYWORD_NGRAM=1` 相当） |
+| `--no-ngram` | 文字 n-gram を使わない（環境変数より優先。`--ngram` との同時指定はエラー） |
 | `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
 
 検索結果は `source` と `text` が同一の hit を 1 件に畳む（スコア最大を残す）。
@@ -141,6 +143,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 | `--max-ndcg-drop F` | 許容する heldout nDCG@10 の低下幅（既定 `0.05`、0.0〜1.0） |
 | `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す |
+| `--repeat N` | 各クエリ・モードの計測回数（既定 `RAG_EVAL_REPEAT`、1〜100）。範囲外はエラー |
 
 `--baseline` による回帰検出で失敗しても、`--output` の JSON と `--csv` の CSV は
 先に書き出される（失敗を後から分析できるようにするため）。
