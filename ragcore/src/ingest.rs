@@ -205,13 +205,6 @@ pub fn checkpoint_key(source: &str, text: &str) -> String {
     format!("{source}\0{}", fingerprint.sha256)
 }
 
-/// チャンク point からチェックポイントキーを作る（本文は payload.text）。
-fn point_checkpoint_key(point: &Value) -> Option<String> {
-    let source = point["payload"]["source"].as_str()?;
-    let text = point["payload"]["text"].as_str()?;
-    Some(checkpoint_key(source, text))
-}
-
 /// チェックポイントの状態（診断用）。`read_checkpoint` の `None` を原因別に分ける。
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckpointState {
@@ -347,7 +340,9 @@ struct PromoteContext<'a> {
     config: &'a Config,
     original: &'a QdrantClient,
     embedder: &'a Embedder,
-    embedded: &'a mut [Value],
+    corpus_dir: &'a Path,
+    /// pass 1 で読めたファイル（読めなかったものは除く）。
+    files: &'a [std::path::PathBuf],
     total: usize,
     vector_size: usize,
     checkpoint_enabled: bool,
@@ -364,7 +359,8 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         config,
         original,
         embedder,
-        embedded,
+        corpus_dir,
+        files,
         total,
         vector_size,
         checkpoint_enabled,
@@ -396,18 +392,37 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
     // 数十万チャンク・2048 次元で数 GB になるため、バッチごとに捨てる。
     let mut staging_upserted = true;
     let mut embedded_done = 0usize;
-    let embed_total = embedded.len();
-    for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
-        if embed_points(embedder, config, batch).is_err() {
-            staging_upserted = false;
-            break;
+    let embed_total = total;
+    'outer: for path in files {
+        let chunks = match iter_chunks(path, corpus_dir, config.chunk_size, config.chunk_overlap) {
+            Ok(chunks) => chunks,
+            Err(_) => {
+                staging_upserted = false;
+                break;
+            }
+        };
+        let mut batch: Vec<Value> = Vec::with_capacity(EMBED_BATCH_SIZE);
+        for point in chunks {
+            batch.push(point);
+            if batch.len() >= EMBED_BATCH_SIZE {
+                if embed_points(embedder, config, &mut batch).is_err() || staging.upsert(&batch).is_err() {
+                    staging_upserted = false;
+                    break 'outer;
+                }
+                embedded_done += batch.len();
+                eprintln!("[ingest] embedded+staged {embedded_done}/{embed_total}");
+                batch.clear();
+            }
         }
-        if staging.upsert(batch).is_err() {
-            staging_upserted = false;
-            break;
+        if !batch.is_empty() {
+            if embed_points(embedder, config, &mut batch).is_err() || staging.upsert(&batch).is_err() {
+                staging_upserted = false;
+                break;
+            }
+            embedded_done += batch.len();
+            eprintln!("[ingest] embedded+staged {embedded_done}/{embed_total}");
+            batch.clear();
         }
-        embedded_done += batch.len();
-        eprintln!("[ingest] embedded+staged {embedded_done}/{embed_total}");
     }
     if !staging_upserted {
         return Err(promote_failure(PromoteStage::PromoteUpsert));
@@ -572,41 +587,11 @@ fn write_checkpoint_atomic(path: &Path, keys: &HashSet<String>) -> Result<(), St
     fs::rename(&temp, path).map_err(|_| "checkpoint rename failed".to_string())
 }
 
-/// 差分対象だけを残す。チェックポイントが読めなかった場合は全件を対象にする
-/// （fail-open）。キーが取れない point も安全側で再埋め込み対象にする。
-fn filter_unchanged(points: &[Value], checkpoint: Option<&HashSet<String>>) -> Vec<Value> {
-    let Some(done) = checkpoint else {
-        return points.to_vec();
-    };
-    points
-        .iter()
-        .filter(|point| {
-            point_checkpoint_key(point)
-                .map(|key| !done.contains(&key))
-                .unwrap_or(true)
-        })
-        .cloned()
-        .collect()
-}
-
-/// 現在の point 群からチェックポイントのキー集合を作る（欠損キーは除外）。
-fn current_keys(points: &[Value]) -> HashSet<String> {
-    points.iter().filter_map(point_checkpoint_key).collect()
-}
-
-/// 空本文の point を除去し、除去件数を返す（クラウド経路のみ使用）。
-///
-/// 見出しのみのセクションは旧 Python 契約で空チャンクを保持するが、
-/// クラウド埋め込み API は空入力を 400 で拒否するため、情報を持たない
-/// 空チャンクだけを投入対象から外す。ローカル経路の挙動は変更しない。
-fn drop_blank_points(points: &mut Vec<Value>) -> usize {
-    let before = points.len();
-    points.retain(|point| {
-        point["payload"]["text"]
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty())
-    });
-    before - points.len()
+/// payload の text に空白以外が含まれるか（クラウド経路の空チャンク除外判定）。
+fn has_text(point: &Value) -> bool {
+    point["payload"]["text"]
+        .as_str()
+        .is_some_and(|text| !text.trim().is_empty())
 }
 
 /// コーパス dir（外部 opt-in の可能性がある）には一切書き込まない。
@@ -1433,12 +1418,42 @@ fn run_with_summary_inner(
     // 走査・読み取り・チャンク化は HTTP リクエストより前に完了させる。
     // 失敗した場合は collection 変更も埋め込みも行わない。
     let files = collect_markdown(&corpus_dir)?;
-    let mut points = Vec::new();
+    // dry-run は件数だけ分かればよいので、チャンクを保持せず数える
+    // （数十万チャンクのテキストをメモリに残さない）。
+    // === pass 1: 件数・id・キーだけを集める（チャンク本文は保持しない）===
+    // 数十万チャンクのテキストを丸ごと持つと 1 GB を超えるため、
+    // ここでは数と識別子だけを残し、本文はその場で捨てる。
+    let cloud_embed = crate::embedder::use_cloud_embedder(config);
+    let mut total = 0usize;
+    let mut blank_total = 0usize;
     let mut skipped_unreadable = 0usize;
+    let mut readable_files: Vec<std::path::PathBuf> = Vec::with_capacity(files.len());
+    let mut current_ids: HashSet<u64> = HashSet::new();
+    let mut updated_keys: HashSet<String> = HashSet::new();
     for path in &files {
         // どのファイルで失敗したか分からないと、数万件のコーパスでは復旧できない。
         match iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap) {
-            Ok(chunks) => points.extend(chunks),
+            Ok(chunks) => {
+                total += chunks.len();
+                if cloud_embed {
+                    blank_total += chunks.iter().filter(|point| !has_text(point)).count();
+                }
+                for point in &chunks {
+                    if let Some(id) = point["id"].as_u64() {
+                        current_ids.insert(id);
+                    }
+                    // dry-run ではチェックポイントを書かないのでキーを集めない。
+                    if !dry_run {
+                        if let (Some(source), Some(text)) = (
+                            point["payload"]["source"].as_str(),
+                            point["payload"]["text"].as_str(),
+                        ) {
+                            updated_keys.insert(checkpoint_key(source, text));
+                        }
+                    }
+                }
+                readable_files.push(path.clone());
+            }
             Err(error) => {
                 let name = display_relative(path, &corpus_dir);
                 if skip_unreadable {
@@ -1453,19 +1468,11 @@ fn run_with_summary_inner(
     if skipped_unreadable > 0 {
         eprintln!("[ingest] skipped {skipped_unreadable} unreadable files");
     }
-    // 見出しのみのセクションは旧 Python 契約で空チャンクを保持するが、
-    // クラウド埋め込み API は空入力を 400 で拒否する（ローカルは許容）。
-    // クラウド経路に限り、情報を持たない空チャンクを投入対象から外す。
-    let dropped_blank = if crate::embedder::use_cloud_embedder(config) {
-        drop_blank_points(&mut points)
-    } else {
-        0
-    };
     eprintln!(
         "[ingest] files={} chunks={} blank_skipped={}",
         files.len(),
-        points.len(),
-        dropped_blank
+        total,
+        blank_total
     );
 
     let embedder = Embedder::from_config(config)?;
@@ -1477,7 +1484,7 @@ fn run_with_summary_inner(
     );
 
     // チェックポイントは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
-    // `--recreate` は staging で全 point のベクトル照合を fail-close で行うため、
+    // `--recreate` は staging で全 point のベクトル検証を fail-close で行うため、
     // 未変更チャンクの埋め込みをスキップすると検証契約が変わる。recreate は
     // 従来どおり全件再埋め込みし、完了時にチェックポイントを全キーで更新する。
     let checkpoint_enabled = checkpoint_path.is_some() && config.ingest_checkpoint;
@@ -1517,7 +1524,6 @@ fn run_with_summary_inner(
     } else {
         None
     };
-    let total = points.len();
     // 空コーパスで --recreate すると既存コレクションを空で置き換えてしまう。
     // 設定ミスで起きやすいため、明示許可（--allow-empty）が無い限り止める。
     if total == 0 && recreate && !allow_empty && original.collection_exists()? {
@@ -1529,24 +1535,28 @@ fn run_with_summary_inner(
             ));
         }
     }
-    let updated_keys = if checkpoint_enabled {
-        // チェックポイント更新用のキーは元の points 全件から作る。
-        current_keys(&points)
-    } else {
-        HashSet::new()
+    // チェックポイントに載っているチャンクか（埋め込みを省略できる）。
+    let is_unchanged = |point: &Value| -> bool {
+        match (checkpoint.as_ref(), point["payload"]["source"].as_str()) {
+            (Some(keys), Some(source)) => point["payload"]["text"]
+                .as_str()
+                .is_some_and(|text| keys.contains(&checkpoint_key(source, text))),
+            _ => false,
+        }
     };
-    // 差分削除のために、現コーパスの point id を先に控える（points は move される）。
-    let current_ids: HashSet<u64> = points
-        .iter()
-        .filter_map(|point| point["id"].as_u64())
-        .collect();
-    let mut embedded = if use_checkpoint {
-        filter_unchanged(&points, checkpoint.as_ref())
+    let skipped = if use_checkpoint {
+        let keys = checkpoint.as_ref().expect("checkpoint is loaded");
+        updated_keys
+            .iter()
+            .filter(|key| keys.contains(*key))
+            .count()
     } else {
-        points
+        0
     };
-    let skipped = total - embedded.len();
-    eprintln!("[ingest] embed={} skipped={}", embedded.len(), skipped);
+    // クラウド経路では空チャンクを投入しないので、実投入数から差し引く。
+    let embeddable = total.saturating_sub(blank_total);
+    let to_embed = embeddable.saturating_sub(skipped);
+    eprintln!("[ingest] embed={to_embed} skipped={skipped}");
     if dry_run {
         // 埋め込み API も Qdrant 書き込みも行わず、対象件数だけを返す。
         let pruned = if config.ingest_prune {
@@ -1561,9 +1571,8 @@ fn run_with_summary_inner(
                     started.elapsed(),
                 )?;
                 eprintln!(
-                    "[ingest] dry-run: chunks={total} to_embed={} skipped={skipped} to_prune=0 {} (collection does not exist yet; no changes made)",
-                    embedded.len(),
-                    embed_estimate(embedded.len())
+                    "[ingest] dry-run: chunks={total} to_embed={to_embed} skipped={skipped} to_prune=0 {} (collection does not exist yet; no changes made)",
+                    embed_estimate(to_embed)
                 );
                 return Ok(());
             }
@@ -1594,38 +1603,62 @@ fn run_with_summary_inner(
         eprintln!(
             "[ingest] dry-run: chunks={} to_embed={} skipped={} to_prune={} {} (no changes made)",
             total,
-            embedded.len(),
+            to_embed,
             skipped,
             pruned,
-            embed_estimate(embedded.len())
+            embed_estimate(to_embed)
         );
         return Ok(());
     }
-
-    let embed_total = embedded.len();
+    // === pass 2: 埋め込みながら投入する（本文はバッチ単位で捨てる）===
     if !recreate {
         if !original.collection_exists()? {
             original.create_collection(vector_size)?;
         }
-        // 埋め込みと upsert を交互に行う。全件を先に埋めると、
-        // (1) 数十万チャンクではベクトルでメモリを食い尽くし、
-        // (2) 中断時に埋め込み済みの結果がすべて失われる（コストの大半がここ）。
+        // 差分削除のため、現コーパスの point id は pass 1 で控えてある。
+        let journal = checkpoint_enabled
+            .then(|| checkpoint_path.expect("checkpoint path is required when enabled"));
+        let mut batch: Vec<Value> = Vec::with_capacity(EMBED_BATCH_SIZE);
         let mut done = 0usize;
-        for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
-            embed_points(&embedder, config, batch)?;
-            original.upsert(batch)?;
-            done += batch.len();
-            if checkpoint_enabled {
-                // 保存できた分だけを追記する（次回はここから再開できる）。
-                let path = checkpoint_path.expect("checkpoint path is required when enabled");
-                let keys = batch.iter().filter_map(|point| {
-                    let source = point["payload"]["source"].as_str()?;
-                    let text = point["payload"]["text"].as_str()?;
-                    Some(checkpoint_key(source, text))
-                });
-                append_journal(path, keys);
+        for path in &readable_files {
+            let chunks = iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap)?;
+            for point in chunks {
+                // クラウド経路は空チャンクを送らない（API が 400 で拒否する）。
+                if cloud_embed && !has_text(&point) {
+                    continue;
+                }
+                if use_checkpoint && is_unchanged(&point) {
+                    continue;
+                }
+                batch.push(point);
+                if batch.len() >= EMBED_BATCH_SIZE {
+                    done += flush_ingest_batch(
+                        &mut batch,
+                        &embedder,
+                        config,
+                        &original,
+                        journal,
+                        done,
+                        to_embed,
+                    )?;
+                }
             }
-            eprintln!("[ingest] embedded+upserted {done}/{embed_total}");
+        }
+        if !batch.is_empty() {
+            done += flush_ingest_batch(
+                &mut batch,
+                &embedder,
+                config,
+                &original,
+                journal,
+                done,
+                to_embed,
+            )?;
+        }
+        if done != to_embed {
+            return Err(format!(
+                "ingest inserted {done} chunks but expected {to_embed}; the corpus changed during the run (re-run to converge)"
+            ));
         }
         if config.ingest_prune {
             pruned_total += prune_stale_points(&original, &current_ids)?;
@@ -1662,8 +1695,9 @@ fn run_with_summary_inner(
         config,
         original: &original,
         embedder: &embedder,
-        embedded: &mut embedded,
-        total,
+        corpus_dir: &corpus_dir,
+        files: &readable_files,
+        total: embeddable,
         vector_size,
         checkpoint_enabled,
         checkpoint_path,
@@ -1674,6 +1708,41 @@ fn run_with_summary_inner(
     })?;
     // 完了メッセージは promote_staging 側で 1 回だけ出す（二重表示を避ける）。
     Ok(())
+}
+
+/// バッチを埋め込み → upsert → ジャーナル追記まで行い、投入件数を返す。
+///
+/// `batch` は処理後に空になる（本文を保持し続けないための契約）。
+fn flush_ingest_batch(
+    batch: &mut Vec<Value>,
+    embedder: &Embedder,
+    config: &Config,
+    original: &QdrantClient,
+    journal: Option<&Path>,
+    done_before: usize,
+    expected: usize,
+) -> Result<usize, String> {
+    if batch.is_empty() {
+        return Ok(0);
+    }
+    embed_points(embedder, config, batch)?;
+    original.upsert(batch)?;
+    if let Some(path) = journal {
+        let keys = batch.iter().filter_map(|point| {
+            let source = point["payload"]["source"].as_str()?;
+            let text = point["payload"]["text"].as_str()?;
+            Some(checkpoint_key(source, text))
+        });
+        append_journal(path, keys);
+    }
+    let inserted = batch.len();
+    batch.clear();
+    eprintln!(
+        "[ingest] embedded+upserted {}/{}",
+        done_before + inserted,
+        expected
+    );
+    Ok(inserted)
 }
 
 #[cfg(test)]
@@ -1740,20 +1809,6 @@ mod tests {
         assert_eq!(resolved_vector_size(&config), 4096);
     }
 
-    #[test]
-    fn drop_blank_points_removes_only_blank_texts() {
-        let mut points = vec![
-            json!({"payload": {"text": "keep"}}),
-            json!({"payload": {"text": ""}}),
-            json!({"payload": {"text": "   \n  "}}),
-            json!({"payload": {}}),
-            json!({"payload": {"text": "also keep"}}),
-        ];
-        assert_eq!(drop_blank_points(&mut points), 3);
-        assert_eq!(points.len(), 2);
-        assert_eq!(points[0]["payload"]["text"], json!("keep"));
-        assert_eq!(points[1]["payload"]["text"], json!("also keep"));
-    }
 
     #[test]
     fn iter_chunks_uses_character_windows() {
@@ -2074,19 +2129,7 @@ mod tests {
         fs::write(&path, "{not valid json").unwrap();
         assert!(read_checkpoint(&path).is_none());
 
-        let point = json!({
-            "id": 1u64,
-            "payload": { "source": "docs/a.md", "text": "本文です" },
-            "vector": Vec::<f64>::new(),
-        });
-        let all = filter_unchanged(
-            std::slice::from_ref(&point),
-            read_checkpoint(&path).as_ref(),
-        );
-        assert_eq!(all.len(), 1, "壊れたファイルでは全件を再投入する");
-
-        // 正しいファイルなら既知キーはスキップされる。
-        let key = point_checkpoint_key(&point).unwrap();
+        let key = checkpoint_key("docs/a.md", "本文です");
         let valid = json!({
             "version": CHECKPOINT_VERSION,
             "payload_schema_version": PAYLOAD_SCHEMA_VERSION,
@@ -2094,7 +2137,14 @@ mod tests {
         });
         fs::write(&path, valid.to_string()).unwrap();
         let done = read_checkpoint(&path).unwrap();
-        assert!(filter_unchanged(&[point], Some(&done)).is_empty());
+        assert!(
+            done.contains(&checkpoint_key("docs/a.md", "本文です")),
+            "正しいファイルなら既知キーを返す"
+        );
+        assert!(
+            !done.contains(&checkpoint_key("docs/a.md", "別の本文")),
+            "本文が変われば別キーになる"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
