@@ -55,6 +55,11 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "authentication failed",
         "invalid api key",
     ];
+    // 4xx/5xx は「どのステータスか」で再試行可否が変わるため個別に見る。
+    const AUTH_STATUS: &[&str] = &["http 401", "http 403"];
+    const RETRYABLE_STATUS: &[&str] = &[
+        "http 408", "http 429", "http 500", "http 502", "http 503", "http 504",
+    ];
     const CONNECTION: &[&str] = &[
         "connection refused",
         "connection reset",
@@ -82,6 +87,17 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
     ];
 
     let lower = message.to_ascii_lowercase();
+    // ステータス番号は固定文言（`cloud embeddings HTTP 401` 等）で届くので、
+    // 再試行可否を先に決めてから汎用パターンへ落とす。
+    if AUTH_STATUS.iter().any(|pattern| lower.contains(pattern)) {
+        return ErrorKind::Auth;
+    }
+    if RETRYABLE_STATUS
+        .iter()
+        .any(|pattern| lower.contains(pattern))
+    {
+        return ErrorKind::Connection;
+    }
     for phrase in TIMEOUT {
         if lower.contains(phrase) {
             return ErrorKind::Timeout;
@@ -415,6 +431,31 @@ pub fn check_eval_results(files: &[(String, String)]) -> GateReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// クラウドの HTTP ステータス文言が再試行可否まで含めて分類される。
+    #[test]
+    fn classify_cloud_http_status() {
+        use ErrorKind::*;
+        // 認証系は再試行しない
+        assert_eq!(classify_error_message("cloud embeddings HTTP 401"), Auth);
+        assert_eq!(classify_error_message("cloud chat HTTP 403"), Auth);
+        // レート制限・サーバエラー・タイムアウトは再試行する
+        for status in [408, 429, 500, 502, 503, 504] {
+            let message = format!("cloud embeddings HTTP {status}");
+            assert_eq!(
+                classify_error_message(&message),
+                Connection,
+                "status {status}"
+            );
+            assert!(
+                classify_error_message(&message).is_retryable(),
+                "status {status}"
+            );
+        }
+        // 4xx のうち再試行しても無駄なものは Unknown のまま（誤って retryable にしない）
+        assert_eq!(classify_error_message("cloud embeddings HTTP 400"), Unknown);
+        assert!(!classify_error_message("cloud embeddings HTTP 400").is_retryable());
+    }
 
     #[test]
     fn classify_error_message_covers_all_kinds() {

@@ -506,11 +506,15 @@ fn send_failure_message(operation: &str, error: &reqwest::Error) -> String {
         )
     } else if error.is_connect() {
         (
-            "could not connect",
+            // 分類器が再試行可能な接続障害として認識できる語にする。
+            "connection error: could not connect",
             "check network access and RAG_CLOUD_BASE_URL, then retry",
         )
     } else {
-        ("failed", "check RAG_CLOUD_BASE_URL and retry")
+        (
+            "connection error: request failed",
+            "check RAG_CLOUD_BASE_URL and retry",
+        )
     };
     format!("cloud {operation} {cause}: {next}")
 }

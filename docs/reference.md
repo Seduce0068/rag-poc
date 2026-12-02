@@ -861,3 +861,19 @@ $ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corp
 
 チェックポイントは既定でコレクションごとに分かれる（`target/ingest-checkpoint-<collection>.json`）。
 既定コレクション `rag_poc_docs` だけは従来の `target/ingest-checkpoint.json` を使う。
+
+## クラウド経路のエラー分類
+
+致命的エラーの `error_code` / `retryable` は次のように決まります（`gate::classify_error_message`）。
+
+| 状況 | `error_code` | `retryable` |
+| --- | --- | --- |
+| `HTTP 401` / `HTTP 403` | `auth` | false |
+| `HTTP 408` / `HTTP 429` | `connection` | true |
+| `HTTP 500` / `502` / `503` / `504` | `connection` | true |
+| その他の `HTTP 4xx`（400 など） | `unknown` | false |
+| タイムアウト | `timeout` | true |
+| 接続失敗（`connection error: could not connect`） | `connection` | true |
+| 応答の形が不正 | `invalid_response` | true |
+
+`RAG_CLOUD_CHAT_ENABLED=1` のときは `RAG_CLOUD_MODEL` が必須です（空文字は設定エラーとして拒否）。

@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] クラウド経路: HTTP 401/403/429/5xx を再試行可否まで含めて分類、接続失敗の文言を分類器に合わせ（実測 `error_code: connection, retryable: true`）、`RAG_CLOUD_CHAT_ENABLED=1` 時の `RAG_CLOUD_MODEL` 空文字を拒否
+
 - [x] rerank 失敗時に元スコアが 0 になるドキュメント違反を修正。フィルタ適用で結果が目減りする問題を修正（フィルタ指定時は候補を top_k×8・上限500 で取得し、フィルタ後に top_k へ絞る）
 
 - [x] 評価指標（recall / nDCG@10）を独立実装（`scripts/verify-metrics.py`）で再計算し、5 パターンの qrels で一致を確認。simple と heldout の集計分離、正解重複のユニーク化も検証

@@ -651,6 +651,10 @@ impl Config {
         if self.cloud.embed_model.trim().is_empty() {
             return Err("RAG_CLOUD_EMBED_MODEL must be set explicitly".to_string());
         }
+        // chat を使う構成ではモデル名も必須（空文字は env_str がそのまま通す）。
+        if self.cloud.chat_enabled && self.cloud.model.trim().is_empty() {
+            return Err("RAG_CLOUD_MODEL must be set when RAG_CLOUD_CHAT_ENABLED=1".to_string());
+        }
         let Some(dim) = self.cloud_embed_dimension() else {
             return Err(
                 "unknown RAG_CLOUD_EMBED_MODEL requires RAG_CLOUD_EMBED_DIMENSION".to_string(),

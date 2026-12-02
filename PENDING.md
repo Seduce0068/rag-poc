@@ -549,3 +549,20 @@ hits: 3        # 修正後
 - 「keyword の truncation が全ヒットに伝播する」— hit 単位の `truncated` は「その検索で打ち切りが起きた」
   という意味で、現仕様どおり。reference に意味を明記済み
 - 「dedupe で件数が減る」— 同一 source+text の重複を除くのは意図した挙動。件数より重複排除を優先する
+
+### クラウド経路の静的レビュー結果
+
+実地検証できない（API キーが無い）ため静的レビューと分類器のユニットテストで確認した。
+
+| 指摘 | 検証 | 対応 |
+| --- | --- | --- |
+| `HTTP 401/429/5xx` の分類が Unknown になる | 分類器に `classify_error_message("cloud embeddings HTTP 429")` を渡すと Unknown だった | ステータスを先に見て 401/403 → `auth`、408/429/5xx → `connection`（再試行可）に分類。テスト追加 |
+| 接続失敗 `could not connect` が Unknown | 文言一致の対象外だった | メッセージを `connection error: could not connect` に寄せ、実測で `error_code: connection, retryable: true` を確認 |
+| `RAG_CLOUD_CHAT_ENABLED=1` で `RAG_CLOUD_MODEL` が空でも通る | 設定検証に欠けていた | 空文字を `RAG_CLOUD_MODEL must be set when RAG_CLOUD_CHAT_ENABLED=1` で拒否（doctor で実測） |
+
+採用しなかった指摘:
+
+- 「埋め込み入力のバッチ分割が無い」— 呼び出し側（ingest）が 16 件ずつ `embed_points` に渡しており、
+  1 リクエストの入力は最大 16 件。`embed_inner` は単一責任で、余分な分割は持たない
+- 「Retry-After とタイムアウトで総待機が長い」— 再試行は最大 4 試行・Retry-After 上限 60 秒で有界。
+  対話用途では `RAG_CLOUD_TIMEOUT_SECS` で調整できる。reference に分類表と合わせて明記した
