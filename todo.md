@@ -23,13 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **出力整形が単一モードと複数モードで二重実装** — 根拠 `ragcore/src/main.rs:812` / R4-DP02 / 形式追加・列変更のたびに 2 箇所を直す必要があり、片側だけ更新されると不整合になる
-
 ### 優先度: 低
 
-- [ ] **ingest 完了時の機械可読サマリ** — 根拠 `ragcore/src/ingest.rs:1189` / R4-OB03 / 経過時間や件数が構造化されていない
-
 ## 完了
+
+- [x] 出力整形の二重実装を解消（jsonl/csv/tsv を共通の `write_hit_rows` に集約）し、`ingest --summary PATH` で機械可読サマリを出力
 
 - [x] ドキュメント整備: env 表の欠落 2 件、複数モード JSON スキーマ、フラグ総則の矛盾、README/ragcore README、`--json` 方針、reference の役割分割、PENDING の CI 記述、許可リストのポート扱い。Dependabot 設定も追加
 

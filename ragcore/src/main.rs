@@ -46,6 +46,9 @@ enum Command {
         /// コーパスが空でも --recreate を許可する（全件削除を明示的に選ぶ）
         #[arg(long)]
         allow_empty: bool,
+        /// 実行結果（件数・経過時間）を JSON でも書き出す
+        #[arg(long)]
+        summary: Option<String>,
     },
     /// 質問して検索結果を返す
     Query {
@@ -592,71 +595,11 @@ fn run_multi_mode(
                 outln!(out, "\n> answer_error: {error}");
             }
         }
-        "jsonl" => {
+        "jsonl" | "csv" | "tsv" => {
             for section in &sections {
-                let mode = section["mode"].as_str().unwrap_or("-");
+                let mode = section["mode"].as_str();
                 if let Some(hits) = section["hits"].as_array() {
-                    for hit in hits {
-                        let mut row = hit.clone();
-                        if let Some(object) = row.as_object_mut() {
-                            object.insert("mode".to_string(), json!(mode));
-                        }
-                        outln!(
-                            out,
-                            "{}",
-                            serde_json::to_string(&row).map_err(|e| e.to_string())?
-                        );
-                    }
-                }
-            }
-        }
-        "csv" => {
-            outln!(
-                out,
-                "mode,score,base_score,llm_score,final_score,reranked_by_llm,source,text"
-            );
-            for section in &sections {
-                let mode = section["mode"].as_str().unwrap_or("-");
-                if let Some(hits) = section["hits"].as_array() {
-                    for hit in hits {
-                        outln!(
-                            out,
-                            "{},{},{},{},{},{},{},{}",
-                            csv_field(mode),
-                            csv_field(&hit["score"].to_string()),
-                            csv_field(&hit["base_score"].to_string()),
-                            csv_field(&hit["llm_score"].to_string()),
-                            csv_field(&hit["final_score"].to_string()),
-                            csv_field(&hit["reranked_by_llm"].to_string()),
-                            csv_field(hit["source"].as_str().unwrap_or("")),
-                            csv_field(hit["text"].as_str().unwrap_or(""))
-                        );
-                    }
-                }
-            }
-        }
-        "tsv" => {
-            outln!(
-                out,
-                "mode\tscore\tbase_score\tllm_score\tfinal_score\treranked_by_llm\tsource\ttext"
-            );
-            for section in &sections {
-                let mode = section["mode"].as_str().unwrap_or("-");
-                if let Some(hits) = section["hits"].as_array() {
-                    for hit in hits {
-                        outln!(
-                            out,
-                            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                            tsv_field(mode),
-                            tsv_field(&hit["score"].to_string()),
-                            tsv_field(&hit["base_score"].to_string()),
-                            tsv_field(&hit["llm_score"].to_string()),
-                            tsv_field(&hit["final_score"].to_string()),
-                            tsv_field(&hit["reranked_by_llm"].to_string()),
-                            tsv_field(hit["source"].as_str().unwrap_or("")),
-                            tsv_field(hit["text"].as_str().unwrap_or(""))
-                        );
-                    }
+                    write_hit_rows(&mut out, format, hits, mode)?;
                 }
             }
         }
@@ -680,6 +623,77 @@ fn run_multi_mode(
     }
     emit(&out, output)?;
     Ok(())
+}
+
+/// ヒット行だけを出す形式（jsonl / csv / tsv）を 1 箇所で描画する。
+///
+/// 単一モードと複数モードで同じ列・同じエスケープを使うための共通化。
+/// 該当しない形式なら `false` を返し、呼び出し側が独自の整形を続ける。
+fn write_hit_rows(
+    out: &mut String,
+    format: &str,
+    hits: &[Value],
+    mode: Option<&str>,
+) -> Result<bool, String> {
+    match format {
+        "jsonl" => {
+            for hit in hits {
+                let mut row = hit.clone();
+                if let (Some(mode), Some(object)) = (mode, row.as_object_mut()) {
+                    object.insert("mode".to_string(), json!(mode));
+                }
+                outln!(
+                    out,
+                    "{}",
+                    serde_json::to_string(&row).map_err(|e| e.to_string())?
+                );
+            }
+        }
+        "csv" | "tsv" => {
+            let sep = if format == "csv" { "," } else { "\t" };
+            let field = |value: &str| -> String {
+                if format == "csv" {
+                    csv_field(value)
+                } else {
+                    tsv_field(value)
+                }
+            };
+            let mut header = String::new();
+            if mode.is_some() {
+                header.push_str("mode");
+                header.push_str(sep);
+            }
+            header.push_str(
+                "score,base_score,llm_score,final_score,reranked_by_llm,source,text"
+                    .replace(',', sep)
+                    .as_str(),
+            );
+            outln!(out, "{header}");
+            for hit in hits {
+                let mut row = String::new();
+                if let Some(mode) = mode {
+                    row.push_str(&field(mode));
+                    row.push_str(sep);
+                }
+                for key in [
+                    "score",
+                    "base_score",
+                    "llm_score",
+                    "final_score",
+                    "reranked_by_llm",
+                ] {
+                    row.push_str(&field(&hit[key].to_string()));
+                    row.push_str(sep);
+                }
+                row.push_str(&field(hit["source"].as_str().unwrap_or("")));
+                row.push_str(sep);
+                row.push_str(&field(hit["text"].as_str().unwrap_or("")));
+                outln!(out, "{row}");
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
@@ -717,6 +731,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             recreate,
             yes,
             allow_empty,
+            summary,
         } => {
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
@@ -724,7 +739,15 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             if let Some(name) = collection {
                 config.collection = name;
             }
-            ragcore::ingest::run(&config, &config.corpus_dir, recreate, yes, allow_empty)
+            ragcore::ingest::run_with_summary(
+                &config,
+                &config.corpus_dir,
+                recreate,
+                yes,
+                None,
+                allow_empty,
+                summary.as_deref().map(std::path::Path::new),
+            )
         }
         Command::Query {
             question,
@@ -869,12 +892,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     }))
                     .map_err(|e| e.to_string())?
                 ),
-                "jsonl" => {
-                    for hit in &hits {
-                        outln!(out,
-                            "{}",
-                            serde_json::to_string(hit).map_err(|e| e.to_string())?
-                        );
+                "jsonl" | "csv" | "tsv" => {
+                    if !write_hit_rows(&mut out, effective_format, &hits, None)? {
+                        return Err(format!("unknown --format '{effective_format}'"));
                     }
                 }
                 "markdown" => {
@@ -895,36 +915,6 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                             hit["source"].as_str().unwrap_or("-"),
                             hit["score"],
                             first_line(hit["text"].as_str().unwrap_or(""))
-                        );
-                    }
-                }
-                "csv" => {
-                    outln!(out,"score,base_score,llm_score,final_score,reranked_by_llm,source,text");
-                    for hit in &hits {
-                        outln!(out,
-                            "{},{},{},{},{},{},{}",
-                            csv_field(&hit["score"].to_string()),
-                            csv_field(&hit["base_score"].to_string()),
-                            csv_field(&hit["llm_score"].to_string()),
-                            csv_field(&hit["final_score"].to_string()),
-                            csv_field(&hit["reranked_by_llm"].to_string()),
-                            csv_field(hit["source"].as_str().unwrap_or("")),
-                            csv_field(hit["text"].as_str().unwrap_or(""))
-                        );
-                    }
-                }
-                "tsv" => {
-                    outln!(out,"score\tbase_score\tllm_score\tfinal_score\treranked_by_llm\tsource\ttext");
-                    for hit in &hits {
-                        outln!(out,
-                            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                            tsv_field(&hit["score"].to_string()),
-                            tsv_field(&hit["base_score"].to_string()),
-                            tsv_field(&hit["llm_score"].to_string()),
-                            tsv_field(&hit["final_score"].to_string()),
-                            tsv_field(&hit["reranked_by_llm"].to_string()),
-                            tsv_field(hit["source"].as_str().unwrap_or("")),
-                            tsv_field(hit["text"].as_str().unwrap_or(""))
                         );
                     }
                 }

@@ -148,6 +148,32 @@ pub fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
     Some(keys)
 }
 
+/// 実行結果を JSON 1 行で書き出す（`--summary` 指定時のみ）。パスや本文は含めない。
+fn write_run_summary(
+    path: Option<&Path>,
+    collection: &str,
+    chunks: usize,
+    pruned: usize,
+    recreated: bool,
+    elapsed: std::time::Duration,
+) -> Result<(), String> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    let body = serde_json::to_string(&json!({
+        "collection": collection,
+        "chunks": chunks,
+        "pruned": pruned,
+        "recreated": recreated,
+        "elapsed_ms": elapsed.as_millis() as u64,
+    }))
+    .map_err(|_| "summary serialization failed".to_string())?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|_| "summary directory create failed".to_string())?;
+    }
+    fs::write(path, body).map_err(|_| "summary write failed".to_string())
+}
+
 /// 一時ファイルへ書き、flush + sync + rename で原子的に置換する。
 /// コーパス内ではなくリポジトリ内の出力先に置くため、コーパスは汚さない。
 fn write_checkpoint_atomic(path: &Path, keys: &HashSet<String>) -> Result<(), String> {
@@ -387,7 +413,10 @@ pub fn prunable_point_ids(existing: &[u64], current: &HashSet<u64>) -> Vec<u64> 
 /// コーパスから消えたファイルの chunk を削除する。
 ///
 /// scroll が truncated（上限で打ち切り）のときは、全体像が分からないため削除しない（fail-close）。
-fn prune_stale_points(original: &QdrantClient, current_ids: &HashSet<u64>) -> Result<(), String> {
+fn prune_stale_points(
+    original: &QdrantClient,
+    current_ids: &HashSet<u64>,
+) -> Result<usize, String> {
     let scanned = original.scroll_all()?;
     if scanned.truncated {
         // 全体像が掴めないまま削除すると取りこぼすため、成功扱いにせず中断する。
@@ -412,11 +441,11 @@ fn prune_stale_points(original: &QdrantClient, current_ids: &HashSet<u64>) -> Re
     }
     if stale.is_empty() {
         eprintln!("[ingest] pruned 0 stale points");
-        return Ok(());
+        return Ok(0);
     }
     original.delete_points(&stale)?;
     eprintln!("[ingest] pruned {} stale points", stale.len());
-    Ok(())
+    Ok(stale.len())
 }
 
 fn obsolete_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
@@ -808,6 +837,30 @@ pub fn run_with_checkpoint(
     checkpoint_path: Option<&Path>,
     allow_empty: bool,
 ) -> Result<(), String> {
+    run_with_summary(
+        config,
+        corpus_dir,
+        recreate,
+        yes,
+        checkpoint_path,
+        allow_empty,
+        None,
+    )
+}
+
+/// `summary_path` に機械可読な実行結果（JSON 1 行）を書く版。
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_summary(
+    config: &Config,
+    corpus_dir: &Path,
+    recreate: bool,
+    yes: bool,
+    checkpoint_path: Option<&Path>,
+    allow_empty: bool,
+    summary_path: Option<&Path>,
+) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let mut pruned_total = 0usize;
     // 旧 Python resolve_corpus_dir() 相当の範囲制限。main.rs は --corpus-dir の
     // 上書き値を config.corpus_dir へ反映してから渡すため、実効パスをここで検証
     // すれば環境変数由来・CLI 上書き由来の両方をカバーできる。
@@ -939,7 +992,7 @@ pub fn run_with_checkpoint(
             eprintln!("[ingest] upserted {upserted}/{upsert_total}");
         }
         if config.ingest_prune {
-            prune_stale_points(&original, &current_ids)?;
+            pruned_total += prune_stale_points(&original, &current_ids)?;
         } else {
             eprintln!("[ingest] prune disabled (RAG_INGEST_PRUNE=0)");
         }
@@ -951,6 +1004,14 @@ pub fn run_with_checkpoint(
                 eprintln!("[ingest] checkpoint write skipped: {err}");
             }
         }
+        write_run_summary(
+            summary_path,
+            &config.collection,
+            total,
+            pruned_total,
+            false,
+            started.elapsed(),
+        )?;
         eprintln!("[ingest] done: {} points", total);
         return Ok(());
     }
@@ -1064,6 +1125,14 @@ pub fn run_with_checkpoint(
             eprintln!("[ingest] checkpoint write skipped: {err}");
         }
     }
+    write_run_summary(
+        summary_path,
+        &config.collection,
+        total,
+        pruned_total,
+        true,
+        started.elapsed(),
+    )?;
     eprintln!("[ingest] done: {} points (recreated)", total);
     Ok(())
 }
@@ -1551,7 +1620,17 @@ mod tests {
         config.ingest_prune = false;
         config.allow_external_corpus = true;
 
-        run(&config, &corpus, false, true, false).expect("ingest should succeed");
+        let summary = dir.join("summary.json");
+        run_with_summary(&config, &corpus, false, true, None, false, Some(&summary))
+            .expect("ingest should succeed");
+        // 機械可読サマリが書かれ、件数と経過時間を含むこと。
+        let written: Value =
+            serde_json::from_str(&std::fs::read_to_string(&summary).expect("summary"))
+                .expect("json");
+        assert_eq!(written["collection"], json!("c"));
+        assert!(written["chunks"].as_u64().unwrap() >= 1);
+        assert_eq!(written["recreated"], json!(false));
+        assert!(written["elapsed_ms"].as_u64().is_some());
         // サーバは無限ループなので join しない（テスト終了でプロセスごと停止する）。
         let _ = std::fs::remove_dir_all(&dir);
     }
