@@ -23,12 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`main.rs` の段階分割（render → cli → commands）** — 根拠 `ragcore/src/main.rs:1` / CY6-C1 / 2,200 行に CLI 定義・実装・整形が同居
-- [ ] **compare_artifacts の欠損モード検証** — 根拠 `ragcore/src/main.rs:877` / CY6-B4 / 片側に無いモードを黙ってスキップ
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] `main.rs` から出力整形を `render.rs` へ分離（段階 1）、`compare` の欠損モードをエラー化
 
 - [x] 非 UTF-8 パスを fail-close、compare の入力検証（hits 配列・両側の重複キー）、ingest の排他ロック、README の初回フローと init の次手案内
 

@@ -1,0 +1,149 @@
+//! CLI 出力の共通整形（emit / CSV / ヒット行）。
+
+use serde_json::{json, Value};
+
+/// RFC 4180 に沿って CSV のフィールドをクォートする。
+pub(crate) fn csv_field(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+/// TSV 用にタブ・改行を空白へ潰す（タブ区切りを壊さない）。
+pub(crate) fn tsv_field(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
+}
+
+/// 出力形式の妥当性を 1 箇所で検証する（単一・複数モードで同じ文言）。
+pub(crate) fn ensure_known_format(format: &str) -> Result<(), String> {
+    if matches!(
+        format,
+        "json" | "text" | "markdown" | "jsonl" | "csv" | "tsv"
+    ) {
+        Ok(())
+    } else {
+        Err(format!(
+            "unknown --format '{format}'; use text | json | jsonl | markdown | csv | tsv"
+        ))
+    }
+}
+
+/// 組み立てた出力を stdout と（指定があれば）ファイルへ同じ内容で書く。
+pub(crate) fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(content.as_bytes())
+        .map_err(|_| "failed to write to stdout".to_string())?;
+    if let Some(path) = output {
+        std::fs::write(path, content).map_err(|_| format!("failed to write {path}"))?;
+    }
+    Ok(())
+}
+
+/// ヒット行だけを出す形式（jsonl / csv / tsv）を 1 箇所で描画する。
+///
+/// 単一モードと複数モードで同じ列・同じエスケープを使うための共通化。
+/// 該当しない形式なら `false` を返し、呼び出し側が独自の整形を続ける。
+pub(crate) fn write_hit_rows(
+    out: &mut String,
+    format: &str,
+    hits: &[Value],
+    mode: Option<&str>,
+) -> Result<bool, String> {
+    match format {
+        "jsonl" => {
+            for hit in hits {
+                let mut row = hit.clone();
+                if let (Some(mode), Some(object)) = (mode, row.as_object_mut()) {
+                    object.insert("mode".to_string(), json!(mode));
+                }
+                outln!(
+                    out,
+                    "{}",
+                    serde_json::to_string(&row).map_err(|e| e.to_string())?
+                );
+            }
+        }
+        "csv" | "tsv" => {
+            let sep = if format == "csv" { "," } else { "\t" };
+            let field = |value: &str| -> String {
+                if format == "csv" {
+                    csv_field(value)
+                } else {
+                    tsv_field(value)
+                }
+            };
+            let mut header = String::new();
+            if mode.is_some() {
+                header.push_str("mode");
+                header.push_str(sep);
+            }
+            header.push_str(
+                "score,base_score,llm_score,final_score,reranked_by_llm,source,text"
+                    .replace(',', sep)
+                    .as_str(),
+            );
+            outln!(out, "{header}");
+            for hit in hits {
+                let mut row = String::new();
+                if let Some(mode) = mode {
+                    row.push_str(&field(mode));
+                    row.push_str(sep);
+                }
+                for key in [
+                    "score",
+                    "base_score",
+                    "llm_score",
+                    "final_score",
+                    "reranked_by_llm",
+                ] {
+                    row.push_str(&field(&hit[key].to_string()));
+                    row.push_str(sep);
+                }
+                row.push_str(&field(hit["source"].as_str().unwrap_or("")));
+                row.push_str(sep);
+                row.push_str(&field(hit["text"].as_str().unwrap_or("")));
+                outln!(out, "{row}");
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+pub(crate) fn fmt_delta(value: Option<f64>) -> String {
+    match value {
+        Some(delta) => format!("{delta:+.3}"),
+        None => "n/a".to_string(),
+    }
+}
+
+pub(crate) fn fmt_rate(value: Option<f64>) -> String {
+    match value {
+        Some(rate) => format!("{rate:.3}"),
+        None => "-".to_string(),
+    }
+}
+
+/// `--json` 別名を解決した出力形式を返す。
+pub(crate) fn effective_format_of(as_json: bool, format: &str) -> &str {
+    if as_json {
+        "json"
+    } else {
+        format
+    }
+}
+
+/// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
+pub(crate) fn first_line(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    let truncated: String = line.chars().take(80).collect();
+    if truncated.chars().count() < line.chars().count() {
+        format!("{truncated}…")
+    } else {
+        truncated
+    }
+}

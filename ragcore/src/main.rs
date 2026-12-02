@@ -22,6 +22,11 @@ use ragcore::{
 };
 
 mod doctor;
+mod render;
+use render::{
+    csv_field, effective_format_of, emit, ensure_known_format, first_line, fmt_delta, fmt_rate,
+    write_hit_rows,
+};
 #[derive(Parser)]
 #[command(name = "ragcore", about = "Rust-only RAG CLI", version)]
 struct Cli {
@@ -482,20 +487,6 @@ fn main() {
     run_op_mode();
 }
 
-/// RFC 4180 に沿って CSV のフィールドをクォートする。
-fn csv_field(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
-}
-
-/// TSV 用にタブ・改行を空白へ潰す（タブ区切りを壊さない）。
-fn tsv_field(value: &str) -> String {
-    value.replace(['\t', '\n', '\r'], " ")
-}
-
 /// 更新日時が `threshold`（`YYYY-MM-DD`）以降か。RFC3339(UTC) の前置き比較で判定する。
 ///
 /// 日付の書式が不正、または hit に `modified` が無い場合は除外する（fail-close）。
@@ -653,33 +644,6 @@ pub fn results_csv(artifact: &Value) -> String {
     out
 }
 
-/// 出力形式の妥当性を 1 箇所で検証する（単一・複数モードで同じ文言）。
-fn ensure_known_format(format: &str) -> Result<(), String> {
-    if matches!(
-        format,
-        "json" | "text" | "markdown" | "jsonl" | "csv" | "tsv"
-    ) {
-        Ok(())
-    } else {
-        Err(format!(
-            "unknown --format '{format}'; use text | json | jsonl | markdown | csv | tsv"
-        ))
-    }
-}
-
-/// 組み立てた出力を stdout と（指定があれば）ファイルへ同じ内容で書く。
-fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
-    use std::io::Write as _;
-    let mut stdout = std::io::stdout().lock();
-    stdout
-        .write_all(content.as_bytes())
-        .map_err(|_| "failed to write to stdout".to_string())?;
-    if let Some(path) = output {
-        std::fs::write(path, content).map_err(|_| format!("failed to write {path}"))?;
-    }
-    Ok(())
-}
-
 /// 複数モードの比較出力。`--format` は単一モードと同じ 6 種を受け付ける。
 struct MultiModeRequest<'a> {
     question: &'a str,
@@ -806,77 +770,6 @@ fn run_multi_mode(
     Ok(())
 }
 
-/// ヒット行だけを出す形式（jsonl / csv / tsv）を 1 箇所で描画する。
-///
-/// 単一モードと複数モードで同じ列・同じエスケープを使うための共通化。
-/// 該当しない形式なら `false` を返し、呼び出し側が独自の整形を続ける。
-fn write_hit_rows(
-    out: &mut String,
-    format: &str,
-    hits: &[Value],
-    mode: Option<&str>,
-) -> Result<bool, String> {
-    match format {
-        "jsonl" => {
-            for hit in hits {
-                let mut row = hit.clone();
-                if let (Some(mode), Some(object)) = (mode, row.as_object_mut()) {
-                    object.insert("mode".to_string(), json!(mode));
-                }
-                outln!(
-                    out,
-                    "{}",
-                    serde_json::to_string(&row).map_err(|e| e.to_string())?
-                );
-            }
-        }
-        "csv" | "tsv" => {
-            let sep = if format == "csv" { "," } else { "\t" };
-            let field = |value: &str| -> String {
-                if format == "csv" {
-                    csv_field(value)
-                } else {
-                    tsv_field(value)
-                }
-            };
-            let mut header = String::new();
-            if mode.is_some() {
-                header.push_str("mode");
-                header.push_str(sep);
-            }
-            header.push_str(
-                "score,base_score,llm_score,final_score,reranked_by_llm,source,text"
-                    .replace(',', sep)
-                    .as_str(),
-            );
-            outln!(out, "{header}");
-            for hit in hits {
-                let mut row = String::new();
-                if let Some(mode) = mode {
-                    row.push_str(&field(mode));
-                    row.push_str(sep);
-                }
-                for key in [
-                    "score",
-                    "base_score",
-                    "llm_score",
-                    "final_score",
-                    "reranked_by_llm",
-                ] {
-                    row.push_str(&field(&hit[key].to_string()));
-                    row.push_str(sep);
-                }
-                row.push_str(&field(hit["source"].as_str().unwrap_or("")));
-                row.push_str(sep);
-                row.push_str(&field(hit["text"].as_str().unwrap_or("")));
-                outln!(out, "{row}");
-            }
-        }
-        _ => return Ok(false),
-    }
-    Ok(true)
-}
-
 /// 2 つの評価成果物をモード別に比較する（純粋関数 + 表示）。
 fn run_compare(
     left_path: &str,
@@ -907,6 +800,16 @@ fn run_compare(
         return compare_hits(&left, &right, format, output);
     }
     let rows = compare_artifacts(&left, &right);
+    // 片側にしか無いモードは delta が n/a になる。指標比較としては不成立なので止める。
+    if let Some(missing) = rows
+        .iter()
+        .find(|row| row["recall_delta"].is_null() && row["ndcg_delta"].is_null())
+    {
+        return Err(format!(
+            "mode '{}' exists on only one side; both artifacts must cover the same modes",
+            missing["mode"].as_str().unwrap_or("-")
+        ));
+    }
     let out = match format {
         "json" => {
             serde_json::to_string_pretty(&json!({ "rows": rows })).map_err(|e| e.to_string())?
@@ -1111,20 +1014,6 @@ fn compare_hits(
     Ok(())
 }
 
-fn fmt_delta(value: Option<f64>) -> String {
-    match value {
-        Some(delta) => format!("{delta:+.3}"),
-        None => "n/a".to_string(),
-    }
-}
-
-fn fmt_rate(value: Option<f64>) -> String {
-    match value {
-        Some(rate) => format!("{rate:.3}"),
-        None => "-".to_string(),
-    }
-}
-
 /// 2 つの成果物からモード別の recall / nDCG@10 を取り出し差分を返す。
 pub fn compare_artifacts(left: &Value, right: &Value) -> Vec<Value> {
     let left_rates = artifact_rates(left);
@@ -1317,15 +1206,6 @@ fn run_config_show(
     Ok(())
 }
 
-/// `--json` 別名を解決した出力形式を返す。
-fn effective_format_of(as_json: bool, format: &str) -> &str {
-    if as_json {
-        "json"
-    } else {
-        format
-    }
-}
-
 /// 保存済みの query JSON を別形式で描き直す（検索は行わない）。
 fn rerender_saved(
     artifact: &Value,
@@ -1387,17 +1267,6 @@ fn print_evaluate_summary(artifact: &Value) {
             fmt_rate(row["left_recall"].as_f64()),
             fmt_rate(row["left_ndcg"].as_f64()),
         );
-    }
-}
-
-/// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
-fn first_line(text: &str) -> String {
-    let line = text.lines().next().unwrap_or("").trim();
-    let truncated: String = line.chars().take(80).collect();
-    if truncated.chars().count() < line.chars().count() {
-        format!("{truncated}…")
-    } else {
-        truncated
     }
 }
 
@@ -2084,8 +1953,8 @@ mod init_tests {
 
     #[test]
     fn tsv_field_flattens_separators() {
-        assert_eq!(super::tsv_field("a\tb"), "a b");
-        assert_eq!(super::tsv_field("a\nb"), "a b");
+        assert_eq!(crate::render::tsv_field("a\tb"), "a b");
+        assert_eq!(crate::render::tsv_field("a\nb"), "a b");
     }
 
     #[test]
