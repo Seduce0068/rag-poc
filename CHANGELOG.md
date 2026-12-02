@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--recreate` 後にジャーナルが残り、次回の差分投入を誤らせる問題
 - 埋め込みと upsert が分離していたため、中断時に埋め込み結果が失われる問題
 - `--recreate` が全ベクトルをメモリに保持していた問題（埋め込みながら staging へ投入）
+- 同一本文のチャンクがあると 2 回目以降の ingest が「corpus changed」で失敗する誤検知
 - チャンク生成をストリーム化（432,139 チャンクで RSS 1.07 GB → 90 MB、dry-run 10.2 秒 → 3.4 秒）
 
 [Unreleased]: https://github.com/Seduce0068/rag_poc/commits/master

@@ -1427,60 +1427,6 @@ fn run_with_summary_inner(
     // === pass 1: 件数・id・キーだけを集める（チャンク本文は保持しない）===
     // 数十万チャンクのテキストを丸ごと持つと 1 GB を超えるため、
     // ここでは数と識別子だけを残し、本文はその場で捨てる。
-    let cloud_embed = crate::embedder::use_cloud_embedder(config);
-    // dry-run でも「何件スキップされるか」を出すため、チェックポイントが有効なら
-    // キーを集める（recreate は差分を使わないので不要）。
-    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint && !recreate;
-    let mut total = 0usize;
-    let mut blank_total = 0usize;
-    let mut skipped_unreadable = 0usize;
-    let mut readable_files: Vec<std::path::PathBuf> = Vec::with_capacity(files.len());
-    let mut current_ids: HashSet<u64> = HashSet::new();
-    let mut updated_keys: HashSet<String> = HashSet::new();
-    for path in &files {
-        // どのファイルで失敗したか分からないと、数万件のコーパスでは復旧できない。
-        match iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap) {
-            Ok(chunks) => {
-                total += chunks.len();
-                if cloud_embed {
-                    blank_total += chunks.iter().filter(|point| !has_text(point)).count();
-                }
-                for point in &chunks {
-                    if let Some(id) = point["id"].as_u64() {
-                        current_ids.insert(id);
-                    }
-                    if collect_keys {
-                        if let (Some(source), Some(text)) = (
-                            point["payload"]["source"].as_str(),
-                            point["payload"]["text"].as_str(),
-                        ) {
-                            updated_keys.insert(checkpoint_key(source, text));
-                        }
-                    }
-                }
-                readable_files.push(path.clone());
-            }
-            Err(error) => {
-                let name = display_relative(path, &corpus_dir);
-                if skip_unreadable {
-                    skipped_unreadable += 1;
-                    eprintln!("[ingest] skipped {name}: {error}");
-                } else {
-                    return Err(format!("{error} [{name}]"));
-                }
-            }
-        }
-    }
-    if skipped_unreadable > 0 {
-        eprintln!("[ingest] skipped {skipped_unreadable} unreadable files");
-    }
-    eprintln!(
-        "[ingest] files={} chunks={} blank_skipped={}",
-        files.len(),
-        total,
-        blank_total
-    );
-
     let embedder = Embedder::from_config(config)?;
     let vector_size = resolved_vector_size(config);
     let original = QdrantClient::new(
@@ -1530,6 +1476,79 @@ fn run_with_summary_inner(
     } else {
         None
     };
+    // チェックポイントに載っているチャンクか（埋め込みを省略できる）。
+    let is_unchanged = |point: &Value| -> bool {
+        match (checkpoint.as_ref(), point["payload"]["source"].as_str()) {
+            (Some(keys), Some(source)) => point["payload"]["text"]
+                .as_str()
+                .is_some_and(|text| keys.contains(&checkpoint_key(source, text))),
+            _ => false,
+        }
+    };
+    let cloud_embed = crate::embedder::use_cloud_embedder(config);
+    // dry-run でも「何件スキップされるか」を出すため、チェックポイントが有効なら
+    // キーを集める（recreate は差分を使わないので不要）。
+    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint && !recreate;
+    let mut total = 0usize;
+    let mut blank_total = 0usize;
+    // スキップ数は「キーのユニーク数」ではなく「スキップされるチャンク数」で数える。
+    // 同一本文のチャンクが複数あるとキーが 1 つに潰れ、件数がずれるため。
+    let mut skipped_chunks = 0usize;
+    let mut skipped_unreadable = 0usize;
+    let mut readable_files: Vec<std::path::PathBuf> = Vec::with_capacity(files.len());
+    let mut current_ids: HashSet<u64> = HashSet::new();
+    let mut updated_keys: HashSet<String> = HashSet::new();
+    for path in &files {
+        // どのファイルで失敗したか分からないと、数万件のコーパスでは復旧できない。
+        match iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap) {
+            Ok(chunks) => {
+                total += chunks.len();
+                if cloud_embed {
+                    blank_total += chunks.iter().filter(|point| !has_text(point)).count();
+                }
+                for point in &chunks {
+                    if let Some(id) = point["id"].as_u64() {
+                        current_ids.insert(id);
+                    }
+                    // pass2 と同じ順序で判定する（blank → unchanged）。
+                    if cloud_embed && !has_text(point) {
+                        continue;
+                    }
+                    if use_checkpoint && is_unchanged(point) {
+                        skipped_chunks += 1;
+                    }
+                    if collect_keys {
+                        if let (Some(source), Some(text)) = (
+                            point["payload"]["source"].as_str(),
+                            point["payload"]["text"].as_str(),
+                        ) {
+                            updated_keys.insert(checkpoint_key(source, text));
+                        }
+                    }
+                }
+                readable_files.push(path.clone());
+            }
+            Err(error) => {
+                let name = display_relative(path, &corpus_dir);
+                if skip_unreadable {
+                    skipped_unreadable += 1;
+                    eprintln!("[ingest] skipped {name}: {error}");
+                } else {
+                    return Err(format!("{error} [{name}]"));
+                }
+            }
+        }
+    }
+    if skipped_unreadable > 0 {
+        eprintln!("[ingest] skipped {skipped_unreadable} unreadable files");
+    }
+    eprintln!(
+        "[ingest] files={} chunks={} blank_skipped={}",
+        files.len(),
+        total,
+        blank_total
+    );
+
     // 空コーパスで --recreate すると既存コレクションを空で置き換えてしまう。
     // 設定ミスで起きやすいため、明示許可（--allow-empty）が無い限り止める。
     if total == 0 && recreate && !allow_empty && original.collection_exists()? {
@@ -1541,26 +1560,10 @@ fn run_with_summary_inner(
             ));
         }
     }
-    // チェックポイントに載っているチャンクか（埋め込みを省略できる）。
-    let is_unchanged = |point: &Value| -> bool {
-        match (checkpoint.as_ref(), point["payload"]["source"].as_str()) {
-            (Some(keys), Some(source)) => point["payload"]["text"]
-                .as_str()
-                .is_some_and(|text| keys.contains(&checkpoint_key(source, text))),
-            _ => false,
-        }
-    };
-    let skipped = if use_checkpoint {
-        let keys = checkpoint.as_ref().expect("checkpoint is loaded");
-        updated_keys
-            .iter()
-            .filter(|key| keys.contains(*key))
-            .count()
-    } else {
-        0
-    };
     // クラウド経路では空チャンクを投入しないので、実投入数から差し引く。
     let embeddable = total.saturating_sub(blank_total);
+    // skipped_chunks は pass1 でチャンク単位に数えている（重複キーでもずれない）。
+    let skipped = skipped_chunks.min(embeddable);
     let to_embed = embeddable.saturating_sub(skipped);
     eprintln!("[ingest] embed={to_embed} skipped={skipped}");
     if dry_run {
@@ -2365,6 +2368,27 @@ mod tests {
         assert!(embed_estimate(1).contains("embed_batches=1"));
         assert!(embed_estimate(EMBED_BATCH_SIZE).contains("embed_batches=1"));
         assert!(embed_estimate(EMBED_BATCH_SIZE + 1).contains("embed_batches=2"));
+    }
+
+    /// 同一本文のチャンクが複数あっても、スキップ数はチャンク単位で数える
+    /// （キーのユニーク数で数えると件数がずれて誤検知する）。
+    #[test]
+    fn skipped_count_is_per_chunk_not_per_key() {
+        let key = checkpoint_key("docs/a.md", "同じ本文");
+        let mut keys = HashSet::new();
+        keys.insert(key.clone());
+        // 同一 (source, text) のチャンクが 2 つ → キーは 1 つ。
+        let chunks = [
+            json!({"id": 1u64, "payload": {"source": "docs/a.md", "text": "同じ本文"}}),
+            json!({"id": 2u64, "payload": {"source": "docs/a.md", "text": "同じ本文"}}),
+        ];
+        let is_unchanged = |point: &Value| -> bool {
+            point["payload"]["text"]
+                .as_str()
+                .is_some_and(|text| keys.contains(&checkpoint_key("docs/a.md", text)))
+        };
+        let skipped = chunks.iter().filter(|point| is_unchanged(point)).count();
+        assert_eq!(skipped, 2, "キーは 1 つでもスキップされるチャンクは 2 つ");
     }
 
     /// ジャーナルは現行スキーマのときだけ読む（古いスキーマは無視）。

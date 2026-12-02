@@ -9,6 +9,13 @@ set -uo pipefail
 
 OLD="${1:?usage: diff-behavior.sh <old-bin> <new-bin>}"
 NEW="${2:?usage: diff-behavior.sh <old-bin> <new-bin>}"
+for bin in "$OLD" "$NEW"; do
+  if [ ! -x "$bin" ]; then
+    echo "diff-behavior: 実行可能なバイナリではありません: $bin" >&2
+    exit 1
+  fi
+done
+
 COLLECTION="${COLLECTION:-rag_poc_docs}"
 WORK="${WORK:-$(mktemp -d)}"
 trap 'rm -rf "$WORK"' EXIT
@@ -36,11 +43,25 @@ normalize() {
 }
 
 fail=0
+# JSON として解釈できたらキー順・空白差を無視して比較する。
+canon() {
+  python3 -c '
+import json, sys
+text = sys.stdin.read()
+try:
+    value = json.loads(text)
+except Exception:
+    sys.stdout.write(text)
+else:
+    sys.stdout.write(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=0))
+' 2>/dev/null || cat
+}
+
 compare() {
   local label="$1"; shift
   local oldout newout
-  oldout=$("$OLD" "$@" 2>&1 | normalize)
-  newout=$("$NEW" "$@" 2>&1 | normalize)
+  oldout=$("$OLD" "$@" 2>&1 | normalize | canon)
+  newout=$("$NEW" "$@" 2>&1 | normalize | canon)
   if [ "$oldout" = "$newout" ]; then
     echo "[same] $label"
   else

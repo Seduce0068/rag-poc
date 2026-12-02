@@ -4,6 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if ! command -v cargo >/dev/null 2>&1; then
+  cat <<'EOS'
+cargo が見つかりません（Rust ツールチェーンが未導入です）。
+
+  https://rustup.rs/ の手順で rustup を入れ、cargo を使えるようにしてください。
+EOS
+  exit 2
+fi
+
 if ! cargo audit --version >/dev/null 2>&1; then
   cat <<'EOS'
 cargo-audit が未導入です。次のいずれかで導入してください。

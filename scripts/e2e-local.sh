@@ -34,7 +34,7 @@ if [[ "$CLEANUP_ONLY" == "1" ]]; then
 fi
 
 if ! curl -sf -m 3 "$QDRANT_ENDPOINT/collections" >/dev/null 2>&1; then
-  echo "skip: Qdrant is not reachable at $QDRANT_URL"
+  echo "skip: Qdrant is not reachable at $QDRANT_ENDPOINT"
   exit 0
 fi
 
@@ -109,9 +109,30 @@ import pathlib, sys
 src = pathlib.Path('$WORK/stub.py').read_text()
 pathlib.Path('$WORK/stub.py').write_text(src.replace('PORT', '$STUB_PORT'))
 "
-python3 "$WORK/stub.py" >/dev/null 2>&1 &
+python3 "$WORK/stub.py" >"$WORK/stub.log" 2>&1 &
 STUB_PID=$!
-sleep 2
+
+# 固定待ちにせず、実際に応答するまで待つ（ポート衝突や起動失敗を早期に検出する）。
+stub_ready=0
+for _ in $(seq 1 40); do
+  if ! kill -0 "$STUB_PID" 2>/dev/null; then
+    echo "stub embedder died on startup (port $STUB_PORT)" >&2
+    sed -n '1,5p' "$WORK/stub.log" >&2 || true
+    echo "set E2E_STUB_PORT to a free port and re-run" >&2
+    exit 1
+  fi
+  if curl -sf -m 2 -o /dev/null -X POST "http://127.0.0.1:$STUB_PORT/v1/embeddings" \
+      -H 'Content-Type: application/json' -d '{"input":["ping"]}'; then
+    stub_ready=1
+    break
+  fi
+  sleep 0.5
+done
+if [ "$stub_ready" -ne 1 ]; then
+  echo "stub embedder did not become ready on port $STUB_PORT" >&2
+  sed -n '1,5p' "$WORK/stub.log" >&2 || true
+  exit 1
+fi
 
 export RAG_COLLECTION="$COLLECTION"
 export RAG_VECTOR_SIZE=8

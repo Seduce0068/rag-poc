@@ -12,6 +12,12 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
+if [ ! -x /usr/bin/time ]; then
+  echo "bench-scale: /usr/bin/time がありません（GNU time が必要です）" >&2
+  echo "  Debian/Ubuntu: sudo apt-get install -y time" >&2
+  exit 1
+fi
+
 COLLECTION="ragcore_bench_$$"
 trap 'echo "bench-scale: collection $COLLECTION は作成していません（dry-run のため）"' EXIT
 

@@ -451,3 +451,35 @@ PID 再利用時に「生存」と誤判定しないこと、別ホストのロ�
 初回実行で `doctor` に差分が出たが、原因は**リポジトリルートが実行ファイルの位置から解決される**こと
 （`/tmp/oldragcore` 配下のバイナリは `./corpus-subset` を見つけられない）。`RAG_REPO_ROOT` を明示すると
 全項目一致した。ハーネスのコメントに理由を残した。
+
+### 増分投入の誤検知と、スクリプト群の堅牢化（サイクル 14）
+
+敵対的レビューの指摘を実測で確かめ、2 件を修正した。
+
+### 1. 同一本文のチャンクがあると 2 回目以降の ingest が必ず失敗する
+
+```console
+# 1 ファイルに同じ本文の節を 2 つ置いたコーパス
+$ ragcore ingest --corpus-dir /tmp/dupcorpus   # 1 回目: 2 points
+$ ragcore ingest --corpus-dir /tmp/dupcorpus   # 2 回目
+{"error":"ingest inserted 0 chunks but expected 1; the corpus changed during the run (re-run to converge)"}
+```
+
+スキップ数を「チェックポイントキーのユニーク数」で数えていたのが原因。同じ本文のチャンクはキーが 1 つに
+潰れるため `to_embed=1` になる一方、実際には 2 チャンクともスキップされ `done=0` になり誤検知していた。
+チャンク単位で数えるよう修正し、`embed=0 skipped=2` で正常終了することを確認。
+
+### 2. スクリプトの失敗診断
+
+- `scripts/audit.sh`: `cargo` 自体が無い場合も「cargo-audit 未導入」と案内していた → 先に `command -v cargo`
+- `scripts/e2e-local.sh`: スタブ埋め込みサーバを固定 `sleep 2` で待っていた → 実際に応答するまでポーリングし、
+  起動失敗時はポート番号とログ先頭を出す（ポート衝突を再現して確認）
+- `scripts/e2e-local.sh`: Qdrant 到達不可メッセージが既定値のとき空になっていた → 実際に検査した URL を表示
+- `scripts/bench-scale.sh`: `/usr/bin/time` が無い環境で不親切に失敗 → 導入方法を案内
+- `scripts/diff-behavior.sh`: バイナリの存在確認を追加し、JSON はキー順を無視して構造比較するようにした
+
+採用しなかった指摘:
+
+- 「prune 失敗時は checkpoint 未更新のままジャーナルが前進する」— 再開時に再埋め込みを避けつつ prune を
+  やり直す設計どおりの挙動で、stale point は次回 prune で消える。挙動は reference に記載済み
+- 「ジャーナル削除失敗を無視している」— checkpoint が正であれば論理的に無害（重複キーは集合で吸収）
