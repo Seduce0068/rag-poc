@@ -479,11 +479,15 @@ fn file_type_error(count: usize) -> String {
 }
 
 fn read_file_error(count: usize) -> String {
-    format!("ファイルの読み取りに失敗しました（{count} 件）")
+    format!(
+        "ファイルの読み取りに失敗しました（{count} 件）: 権限と文字コード（UTF-8）を確認し、該当ファイルを直してから再実行してください"
+    )
 }
 
 fn chunk_error(count: usize) -> String {
-    format!("チャンク化に失敗しました（{count} 件）")
+    format!(
+        "チャンク化に失敗しました（{count} 件）: CHUNK_SIZE / CHUNK_OVERLAP の値を確認してください（overlap は chunk_size 未満）"
+    )
 }
 
 /// `--recreate` の中間コレクション名。固定ルールで生成する（HTTP 不要）。
@@ -1490,11 +1494,11 @@ mod tests {
     #[test]
     fn read_failure_errors_report_only_fixed_text_and_count() {
         let err = read_file_error(1);
-        assert_eq!(err, "ファイルの読み取りに失敗しました（1 件）");
+        assert!(err.starts_with("ファイルの読み取りに失敗しました（1 件）"));
         // パス・内容・認証情報が混入しないこと。
         assert!(!err.contains('/'));
         assert!(!err.contains("secret"));
-        assert_eq!(chunk_error(2), "チャンク化に失敗しました（2 件）");
+        assert!(chunk_error(2).starts_with("チャンク化に失敗しました（2 件）"));
         assert_eq!(read_dir_error(3), "ディレクトリ走査に失敗しました（3 件）");
         assert_eq!(
             file_type_error(4),
@@ -1526,7 +1530,10 @@ mod tests {
         let path = dir.join("doc.md");
         fs::write(&path, "# Title\n本文").unwrap();
         let err = iter_chunks(&path, &dir, 4, 4).unwrap_err();
-        assert_eq!(err, "チャンク化に失敗しました（1 件）");
+        assert!(
+            err.starts_with("チャンク化に失敗しました（1 件）"),
+            "err: {err}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

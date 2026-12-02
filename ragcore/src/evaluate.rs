@@ -1175,12 +1175,39 @@ mod tests {
     }
 
     #[test]
+    fn ndcg_at_is_one_for_perfect_ranking_and_penalizes_misses() {
+        let relevant = vec!["a.md".to_string(), "b.md".to_string()];
+        // 完全一致（順位も正しい）なら 1.0。
+        assert!((ndcg_at(&relevant, &["a.md".into(), "b.md".into()], 10) - 1.0).abs() < 1e-9);
+        // 同点だが順位が逆でも、2 件とも関連なら 1.0。
+        assert!((ndcg_at(&relevant, &["b.md".into(), "a.md".into()], 10) - 1.0).abs() < 1e-9);
+        // 片方しか拾えなければ 1.0 未満。
+        let partial = ndcg_at(&relevant, &["a.md".into(), "z.md".into()], 10);
+        assert!(partial < 1.0 && partial > 0.0, "partial: {partial}");
+        // k を 1 に絞ると、2 件目は評価されない。
+        assert!((ndcg_at(&relevant, &["a.md".into(), "b.md".into()], 1) - 1.0).abs() < 1e-9);
+        // 無関係しか無ければ 0。
+        assert_eq!(ndcg_at(&relevant, &["z.md".into()], 10), 0.0);
+    }
+
+    #[test]
     fn latency_stats_covers_median() {
         let stats = latency_stats(&[0.1, 0.3, 0.5]).unwrap();
         assert_eq!(stats.count, 3);
         assert_eq!(stats.min, 0.1);
         assert_eq!(stats.median, 0.3);
         assert_eq!(stats.max, 0.5);
+        // 平均と標準偏差が定数化・式変更されても気付けるよう、既知値で固定する。
+        assert!((stats.avg - 0.3).abs() < 1e-9, "avg: {}", stats.avg);
+        let expected_stdev =
+            (((0.1_f64 - 0.3).powi(2) + (0.3_f64 - 0.3).powi(2) + (0.5_f64 - 0.3).powi(2)) / 3.0)
+                .sqrt();
+        assert!(
+            (stats.stdev - expected_stdev).abs() < 1e-5,
+            "stdev: {} expected {}",
+            stats.stdev,
+            expected_stdev
+        );
         assert!(latency_stats(&[]).is_err());
     }
 

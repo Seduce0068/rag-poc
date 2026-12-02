@@ -844,19 +844,34 @@ fn list_collections(
         .redirect(reqwest::redirect::Policy::none())
         .timeout(request_timeout(timeout_secs))
         .build()
-        .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+        .map_err(|_| {
+            "Qdrant クライアントを構築できません（RAG_QDRANT_URL の形式を確認してください）"
+                .to_string()
+        })?;
     let response = client
         .get(&url)
         .timeout(request_timeout(timeout_secs))
         .send()
-        .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+        .map_err(|error| {
+            let cause = if error.is_timeout() {
+                "タイムアウト"
+            } else if error.is_connect() {
+                "接続拒否（Qdrant が起動しているか確認してください）"
+            } else {
+                "送信失敗"
+            };
+            format!("Qdrant への接続に失敗しました: {cause}（RAG_QDRANT_URL を確認して再実行してください）")
+        })?;
     let status = response.status().as_u16();
     if status >= 400 {
         return Err(format!("Qdrant collection listing failed: HTTP {status}"));
     }
     let text = response
         .text()
-        .map_err(|_| "Qdrant 応答の読み取りに失敗しました".to_string())?;
+        .map_err(|_| {
+            "Qdrant 応答の読み取りに失敗しました（応答が途中で切れた可能性があります。再実行してください）"
+                .to_string()
+        })?;
     if text.trim().is_empty() {
         return Err("Qdrant collection listing response could not be parsed".to_string());
     }
