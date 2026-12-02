@@ -785,6 +785,8 @@ ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
 text 形式では末尾に `> degraded: some search paths failed` を出します。
 
 `hits` が空でも `degraded` が true なら「該当なし」ではなく「一部経路が失敗」です。
+複数モード（`--mode a,b`）の JSON には、セクションごとの値に加えてトップレベルにも
+`degraded` と `any_truncated` を出します（全体を 1 箇所で判定できるようにするため）。
 
 `dense` を明示指定して埋め込みが使えない場合（llama-server 停止・クラウド鍵なし）はエラーになります。
 そのメッセージには `--mode keyword` への切り替え案内が含まれます（keyword は Qdrant だけで動くため）。

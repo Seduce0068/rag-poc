@@ -722,6 +722,9 @@ fn run_multi_mode(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "question": question,
+                // セクションごとの値に加え、全体の状態も 1 箇所で分かるようにする。
+                "degraded": any_degraded,
+                "any_truncated": sections.iter().any(|section| section["truncated"] == json!(true)),
                 "modes": sections,
                 "answer": answer,
                 "answer_error": answer_error,
