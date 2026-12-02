@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] フィルタ・並べ替えの意味論を独立実装（`scripts/verify-filters.py`）と突き合わせ、2 コーパスで件数・並び順が完全一致することを確認。`--modified-after`/`--modified-before` が当日を含むことも実測
+
 - [x] 同一本文チャンクで 2 回目以降の ingest が誤検知で失敗するバグを修正（スキップ数をチャンク単位に）。スクリプト群の失敗診断を改善（cargo 有無、スタブ起動ポーリング、Qdrant 表示、/usr/bin/time、差分ハーネスのバイナリ検証と JSON 構造比較）
 
 - [x] 差分検証ハーネス `scripts/diff-behavior.sh` を追加（config/doctor/stats/query 各形式/evaluate を 2 バイナリで比較、時刻とレイテンシは正規化、リポジトリルートとチェックポイントは隔離）

@@ -282,3 +282,15 @@ COLLECTION=<投入済みコレクション> bash scripts/diff-behavior.sh /tmp/r
 - `RAG_REPO_ROOT` と `RAG_CHECKPOINT_PATH` と `RAG_CORPUS_DIR` はハーネスが隔離する
   （リポジトリルートは実行ファイルの位置から解決されるため、片方だけ別ディレクトリでビルドすると誤差分になる）
 - 差分が出たら、まず状態依存（checkpoint・コレクション有無）を疑い、それでも残れば退行として扱う
+
+## フィルタ・並べ替えの意味論検証
+
+`query` のフィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains`）と
+並べ替え（`--sort modified|score` / `--order`）は、Qdrant を直接読む独立実装と突き合わせる。
+
+```bash
+RAG_COLLECTION=<投入済みコレクション> python3 scripts/verify-filters.py "検索語"
+```
+
+keyword 検索を「大文字小文字を無視した部分一致」として独立に再現し、件数と並び順を比較する。
+意味論を変える変更を入れたら実行する。

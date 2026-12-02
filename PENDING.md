@@ -483,3 +483,20 @@ $ ragcore ingest --corpus-dir /tmp/dupcorpus   # 2 回目
 - 「prune 失敗時は checkpoint 未更新のままジャーナルが前進する」— 再開時に再埋め込みを避けつつ prune を
   やり直す設計どおりの挙動で、stale point は次回 prune で消える。挙動は reference に記載済み
 - 「ジャーナル削除失敗を無視している」— checkpoint が正であれば論理的に無害（重複キーは集合で吸収）
+
+### フィルタ意味論の独立検証（`scripts/verify-filters.py`）
+
+`query` のフィルタと並べ替えが正しいことを、Qdrant を直接読む Python 実装と突き合わせた。
+keyword 検索を「大文字小文字を無視した部分一致」として独立に再現し、件数と並び順を比較する。
+
+| 検証 | `knowledge_probe` | `e2e_stub_check` |
+| --- | --- | --- |
+| フィルタ無し | 12 = 12 | 2 = 2 |
+| `--source-prefix rag/corpus` | 4 = 4 | 0 = 0 |
+| `--source-exclude skills` | 9 = 9 | 2 = 2 |
+| `--heading-contains Overview` | 4 = 4 | 0 = 0 |
+| `--sort modified asc` / `desc` | 一致 | 一致 |
+| `--sort score desc`（単調非増加） | 一致 | 一致 |
+
+境界の確認: `--modified-after` / `--modified-before` はともに**当日を含む**（`2026-11-27` 指定で
+`2026-11-27T15:57:58Z` のヒットが残ることを実測）。
