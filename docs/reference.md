@@ -751,3 +751,29 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 | ロックが残っている | 別の ingest が実行中、または異常終了 | 1 時間で stale 扱い。急ぐ場合は該当ロックファイルを削除 |
 
 `doctor` はこれらを読み取って表示するだけで、遷移は行わない。
+
+## qrels のフィールドの役割
+
+`simple_queries` と `heldout_queries` は同じ名前のフィールドを持ちますが、採点での使われ方が違います。
+
+| フィールド | simple_queries | heldout_queries |
+| --- | --- | --- |
+| `query` | 検索文 | 検索文 |
+| `expected` | ヒットした `source` に**部分一致**させる語 | **採点に使わない**（下書き用） |
+| `relevant_sources` | 使わない | ヒットした `source` と照合する正解パス |
+| 指標 | `recall`（bool） | `recall@k` / `nDCG@k` |
+
+`relevant_sources` は **コーパス root からの相対パスを `/` 区切り**で書きます（`gen-qrels` が出す形式）。
+`source_matches` は完全一致、または `/` を含む期待値の suffix 一致だけを認めるため、**basename 単体（例: `doc.md`）は suffix 照合されません**。`docs/doc.md` のように `/` を含めてください。
+
+`<FILL_QUERY>` / `<FILL_TERM>` などのプレースホルダが残っている qrels は `evaluate` がエラーにします。
+`--auto-fill` は **heldout のみ**を埋めるので、`simple_queries` は手で埋めてください。
+
+### 評価するモードを限定する
+
+埋め込みが使えない環境（llama-server 停止・クラウド鍵なし）では `evaluate` が dense で失敗します。
+`--mode` で評価対象を絞れます（カンマ区切り）。
+
+```bash
+ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
+```

@@ -377,6 +377,16 @@ fn strict_string_array(value: Option<&Value>, field: &str) -> Result<Vec<String>
         .collect()
 }
 
+/// gen-qrels のプレースホルダが残っていないか確認する（残っていると意味のない指標になる）。
+fn reject_placeholder(value: &str, field: &str) -> Result<(), String> {
+    if value.contains("<FILL_") {
+        return Err(format!(
+            "{field} still contains a placeholder ({value}); fill the qrels before evaluating (or run gen-qrels --auto-fill and review it)"
+        ));
+    }
+    Ok(())
+}
+
 /// 検索前に qrels の必須型・非空条件・heldout ID の一意性を検証する。
 fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
     if simple.is_empty() && heldout.is_empty() {
@@ -393,7 +403,10 @@ fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
         if question.trim().is_empty() {
             return Err(format!("{field}.query is required"));
         }
-        strict_string_array(query.get("expected"), &format!("{field}.expected"))?;
+        reject_placeholder(question, &format!("{field}.query"))?;
+        for term in strict_string_array(query.get("expected"), &format!("{field}.expected"))? {
+            reject_placeholder(&term, &format!("{field}.expected"))?;
+        }
     }
     let mut ids = std::collections::HashSet::new();
     for (index, query) in heldout.iter().enumerate() {
@@ -403,6 +416,16 @@ fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
             .ok_or_else(|| format!("{field}.query is required"))?;
         if question.trim().is_empty() {
             return Err(format!("{field}.query is required"));
+        }
+        reject_placeholder(question, &format!("{field}.query"))?;
+        for source in strict_string_array(
+            query.get("relevant_sources"),
+            &format!("{field}.relevant_sources"),
+        )? {
+            if source.trim().is_empty() {
+                return Err(format!("{field}.relevant_sources must not be empty"));
+            }
+            reject_placeholder(&source, &format!("{field}.relevant_sources"))?;
         }
         let id = query["id"].as_str().unwrap_or(question);
         if !ids.insert(id) {
@@ -476,8 +499,36 @@ pub fn run_with_search<F>(
 where
     F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
 {
+    run_with_search_inner(config, qrels_path, output, repeat_override, None, search_fn)
+}
+
+/// モードを限定できる本体。`modes` が `None` なら `SEARCH_MODES` 全部。
+pub fn run_with_search_inner<F>(
+    config: &Config,
+    qrels_path: &Path,
+    output: &Path,
+    repeat_override: Option<usize>,
+    modes: Option<&[String]>,
+    search_fn: F,
+) -> Result<(), String>
+where
+    F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
+{
     let raw = fs::read_to_string(qrels_path).map_err(|e| format!("qrels read failed: {e}"))?;
     let repeat = repeat_override.unwrap_or_else(eval_repeat).clamp(1, 100);
+    // 埋め込みが使えない環境では dense を外して keyword だけ評価したい。指定があればそれに従う。
+    let selected: Vec<&str> = match modes {
+        Some(list) if !list.is_empty() => list
+            .iter()
+            .filter(|mode| SEARCH_MODES.contains(&mode.as_str()))
+            .map(String::as_str)
+            .collect(),
+        _ => SEARCH_MODES.to_vec(),
+    };
+    if selected.is_empty() {
+        return Err("no search mode selected; use dense | keyword | hybrid | hybrid-rerank".into());
+    }
+    let selected_modes = &selected;
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|e| format!("invalid qrels JSON: {e}"))?;
     let simple = qrels["simple_queries"]
@@ -498,7 +549,7 @@ where
     for query in simple {
         let question = query["query"].as_str().unwrap_or_default();
         let expected = string_array(query.get("expected"));
-        for mode in SEARCH_MODES {
+        for mode in selected_modes {
             let mut latencies: Vec<f64> = Vec::with_capacity(repeat);
             let mut result = None;
             for _ in 0..repeat {
@@ -560,7 +611,7 @@ where
     for query in heldout {
         let question = query["query"].as_str().unwrap_or_default();
         let relevant = string_array(query.get("relevant_sources"));
-        for mode in SEARCH_MODES {
+        for mode in selected_modes {
             let mut latencies: Vec<f64> = Vec::with_capacity(repeat);
             let mut result = None;
             for _ in 0..repeat {
@@ -783,7 +834,9 @@ pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<Str
 /// qrels のスケルトンを組み立てる（純粋関数）。
 ///
 /// `names` はコーパス内の Markdown の相対パス。heldout は 1 ファイル 1 クエリで作り、
-/// `relevant_sources` を事前に埋めておく。query / expected は `<FILL_...>` のプレースホルダ。
+/// qrels の雛形を作る。`simple_queries` は語（`expected`）で照合し、
+/// `heldout_queries` は `relevant_sources` で照合する（用途が違う）。
+/// `--auto-fill` は heldout の query/expected だけを埋める。
 pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
     let simple = json!({
         "query": "<FILL_QUERY>",
@@ -860,7 +913,18 @@ pub fn run(
     output: &Path,
     repeat: Option<usize>,
 ) -> Result<(), String> {
-    run_with_search(config, qrels_path, output, repeat, search)
+    run_with_modes(config, qrels_path, output, repeat, None)
+}
+
+/// 評価するモードを限定して実行する。`None` なら全モード。
+pub fn run_with_modes(
+    config: &Config,
+    qrels_path: &Path,
+    output: &Path,
+    repeat: Option<usize>,
+    modes: Option<&[String]>,
+) -> Result<(), String> {
+    run_with_search_inner(config, qrels_path, output, repeat, modes, search)
 }
 
 #[cfg(test)]
@@ -1177,6 +1241,24 @@ mod tests {
         assert_eq!(ndcg_at(&relevant, &miss, 3), 0.0);
         let second = ndcg_at(&relevant, &[miss[0].clone(), hit[0].clone()], 2);
         assert!((second - 1.0 / 3.0f64.log2()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn validate_qrels_rejects_placeholders() {
+        let simple = vec![json!({"query": "<FILL_QUERY>", "expected": ["x"]})];
+        let err = validate_qrels(&simple, &[]).unwrap_err();
+        assert!(err.contains("placeholder"), "err: {err}");
+        let simple = vec![json!({"query": "q", "expected": ["<FILL_TERM>"]})];
+        assert!(validate_qrels(&simple, &[])
+            .unwrap_err()
+            .contains("placeholder"));
+        let heldout = vec![json!({"query": "q", "relevant_sources": ["<FILL_SOURCE>"]})];
+        assert!(validate_qrels(&[], &heldout)
+            .unwrap_err()
+            .contains("placeholder"));
+        // 実値なら通る。
+        let ok = vec![json!({"query": "q", "relevant_sources": ["docs/a.md"]})];
+        assert!(validate_qrels(&[], &ok).is_ok());
     }
 
     #[test]

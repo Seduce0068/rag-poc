@@ -140,6 +140,9 @@ enum Command {
         /// 許容する nDCG@10（heldout）低下幅（既定 0.05）
         #[arg(long, default_value_t = 0.05)]
         max_ndcg_drop: f64,
+        /// 評価するモードを限定する（カンマ区切り。既定は全モード）
+        #[arg(long)]
+        mode: Option<String>,
         /// クエリ別の結果を CSV でも書き出す
         #[arg(long)]
         csv: Option<String>,
@@ -352,13 +355,16 @@ fn run_gen_qrels(
     }
     let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
     std::fs::write(path, format!("{text}\n")).map_err(|_| format!("failed to write {output}"))?;
-    println!(
-        "wrote {output} with {} heldout entries; fill <FILL_QUERY> and <FILL_TERM>",
-        skeleton["heldout_queries"]
-            .as_array()
-            .map(Vec::len)
-            .unwrap_or(0)
-    );
+    let heldout = skeleton["heldout_queries"]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(0);
+    let hint = if auto_fill {
+        "auto-fill covered heldout only: review query/expected, and fill <FILL_QUERY> / <FILL_TERM> in simple_queries"
+    } else {
+        "fill <FILL_QUERY> and <FILL_TERM> (heldout and simple), then run evaluate"
+    };
+    println!("wrote {output} with {heldout} heldout entries; {hint}");
     Ok(())
 }
 
@@ -1690,6 +1696,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
         }
         Command::Evaluate {
             collection,
+            mode,
             qrels,
             output,
             baseline,
@@ -1721,7 +1728,36 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     return Err("--repeat must be between 1 and 100".to_string());
                 }
             }
-            ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output), repeat)?;
+            let modes: Option<Vec<String>> = match &mode {
+                Some(list) => {
+                    let parsed: Vec<String> = list
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                    for value in &parsed {
+                        if !ragcore::query::SEARCH_MODES.contains(&value.as_str()) {
+                            return Err(format!(
+                                "unknown --mode '{value}'; use {}",
+                                ragcore::query::SEARCH_MODES.join(" | ")
+                            ));
+                        }
+                    }
+                    if parsed.is_empty() {
+                        return Err("--mode must not be empty".to_string());
+                    }
+                    Some(parsed)
+                }
+                None => None,
+            };
+            ragcore::evaluate::run_with_modes(
+                &config,
+                Path::new(&qrels),
+                Path::new(&output),
+                repeat,
+                modes.as_deref(),
+            )?;
             // 結果ファイルを開かなくても要点が分かるよう、要約を stdout に出す。
             if let Ok(artifact) = read_json_file(Path::new(&output)) {
                 print_evaluate_summary(&artifact);

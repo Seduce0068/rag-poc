@@ -23,9 +23,15 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`doctor` の config 失敗時に「cloud 鍵未設定」を区別** — 根拠 `ragcore/src/config.rs:632` / CY10-B4 / 利用不能と未設定が混ざる
+- [ ] **hybrid の部分失敗を機械判別できるようにする** — 根拠 `ragcore/src/query.rs:422` / CY10-B2 / hits 空 + errors を「該当なし」と誤解しうる
+- [ ] **dense 失敗時のエラーに切替案内を追加** — 根拠 `ragcore/src/query.rs:412` / CY10-B1 / keyword へ切り替える導線
+
 ### 優先度: 低
 
 ## 完了
+
+- [x] 実 Qdrant + ローカル埋め込みスタブで E2E 検証（ingest 106 点 → dense/hybrid-rerank 検索 → evaluate → compare）。qrels のプレースホルダを `evaluate` が拒否、`evaluate --mode` で評価モードを限定可能に、qrels のフィールド役割とパス規則を reference に明記、`gen-qrels` の案内文を実態に合わせ、ロックテストの競合を解消
 
 - [x] `doctor` の既定 `--format json` をヘルプと reference で明示、評価スナップショットの位置づけ（正/比較/記録）を PENDING に整理
 

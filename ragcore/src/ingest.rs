@@ -1552,7 +1552,9 @@ mod tests {
 
     #[test]
     fn ingest_lock_prevents_concurrent_runs() {
-        let config = test_config();
+        let mut config = test_config();
+        // 他のテストとロック名が衝突しないよう、テスト専用のコレクション名にする。
+        config.collection = format!("lock-test-{}", std::process::id());
         let _first = acquire_ingest_lock(&config).expect("first lock");
         let err = match acquire_ingest_lock(&config) {
             Ok(_) => panic!("second lock must be rejected"),
