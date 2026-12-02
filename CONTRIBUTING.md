@@ -245,6 +245,8 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 
 ## リリース手順
 
+0. `bash scripts/release-check.sh` で準備を確認する（クリーンなツリー、バージョンと CHANGELOG の一致、
+   MSRV の一致、**クリーンクローンでの build / test / clippy / fmt / ci-smoke**）。
 1. `CHANGELOG.md` の `Unreleased` を新しいバージョン節に移す。
 2. `ragcore/Cargo.toml` の `version` を更新する（SemVer）。
 3. `cargo build --manifest-path ragcore/Cargo.toml --locked` でビルドを確認する。

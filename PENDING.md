@@ -599,3 +599,26 @@ keyword: recall 1.000, nDCG@10 1.000
 | `--corpus-dir corpus-subset` が別コーパス（リポジトリ側）を指した | `--corpus-dir` はリポジトリルート基準、`--qrels` は実行ディレクトリ基準で**基準が違う** | 食い違う場合に `[warn] --corpus-dir is resolved from the repository root: ...` を出すようにし、README にも注意書きを追加 |
 | `evaluate` が recall 0.000 | 上記の取り違えで、投入したコレクションと qrels が別コーパスだった | 絶対パス指定で解消（1.000） |
 | 古いバイナリで検証してしまった | `cargo build --release` 前の実行ファイルを使った | 検証前にリリースビルドを作り直す（手順に明記） |
+
+### クリーンクローン検証とリリース準備（`scripts/release-check.sh`）
+
+リポジトリを一時ディレクトリへ clone し、そこで build / test / clippy / fmt / ci-smoke を通した。
+
+```console
+$ bash scripts/release-check.sh
+[ok] working tree is clean
+[ok] CHANGELOG has an entry for 0.2.0
+[ok] MSRV matches rust-toolchain.toml (1.88)
+[ok] clean clone: build
+[ok] clean clone: test
+[ok] clean clone: clippy
+[ok] clean clone: fmt
+[ok] clean clone: ci-smoke
+release-check: ok
+```
+
+**追跡漏れは無し**（ローカルにしか無いファイルに依存していない）。クリーンクローンのテストは
+lib 251 / bin 36 / CLI 37 で、作業ツリーと同数。
+
+この確認を経て `0.1.0` → `0.2.0` に上げ、CHANGELOG の `Unreleased` を `[0.2.0] - 2026-12-03` として確定した
+（`meta.version` も `0.2.0` になることを実測）。

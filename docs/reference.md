@@ -799,7 +799,7 @@ text 形式では末尾に `> degraded: some search paths failed (see errors in 
 `query`（単一・複数モード）の JSON には `meta` が入ります（追加フィールドなので既存の消費側は無視できます）。
 
 ```json
-{"meta": {"tool": "ragcore", "version": "0.1.0", "collection": "rag_poc_docs", "mode": "dense"}}
+{"meta": {"tool": "ragcore", "version": "0.2.0", "collection": "rag_poc_docs", "mode": "dense"}}
 ```
 
 `evaluate` の成果物は従来どおり `generated_at` / `schema_version` / `collection` / `embed_model` を持ち、
