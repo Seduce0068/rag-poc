@@ -23,9 +23,17 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **doctor の Qdrant エラーを段階別に** — 根拠 `ragcore/src/doctor.rs:847` / CY7-B2 / 接続・応答読取・解析が同じ文言
+- [ ] **ingest の読取/走査失敗に確認項目を添える** — 根拠 `ragcore/src/ingest.rs:473` / CY7-B6 / 件数だけでは次の手が分からない
+- [ ] **`iter_chunks` の分割境界テストを厳密化** — 根拠 `ragcore/src/ingest.rs:1467` / CY7-A2 / 非空と先頭しか見ていない
+- [ ] **heldout の nDCG / 全 K の検証** — 根拠 `ragcore/src/evaluate.rs:1026` / CY7-A4 / 先頭行の recall のみ
+- [ ] **`latency_stats` の avg / stdev 検証** — 根拠 `ragcore/src/evaluate.rs:1166` / CY7-A5
+
 ### 優先度: 低
 
 ## 完了
+
+- [x] cloud の送信失敗を原因別（timeout/connect）に分類して次手を提示、読み込み/書き込みエラーに対象パス、既存ファイル上書き警告、symlink を読取前に拒否、許可ホストの既定ポート限定、point_id と evaluate のテスト強化
 
 - [x] `main.rs` から出力整形を `render.rs` へ分離（段階 1）、`compare` の欠損モードをエラー化
 

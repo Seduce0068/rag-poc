@@ -998,6 +998,18 @@ mod tests {
             assert!(row.get(key).is_some(), "missing result key: {key}");
         }
         assert_eq!(row["recall"], json!(true));
+        // 先頭行だけでなく全モード・全 heldout 行を検証する（退行検出の実効性）。
+        for row in artifact["results"].as_array().unwrap() {
+            assert_eq!(row["recall"], json!(true), "row: {row}");
+            assert!(row["error"].is_null(), "row: {row}");
+        }
+        for mode in SEARCH_MODES {
+            assert_eq!(
+                artifact["summary"]["recall_rates"][mode],
+                json!(1.0),
+                "mode: {mode}"
+            );
+        }
         assert_eq!(row["error"], Value::Null);
 
         // summary は recall_rates と heldout 集約（heldout が空なら空オブジェクト）を持つ。

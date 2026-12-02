@@ -38,7 +38,12 @@ pub(crate) fn emit(content: &str, output: &Option<String>) -> Result<(), String>
         .write_all(content.as_bytes())
         .map_err(|_| "failed to write to stdout".to_string())?;
     if let Some(path) = output {
-        std::fs::write(path, content).map_err(|_| format!("failed to write {path}"))?;
+        if std::path::Path::new(path).exists() {
+            // 黙って上書きすると作業結果を失うため、少なくとも気付けるようにする。
+            eprintln!("[warn] overwriting existing file: {path}");
+        }
+        std::fs::write(path, content)
+            .map_err(|error| format!("failed to write {path}: {error}"))?;
     }
     Ok(())
 }

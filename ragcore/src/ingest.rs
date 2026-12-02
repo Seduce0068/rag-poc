@@ -964,6 +964,14 @@ pub fn iter_chunks(
     chunk_size: usize,
     overlap: usize,
 ) -> Result<Vec<Value>, String> {
+    // 走査後に symlink へ差し替えられるとコーパス外を読むため、読取直前に確認する。
+    let metadata = fs::symlink_metadata(path).map_err(|_| read_file_error(1))?;
+    if metadata.file_type().is_symlink() {
+        return Err(
+            "corpus contains a symbolic link; replace it with a regular file before ingest"
+                .to_string(),
+        );
+    }
     let text = fs::read_to_string(path).map_err(|_| read_file_error(1))?;
     let modified = file_modified_rfc3339(path).unwrap_or_default();
     // 非 UTF-8 のパスを lossy 変換すると別ファイルが同じ source に潰れ、
@@ -1695,9 +1703,32 @@ mod tests {
     }
 
     #[test]
+    fn iter_chunks_rejects_symlinked_files() {
+        let dir = std::env::temp_dir().join("ragcore-ingest-symlink-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target.md");
+        fs::write(&target, "# T\n本文").unwrap();
+        let link = dir.join("link.md");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        #[cfg(not(unix))]
+        {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let err = iter_chunks(&link, &dir, 100, 10).unwrap_err();
+        assert!(err.contains("symbolic link"), "err: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn point_id_is_stable_and_source_sensitive() {
         assert_eq!(point_id("doc.md", 0), point_id("doc.md", 0));
         assert_ne!(point_id("doc.md", 0), point_id("other.md", 0));
+        // chunk_index を無視する実装になると別チャンクが同じ ID で上書きされる。
+        assert_ne!(point_id("doc.md", 0), point_id("doc.md", 1));
+        assert_ne!(point_id("doc.md", 1), point_id("doc.md", 2));
     }
 
     /// scroll 結果にメモリ上のベクトルを id で付与する（再埋め込みなし・HTTP なし）。

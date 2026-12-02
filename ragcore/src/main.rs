@@ -363,9 +363,18 @@ fn run_gen_qrels(
 
 /// `.env` を生成する。既存ファイルは `force` が無い限り上書きしない。
 fn read_json_file(path: &Path) -> Result<Value, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|_| "failed to read eval results".to_string())?;
-    serde_json::from_str(&text).map_err(|_| "eval results are not valid JSON".to_string())
+    let text = std::fs::read_to_string(path).map_err(|error| {
+        format!(
+            "failed to read {}: {error} (check the path and its permissions)",
+            path.display()
+        )
+    })?;
+    serde_json::from_str(&text).map_err(|error| {
+        format!(
+            "{} is not valid JSON: {error} (pass an evaluate/query artifact written by this tool)",
+            path.display()
+        )
+    })
 }
 
 /// artifact から `results` 配列を取り出す（無ければ空）。

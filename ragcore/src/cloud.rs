@@ -497,6 +497,24 @@ pub fn mask_error_message(message: &str) -> String {
     mask_error_message_with_key(message, None)
 }
 
+/// 送信失敗を原因別に分類し、次に取る行動を添える（秘密は含めない）。
+fn send_failure_message(operation: &str, error: &reqwest::Error) -> String {
+    let (cause, next) = if error.is_timeout() {
+        (
+            "timed out",
+            "retry, or raise RAG_CLOUD_TIMEOUT_SECS if the model is slow",
+        )
+    } else if error.is_connect() {
+        (
+            "could not connect",
+            "check network access and RAG_CLOUD_BASE_URL, then retry",
+        )
+    } else {
+        ("failed", "check RAG_CLOUD_BASE_URL and retry")
+    };
+    format!("cloud {operation} {cause}: {next}")
+}
+
 /// 設定済み API キーの実値も伏せる版（呼び出し側がキーを知っている場合に使う）。
 pub fn mask_error_message_with_key(message: &str, api_key: Option<&str>) -> String {
     let message = mask_urls_and_paths(message);
@@ -940,7 +958,7 @@ impl CloudClient {
                 .bearer_auth(&self.api_key)
                 .json(&body)
                 .send()
-                .map_err(|_| "cloud embeddings request failed".to_string());
+                .map_err(|error| send_failure_message("embeddings", &error));
 
             let response = match response {
                 Ok(response) => response,
@@ -1035,9 +1053,9 @@ impl CloudClient {
                 .header(chat_header_name(), session_id)
                 .json(&body)
                 .send()
-                .map_err(|_| {
+                .map_err(|error| {
                     mask_error_message_with_key(
-                        "cloud chat request failed",
+                        &send_failure_message("chat", &error),
                         Some(self.api_key.as_str()),
                     )
                 });

@@ -708,3 +708,10 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 - `ragcore/src/cloud.rs`: クラウド API、リトライ、usage の内部蓄積
 - 分割前 README スナップショット（`/tmp/README-full-backup.md`）と既存評価 JSON:
   旧 Python 実装の歴史資料・実測値の出典
+
+## 出力ファイルと入力の扱い
+
+- `--output` / `--csv` / `--summary` で既存ファイルを指定すると `[warn] overwriting existing file: <path>` を stderr に出してから上書きする。重要なファイルを誤って指さないよう注意する。
+- 読み込み系（`--input` / `--left` / `--right` / `--qrels`）の失敗メッセージには対象パスを含める。
+- コーパス内のシンボリックリンクは読み取り前に拒否する（コーパス外のファイルを読ませない）。
+- `RAG_ALLOWED_ENDPOINT_HOSTS` にホスト名だけを書いた場合、そのホストの**既定ポート**（https は 443、http は 80）だけを許可する。非既定ポートを使うときは `host:port` 形式で明示する。

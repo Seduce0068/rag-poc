@@ -426,7 +426,9 @@ impl Config {
 
     /// 接続先 URL を検証する。loopback は既定許可、リモートは opt-in ＋ https ＋ 許可ホストが必須。
     fn validate_endpoint(&self, url: &str, name: &str) -> Result<(), String> {
-        let parsed = url::Url::parse(url).map_err(|_| format!("{name} is invalid"))?;
+        let parsed = url::Url::parse(url).map_err(|error| {
+            format!("{name} is invalid ({error}); expected a full URL such as https://api.example.com/v1")
+        })?;
         if !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(format!("{name} must not contain credentials"));
         }
@@ -451,10 +453,14 @@ impl Config {
             Some(port) => format!("{host}:{port}"),
             None => host.clone(),
         };
+        // 許可リストのホスト名だけの指定は既定ポートに限定する。
+        // そうしないと同じホストの任意ポートへ API キーを送れてしまう。
+        let default_port = if scheme == "https" { 443 } else { 80 };
+        let port_matches_default = parsed.port().unwrap_or(default_port) == default_port;
         if !self
             .allowed_endpoint_hosts
             .iter()
-            .any(|allowed| allowed == &host || allowed == &host_port)
+            .any(|allowed| allowed == &host_port || (allowed == &host && port_matches_default))
         {
             return Err(format!("{name} host is not in RAG_ALLOWED_ENDPOINT_HOSTS"));
         }
@@ -667,6 +673,24 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn cloud_endpoint_rejects_non_default_port_for_bare_allowed_host() {
+        let mut config = base();
+        config.cloud = base_cloud();
+        config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["api.example.com".to_string()];
+        config.cloud.base_url = "https://api.example.com/v1".to_string();
+        assert!(config.cloud_endpoint().is_ok());
+        // ホスト名だけ許可した場合、非既定ポートは拒否する（API キー送信先を絞る）。
+        config.cloud.base_url = "https://api.example.com:8443/v1".to_string();
+        let err = config.cloud_endpoint().unwrap_err();
+        assert!(
+            err.contains("not in RAG_ALLOWED_ENDPOINT_HOSTS"),
+            "err: {err}"
+        );
+    }
+
     use std::sync::Mutex;
 
     /// 環境変数を書き換えるテスト同士が並列で衝突しないよう直列化する。
