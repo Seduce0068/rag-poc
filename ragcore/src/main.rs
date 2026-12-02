@@ -60,6 +60,12 @@ enum Command {
         /// 埋め込み・書き込みを行わず、対象件数だけを表示する
         #[arg(long)]
         dry_run: bool,
+        /// リポジトリ外のコーパスを許可する（RAG_ALLOW_EXTERNAL_CORPUS=1 と同じ）
+        #[arg(long)]
+        allow_external_corpus: bool,
+        /// チェックポイントの保存先を明示する（既定は target/ingest-checkpoint.json）
+        #[arg(long)]
+        checkpoint: Option<String>,
     },
     /// 質問して検索結果を返す
     Query {
@@ -1331,6 +1337,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             allow_empty,
             summary,
             dry_run,
+            allow_external_corpus,
+            checkpoint,
         } => {
             // --recreate 前提のフラグを単独で渡されたら、効果が無いことを知らせる。
             if !recreate && (yes || allow_empty) {
@@ -1341,6 +1349,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
             }
+            if allow_external_corpus {
+                config.allow_external_corpus = true;
+            }
             if let Some(name) = collection {
                 config.collection = name;
             }
@@ -1350,7 +1361,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 ragcore::ingest::IngestOptions {
                     recreate,
                     yes,
-                    checkpoint_path: None,
+                    checkpoint_path: checkpoint.as_deref().map(std::path::Path::new),
                     allow_empty,
                     summary_path: summary.as_deref().map(std::path::Path::new),
                     dry_run,

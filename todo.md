@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 大規模コーパス対応: 走査上限を `RAG_SCAN_MAX_FILES`/`RAG_SCAN_MAX_DEPTH` で設定可能に、除外ディレクトリを拡充し `RAG_SCAN_EXCLUDE` で追加、`ingest --allow-external-corpus` / `--checkpoint`、走査フェーズの 1000 件ごとの進捗、チェックポイントをコレクション別に
+
 - [x] `query` の JSON に `meta`（tool/version/collection/mode）、致命的エラーに `error_code`/`retryable`、`evaluate` の `modes` を実評価モードに修正し `tool_version` 追加、CI に Qdrant サービス + `e2e-local.sh` ジョブを追加
 
 - [x] `scripts/e2e-local.sh`（スタブ埋め込み + 実 Qdrant で ingest→query→evaluate→compare、`--keep`/`--cleanup` 付き）、ci-smoke にスクリプト構文検査、config/stats/compare の CLI テスト 4 件、複数モード JSON に `degraded`/`any_truncated` の集約、`QDRANT_URL` の誤記（`RAG_QDRANT_URL`）を修正

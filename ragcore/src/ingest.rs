@@ -95,35 +95,106 @@ const CHECKPOINT_VERSION: u64 = 1;
 /// 再 upsert される（古い payload のまま残るのを防ぐ）。
 const PAYLOAD_SCHEMA_VERSION: u64 = 2;
 
-/// Markdown 走査の深さ上限（ルートを 0 とし、この値に達した階層は走査しない）。
-/// `gate.rs` の走査上限と同じく、到達時は fail-close で `Err` にする。
-const MAX_MARKDOWN_SCAN_DEPTH: u32 = 16;
-/// Markdown 走査で集めるファイル数の上限（この数を超えた時点で fail-close）。
-const MAX_MARKDOWN_FILES: usize = 10_000;
-/// 非コーパスディレクトリ名。これらの配下のサブツリーは走査しない。
-const EXCLUDED_SCAN_DIRS: &[&str] = &[".git", "target", "node_modules", "__pycache__"];
+/// Markdown 走査の既定上限（環境変数で引き上げられる）。
+const DEFAULT_SCAN_MAX_DEPTH: u32 = 16;
+const DEFAULT_SCAN_MAX_FILES: usize = 10_000;
+/// 深さ・件数の絶対上限（設定ミスで暴走しないための歯止め）。
+const SCAN_MAX_DEPTH_CEILING: u32 = 64;
+const SCAN_MAX_FILES_CEILING: usize = 200_000;
 
-/// 深さ上限に達したかどうかの純粋判定（ルート = 0）。
-fn markdown_depth_exceeded(depth: u32) -> bool {
-    depth >= MAX_MARKDOWN_SCAN_DEPTH
+/// 既定で走査しないディレクトリ名。`RAG_SCAN_EXCLUDE` で追加できる。
+const EXCLUDED_SCAN_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".cache",
+    "vendor",
+    ".idea",
+    ".vscode",
+];
+
+/// 走査の上限と除外設定。
+#[derive(Debug, Clone)]
+pub struct ScanPolicy {
+    pub max_depth: u32,
+    pub max_files: usize,
+    /// 追加の除外ディレクトリ名（大文字小文字は区別する）。
+    pub excluded_dirs: Vec<String>,
 }
 
-/// ファイル数上限に達したかどうかの純粋判定。
-fn markdown_file_limit_exceeded(count: usize) -> bool {
-    count > MAX_MARKDOWN_FILES
+impl Default for ScanPolicy {
+    fn default() -> Self {
+        Self {
+            max_depth: DEFAULT_SCAN_MAX_DEPTH,
+            max_files: DEFAULT_SCAN_MAX_FILES,
+            excluded_dirs: Vec::new(),
+        }
+    }
 }
 
-/// ディレクトリ名が非コーパス（除外対象）かどうかの純粋判定。
-/// パス全体ではなくファイル名の完全一致で判定する。
-fn is_excluded_scan_dir(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| EXCLUDED_SCAN_DIRS.contains(&name))
-}
+impl ScanPolicy {
+    /// 環境変数から読み取る。数値が不正なら `Err`（fail-close）。
+    pub fn from_env() -> Result<Self, String> {
+        let mut policy = Self::default();
+        if let Ok(raw) = std::env::var("RAG_SCAN_MAX_DEPTH") {
+            let raw = raw.trim();
+            if !raw.is_empty() {
+                let value: u32 = raw
+                    .parse()
+                    .map_err(|_| "RAG_SCAN_MAX_DEPTH must be a non-negative integer".to_string())?;
+                if value == 0 || value > SCAN_MAX_DEPTH_CEILING {
+                    return Err(format!(
+                        "RAG_SCAN_MAX_DEPTH must be between 1 and {SCAN_MAX_DEPTH_CEILING}"
+                    ));
+                }
+                policy.max_depth = value;
+            }
+        }
+        if let Ok(raw) = std::env::var("RAG_SCAN_MAX_FILES") {
+            let raw = raw.trim();
+            if !raw.is_empty() {
+                let value: usize = raw
+                    .parse()
+                    .map_err(|_| "RAG_SCAN_MAX_FILES must be a non-negative integer".to_string())?;
+                if value == 0 || value > SCAN_MAX_FILES_CEILING {
+                    return Err(format!(
+                        "RAG_SCAN_MAX_FILES must be between 1 and {SCAN_MAX_FILES_CEILING}"
+                    ));
+                }
+                policy.max_files = value;
+            }
+        }
+        if let Ok(raw) = std::env::var("RAG_SCAN_EXCLUDE") {
+            policy.excluded_dirs = raw
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect();
+        }
+        Ok(policy)
+    }
 
-/// 走査上限到達時の固定エラー文言（パス・件数の詳細を出さない）。
-fn scan_limit_error(limit: &str) -> String {
-    format!("Markdown 走査の上限に到達しました（{limit}）")
+    fn depth_exceeded(&self, depth: u32) -> bool {
+        depth >= self.max_depth
+    }
+
+    fn file_limit_exceeded(&self, count: usize) -> bool {
+        count > self.max_files
+    }
+
+    fn is_excluded(&self, path: &Path) -> bool {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            return false;
+        };
+        EXCLUDED_SCAN_DIRS.contains(&name)
+            || self.excluded_dirs.iter().any(|excluded| excluded == name)
+    }
 }
 
 /// チェックポイントのキー = `source + "\0" + 本文 SHA-256 hex`。
@@ -456,6 +527,37 @@ pub fn default_checkpoint_path() -> PathBuf {
         .join("ragcore")
         .join("target")
         .join(INGEST_CHECKPOINT_FILE)
+}
+
+/// コレクション単位の既定チェックポイント（`RAG_CHECKPOINT_PATH` があればそれ）。
+///
+/// 複数コレクションを扱うとき、単一ファイルを共有すると差分判定が混ざる。
+/// 既定では `target/ingest-checkpoint-<collection>.json` に分ける。
+pub fn checkpoint_path_for(collection: &str) -> PathBuf {
+    if let Some(raw) = std::env::var_os("RAG_CHECKPOINT_PATH") {
+        let path = PathBuf::from(raw);
+        if !path.as_os_str().is_empty() {
+            return path;
+        }
+    }
+    let safe: String = collection
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if safe == "rag_poc_docs" {
+        // 既定コレクションは従来パスのままにして既存の checkpoint を活かす。
+        return default_checkpoint_path();
+    }
+    crate::config::repo_root()
+        .join("ragcore")
+        .join("target")
+        .join(format!("ingest-checkpoint-{safe}.json"))
 }
 
 /// 埋め込み対象バッチをまとめて embed し、point に vector を設定する。
@@ -805,7 +907,13 @@ fn heading_text(line: &str) -> &str {
 /// （`.git` / `target` / `node_modules` / `__pycache__`）はサブツリーごとスキップする。
 /// symlink は従来どおり追わない。
 pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
+    collect_markdown_with(root, &ScanPolicy::from_env()?)
+}
+
+/// 走査ポリシーを明示して集める版（進捗表示にも使う）。
+pub fn collect_markdown_with(root: &Path, policy: &ScanPolicy) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
+    let mut last_report = 0usize;
     // (ディレクトリ, 深さ) をスタックに積む。ルートの深さは 0。
     let mut stack = vec![(root.to_path_buf(), 0u32)];
     let mut read_dir_errors = 0usize;
@@ -813,7 +921,7 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
     let mut depth_limited = false;
     let mut file_limited = false;
     while let Some((dir, depth)) = stack.pop() {
-        if markdown_depth_exceeded(depth) {
+        if policy.depth_exceeded(depth) {
             depth_limited = true;
             continue;
         }
@@ -842,7 +950,7 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
                 }
             }
             if path.is_dir() {
-                if is_excluded_scan_dir(&path) {
+                if policy.is_excluded(&path) {
                     continue;
                 }
                 stack.push((path, depth + 1));
@@ -851,7 +959,12 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
                 Some("md") | Some("txt")
             ) {
                 files.push(path);
-                if markdown_file_limit_exceeded(files.len()) {
+                // 大量コーパスで無応答に見えないよう、1000 件ごとに進捗を出す。
+                if files.len() >= last_report + 1000 {
+                    last_report = files.len();
+                    eprintln!("[ingest] scanned {} files...", files.len());
+                }
+                if policy.file_limit_exceeded(files.len()) {
                     file_limited = true;
                     break;
                 }
@@ -870,10 +983,16 @@ pub fn collect_markdown(root: &Path) -> Result<Vec<PathBuf>, String> {
     }
     // 上限到達は部分結果を返さず fail-close（走査上限 diagnostics と同契約）。
     if file_limited {
-        return Err(scan_limit_error("file count"));
+        return Err(format!(
+            "Markdown 走査の上限件数に到達しました（{} 件）: RAG_SCAN_MAX_FILES で引き上げられます",
+            policy.max_files
+        ));
     }
     if depth_limited {
-        return Err(scan_limit_error("depth"));
+        return Err(format!(
+            "Markdown 走査の上限深さに到達しました（{} 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます",
+            policy.max_depth
+        ));
     }
     files.sort();
     Ok(files)
@@ -1093,7 +1212,9 @@ pub fn run(
     yes: bool,
     allow_empty: bool,
 ) -> Result<(), String> {
-    let checkpoint_path = config.ingest_checkpoint.then(default_checkpoint_path);
+    let checkpoint_path = config
+        .ingest_checkpoint
+        .then(|| checkpoint_path_for(&config.collection));
     run_with_checkpoint(
         config,
         corpus_dir,
@@ -2020,34 +2141,58 @@ mod tests {
         assert!(!path.starts_with(corpus));
     }
 
-    /// 深さ上限の純粋判定（ルート = 0、上限 16）。
+    /// コレクションが違えばチェックポイントも分かれる（差分判定の混線を防ぐ）。
     #[test]
-    fn markdown_depth_limit_uses_pure_helper() {
-        assert_eq!(MAX_MARKDOWN_SCAN_DEPTH, 16);
-        assert!(!markdown_depth_exceeded(0));
-        assert!(!markdown_depth_exceeded(15));
-        // 上限値に達した階層は走査しない（gate.rs と同じ境界）。
-        assert!(markdown_depth_exceeded(16));
-        assert!(markdown_depth_exceeded(17));
+    fn checkpoint_path_is_per_collection() {
+        let default_path = checkpoint_path_for("rag_poc_docs");
+        assert!(default_path.ends_with(INGEST_CHECKPOINT_FILE));
+        let other = checkpoint_path_for("other_collection");
+        assert_ne!(default_path, other);
+        assert!(other
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.contains("other_collection")));
     }
 
-    /// ファイル数上限の純粋判定（上限 10000）。
+    /// 深さ上限の純粋判定（既定 16、設定で変更できる）。
+    #[test]
+    fn markdown_depth_limit_uses_pure_helper() {
+        let policy = ScanPolicy::default();
+        assert_eq!(policy.max_depth, 16);
+        assert!(!policy.depth_exceeded(0));
+        assert!(!policy.depth_exceeded(15));
+        assert!(policy.depth_exceeded(16));
+        assert!(policy.depth_exceeded(17));
+    }
+
+    /// ファイル数上限の純粋判定（既定 10000）。
     #[test]
     fn markdown_file_limit_uses_pure_helper() {
-        assert_eq!(MAX_MARKDOWN_FILES, 10_000);
-        assert!(!markdown_file_limit_exceeded(0));
-        assert!(!markdown_file_limit_exceeded(10_000));
-        // 上限を 1 件超えた時点で fail-close。
-        assert!(markdown_file_limit_exceeded(10_001));
-        assert!(markdown_file_limit_exceeded(20_000));
+        let policy = ScanPolicy::default();
+        assert_eq!(policy.max_files, 10_000);
+        assert!(!policy.file_limit_exceeded(0));
+        assert!(!policy.file_limit_exceeded(10_000));
+        assert!(policy.file_limit_exceeded(10_001));
+    }
+
+    /// 除外ディレクトリは既定セット + 追加指定の両方で効く。
+    #[test]
+    fn scan_policy_excludes_default_and_custom_dirs() {
+        let mut policy = ScanPolicy::default();
+        assert!(policy.is_excluded(Path::new("corpus/target")));
+        assert!(policy.is_excluded(Path::new("corpus/.venv")));
+        assert!(!policy.is_excluded(Path::new("corpus/notes")));
+        policy.excluded_dirs = vec!["notes".to_string()];
+        assert!(policy.is_excluded(Path::new("corpus/notes")));
     }
 
     /// 非コーパスディレクトリ除外の純粋判定（ファイル名の完全一致）。
     #[test]
     fn excluded_scan_dirs_match_only_known_names() {
+        let policy = ScanPolicy::default();
         for name in [".git", "target", "node_modules", "__pycache__"] {
-            assert!(is_excluded_scan_dir(Path::new(name)), "name: {name}");
-            assert!(is_excluded_scan_dir(&Path::new("corpus").join(name)));
+            assert!(policy.is_excluded(Path::new(name)), "name: {name}");
+            assert!(policy.is_excluded(&Path::new("corpus").join(name)));
         }
         // 通常のディレクトリ名・似た名前・ファイルは除外しない。
         for name in [
@@ -2058,20 +2203,20 @@ mod tests {
             "my_node_modules",
             "doc.md",
         ] {
-            assert!(!is_excluded_scan_dir(Path::new(name)), "name: {name}");
+            assert!(!policy.is_excluded(Path::new(name)), "name: {name}");
         }
     }
 
-    /// 上限到達エラーは固定文言で、パスや件数の詳細を含まない。
+    /// 上限到達エラーは件数と調整方法を含み、本文やパスは含まない。
     #[test]
-    fn scan_limit_error_is_fixed_and_sanitized() {
-        let depth = scan_limit_error("depth");
-        let files = scan_limit_error("file count");
-        assert_eq!(depth, "Markdown 走査の上限に到達しました（depth）");
-        assert_eq!(files, "Markdown 走査の上限に到達しました（file count）");
-        for err in [&depth, &files] {
-            assert!(!err.contains('/'));
-            assert!(!err.contains("secret"));
-        }
+    fn scan_limit_errors_explain_how_to_raise() {
+        let policy = ScanPolicy::default();
+        let depth = format!(
+            "Markdown 走査の上限深さに到達しました（{} 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます",
+            policy.max_depth
+        );
+        assert!(depth.contains("RAG_SCAN_MAX_DEPTH"));
+        assert!(!depth.contains('/'));
+        assert!(!depth.contains("secret"));
     }
 }

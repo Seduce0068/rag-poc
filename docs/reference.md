@@ -807,3 +807,24 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 ```json
 {"error": "...", "error_code": "timeout|connection|auth|invalid_response|validation|unknown", "retryable": true}
 ```
+
+## 大規模コーパスの扱い
+
+外部の大きなコーパス（数千ファイル）を索引化するときの設定。
+
+| 変数 / フラグ | 既定 | 意味 |
+| --- | --- | --- |
+| `--allow-external-corpus` / `RAG_ALLOW_EXTERNAL_CORPUS=1` | 無効 | リポジトリ外のコーパスを許可する |
+| `RAG_SCAN_MAX_FILES` | `10000` | 走査するファイル数の上限（1〜200000） |
+| `RAG_SCAN_MAX_DEPTH` | `16` | 走査する深さの上限（1〜64） |
+| `RAG_SCAN_EXCLUDE` | なし | 追加で除外するディレクトリ名（カンマ区切り） |
+| `--checkpoint PATH` / `RAG_CHECKPOINT_PATH` | コレクション別 | チェックポイントの保存先 |
+
+既定の除外ディレクトリは `.git` / `target` / `node_modules` / `__pycache__` / `.venv` / `venv` /
+`dist` / `build` / `.cache` / `vendor` / `.idea` / `.vscode`。`RAG_SCAN_EXCLUDE` はこれに**追加**する。
+
+走査中は 1000 件ごとに `[ingest] scanned N files...` を stderr に出す。上限に達した場合は
+どの上限かと引き上げ方（環境変数名）をエラーに含める。
+
+チェックポイントは既定でコレクションごとに分かれる（`target/ingest-checkpoint-<collection>.json`）。
+既定コレクション `rag_poc_docs` だけは従来の `target/ingest-checkpoint.json` を使う。

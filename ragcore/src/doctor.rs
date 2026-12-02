@@ -1,7 +1,7 @@
 //! `ragcore doctor` の読み取り専用診断。
 
 use ragcore::config::Config;
-use ragcore::ingest::{checkpoint_state, default_checkpoint_path, CheckpointState};
+use ragcore::ingest::{checkpoint_path_for, checkpoint_state, CheckpointState};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -648,7 +648,7 @@ pub fn run_checks() -> Vec<Check> {
                 "No action needed; every ingest will re-embed the whole corpus.",
             ));
         } else {
-            let path = default_checkpoint_path();
+            let path = checkpoint_path_for(&config.collection);
             if !path.exists() {
                 checks.push(make_check(
                     "checkpoint",
