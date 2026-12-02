@@ -29,6 +29,9 @@ struct Cli {
     command: Command,
 }
 
+// clap の derive は variant をそのまま保持するため、Box 化すると定義が読みにくくなる。
+// この enum は起動時に 1 個だけ作られ、寿命も短いのでサイズ差は実害がない。
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Command {
     /// コーパスを埋め込みして Qdrant へ投入する
@@ -109,6 +112,9 @@ enum Command {
         /// 保存済みの query JSON を読み、検索し直さずに再整形する
         #[arg(long)]
         input: Option<String>,
+        /// 1 行 1 質問のファイルを読み、まとめて検索する（JSONL で出力）
+        #[arg(long)]
+        questions_file: Option<String>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -1209,6 +1215,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             order,
             json: as_json,
             source_prefix,
+            questions_file,
             source_exclude,
             heading_contains,
             modified_after,
@@ -1286,6 +1293,27 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             let effective_format = if as_json { "json" } else { format.as_str() };
             // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
             ensure_known_format(effective_format)?;
+            if let Some(path) = &questions_file {
+                // 一括実行は JSONL 固定（1 質問 1 行）にして後段処理を簡単にする。
+                let body = std::fs::read_to_string(path)
+                    .map_err(|error| format!("questions file read failed: {error}"))?;
+                let mut out = String::new();
+                for line in body.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                    for hit in ragcore::query::search(&config, line, &modes[0], k)?.hits {
+                        let mut row = hit.clone();
+                        if let Some(object) = row.as_object_mut() {
+                            object.insert("question".to_string(), json!(line));
+                        }
+                        outln!(
+                            out,
+                            "{}",
+                            serde_json::to_string(&row).map_err(|e| e.to_string())?
+                        );
+                    }
+                }
+                return emit(&out, &output);
+            }
+
             if !matches!(sort.as_str(), "score" | "modified" | "source") {
                 return Err(format!(
                     "unknown --sort '{sort}'; use score | modified | source"

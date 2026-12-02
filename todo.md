@@ -24,13 +24,14 @@ status: draft
 ### 優先度: 中
 
 - [ ] **キーワード検索の全件走査を計測してから改善** — 根拠 `ragcore/src/query.rs:107` / CY4-A1 / 全 point scroll + 毎回 lowercase。まず計測
-- [ ] **`query --questions-file`（複数質問の一括実行）** — 根拠 `ragcore/src/main.rs:58` / CY4-B4 / シェルループを置き換える
 - [ ] **`compare` で query 成果物のヒット差分** — 根拠 `ragcore/src/main.rs:779` / CY4-B3 / 検索条件変更の前後比較ができない
 - [ ] **`gen-qrels --auto-fill`** — 根拠 `ragcore/src/main.rs:219` / CY4-B5 / qrels の下書きが手作業
 
 ### 優先度: 低
 
 ## 完了
+
+- [x] `query --questions-file`（1 行 1 質問の一括検索。JSONL に `question` を付与）
 
 - [x] `compare` に回帰ゲート（`--max-recall-drop` / `--max-ndcg-drop`、超過時 exit 1）と `evaluate` 完了時の stdout 要約
 
