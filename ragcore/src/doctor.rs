@@ -222,6 +222,56 @@ pub fn check_line(check: &Check) -> String {
     line
 }
 
+/// `stats` サブコマンド本体。コレクションの件数・状態を表示する（読み取りのみ）。
+pub fn run_stats(format: &str) -> Result<(), String> {
+    if !matches!(format, "text" | "json") {
+        return Err(format!("unknown --format '{format}'; use text | json"));
+    }
+    let config = Config::from_env().and_then(|config| config.validate().map(|()| config))?;
+    let endpoint = config.qdrant_endpoint()?;
+    let info = fetch_collection(&endpoint, &config.collection, config.qdrant_timeout_secs)?;
+    let Some(info) = info else {
+        return Err(format!(
+            "collection '{}' does not exist; run ingest first",
+            config.collection
+        ));
+    };
+    let points = info["result"]["points_count"].as_u64();
+    let status = info["result"]["status"].as_str();
+    let dimension = collection_dimension(&info);
+    let payload = serde_json::json!({
+        "collection": config.collection,
+        "points_count": points,
+        "status": status,
+        "vector_size": dimension,
+        "configured_vector_size": config.vector_size,
+        "matches_configured": dimension == Some(config.vector_size),
+    });
+    let out = if format == "json" {
+        serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?
+    } else {
+        format!(
+            "collection: {}\npoints_count: {}\nstatus: {}\nvector_size: {} (configured {}){}\n",
+            config.collection,
+            points
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "unknown".to_string()),
+            status.unwrap_or("unknown"),
+            dimension
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "unknown".to_string()),
+            config.vector_size,
+            if dimension == Some(config.vector_size) {
+                ""
+            } else {
+                "  <-- mismatch"
+            }
+        )
+    };
+    print!("{out}");
+    Ok(())
+}
+
 /// doctor 本体。`Some` のときだけ qrels 検査を追加する。
 pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<i32, String> {
     if format != "json" && format != "text" {

@@ -183,6 +183,157 @@ pub fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
     Some(keys)
 }
 
+/// recreate 昇格に必要な文脈。引数が増えすぎるため構造体で渡す。
+struct PromoteContext<'a> {
+    config: &'a Config,
+    original: &'a QdrantClient,
+    embedded: &'a [Value],
+    total: usize,
+    vector_size: usize,
+    checkpoint_enabled: bool,
+    checkpoint_path: Option<&'a Path>,
+    updated_keys: &'a HashSet<String>,
+    summary_path: Option<&'a Path>,
+    pruned_total: usize,
+    started: std::time::Instant,
+}
+
+/// `--recreate` の昇格本体。staging を作り、検証が通ったときだけ元コレクションを差し替える。
+fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
+    let PromoteContext {
+        config,
+        original,
+        embedded,
+        total,
+        vector_size,
+        checkpoint_enabled,
+        checkpoint_path,
+        updated_keys,
+        summary_path,
+        pruned_total,
+        started,
+    } = context;
+    // --recreate: 旧データを守るため、元コレクションは最後まで触らない。
+    // まず staging に全件投入し、読戻しとベクトル照合が成功した時だけ
+    // 元コレクションを差し替える。失敗時は staging を残して回収可能にする。
+    let staging_name = staging_collection_name(&config.collection);
+    let staging = QdrantClient::new(
+        &config.qdrant_endpoint()?,
+        &staging_name,
+        config.qdrant_timeout_secs,
+    );
+
+    // 前回失敗の残骸を消してから作り直す（元コレクションには触れない）。
+    staging
+        .delete_collection()
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+    staging
+        .create_collection(vector_size)
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+
+    let mut staging_upserted = true;
+    for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
+        if staging.upsert(batch).is_err() {
+            staging_upserted = false;
+            break;
+        }
+    }
+    if !staging_upserted {
+        return Err(promote_failure(PromoteStage::PromoteUpsert));
+    }
+
+    let scrolled = staging
+        .scroll_all_with_vector(true)
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+    // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
+    let scroll_complete = !scrolled.truncated;
+    // Qdrant に保存されたベクトルの次元・有限性・メモリ上のベクトルとの一致を検証する。
+    let stored_vectors_ok = stored_vectors_match(&scrolled.points, embedded, vector_size);
+    let promoted = attach_vectors(&scrolled.points, embedded)
+        .filter(|merged| merged.len() == scrolled.points.len() && merged.len() == embedded.len());
+    let vectors_matched = promoted.is_some() && stored_vectors_ok;
+    // 3 条件が揃ったときだけ元への昇格を実行する（純粋判定をゲートに使う）。
+    if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
+        return Err(promote_failure(PromoteStage::PromoteUpsert));
+    }
+    let promoted = promoted.ok_or_else(|| promote_failure(PromoteStage::PromoteUpsert))?;
+
+    // 元は削除せず上書きする。DELETE 後の create/upsert 失敗で旧データが
+    // 完全に失われる経路を無くす（部分更新には留まるが復旧可能）。
+    if !original
+        .collection_exists()
+        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?
+    {
+        original
+            .create_collection(vector_size)
+            .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+    }
+    for batch in promoted.chunks(UPSERT_BATCH_SIZE) {
+        original
+            .upsert(batch)
+            .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+    }
+    // 昇格に含まれない元コレクションの古い point（幽霊ヒット）を削除する。
+    // 元コレクション全体の DELETE は行わず、staging は回収可能に保つ。
+    let promoted_ids: Vec<u64> = promoted
+        .iter()
+        .filter_map(|point| point.get("id").and_then(Value::as_u64))
+        .collect();
+    let original_scrolled = original
+        .scroll_all()
+        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
+    // 元コレクションの列挙が打ち切られていると古い point を取り残すため、
+    // 削除を実行せず staging を残して失敗させる（安全側に倒す）。
+    if original_scrolled.truncated {
+        return Err(promote_failure(PromoteStage::PruneObsolete));
+    }
+    let original_ids: Vec<u64> = original_scrolled
+        .points
+        .iter()
+        .filter_map(|point| point.get("id").and_then(Value::as_u64))
+        .collect();
+    let to_delete = ids_to_delete(&original_ids, &promoted_ids);
+    original
+        .delete_points(&to_delete)
+        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
+    // 削除後に元コレクションを再度 scroll し、全件取得できたことと
+    // 残存 ID が昇格済み ID のサブセットであることを検証する。
+    // 1 件でも昇格に含まれない ID が残ったら staging を残して Err にする。
+    let after_delete = original
+        .scroll_all()
+        .map_err(|_| promote_failure(PromoteStage::VerifyRemaining))?;
+    // 数値 ID だけでなく文字列 ID も検証対象にするため Value のまま渡す。
+    let remaining_ids: Vec<&Value> = after_delete.points.iter().collect();
+    // 残存が「昇格済みの部分集合」だけでは欠落を見逃すため、集合一致まで確認する。
+    if after_delete.truncated
+        || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids)
+        || remaining_ids.len() != promoted_ids.len()
+    {
+        return Err(promote_failure(PromoteStage::VerifyRemaining));
+    }
+    // 昇格が完了した後にのみ staging を片付ける。
+    staging
+        .delete_collection()
+        .map_err(|_| promote_failure(PromoteStage::CleanupStaging))?;
+
+    if checkpoint_enabled {
+        let path = checkpoint_path.expect("checkpoint path is required when enabled");
+        if let Err(err) = write_checkpoint_atomic(path, updated_keys) {
+            eprintln!("[ingest] checkpoint write skipped: {err}");
+        }
+    }
+    write_run_summary(
+        summary_path,
+        &config.collection,
+        total,
+        pruned_total,
+        true,
+        started.elapsed(),
+    )?;
+    eprintln!("[ingest] done: {total} points (recreated)");
+    Ok(())
+}
+
 /// 実行結果を JSON 1 行で書き出す（`--summary` 指定時のみ）。パスや本文は含めない。
 fn write_run_summary(
     path: Option<&Path>,
@@ -1051,123 +1202,19 @@ pub fn run_with_summary(
         return Ok(());
     }
 
-    // --recreate: 旧データを守るため、元コレクションは最後まで触らない。
-    // まず staging に全件投入し、読戻しとベクトル照合が成功した時だけ
-    // 元コレクションを差し替える。失敗時は staging を残して回収可能にする。
-    let staging_name = staging_collection_name(&config.collection);
-    let staging = QdrantClient::new(
-        &config.qdrant_endpoint()?,
-        &staging_name,
-        config.qdrant_timeout_secs,
-    );
-
-    // 前回失敗の残骸を消してから作り直す（元コレクションには触れない）。
-    staging
-        .delete_collection()
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
-    staging
-        .create_collection(vector_size)
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
-
-    let mut staging_upserted = true;
-    for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
-        if staging.upsert(batch).is_err() {
-            staging_upserted = false;
-            break;
-        }
-    }
-    if !staging_upserted {
-        return Err(promote_failure(PromoteStage::PromoteUpsert));
-    }
-
-    let scrolled = staging
-        .scroll_all_with_vector(true)
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
-    // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
-    let scroll_complete = !scrolled.truncated;
-    // Qdrant に保存されたベクトルの次元・有限性・メモリ上のベクトルとの一致を検証する。
-    let stored_vectors_ok = stored_vectors_match(&scrolled.points, &embedded, vector_size);
-    let promoted = attach_vectors(&scrolled.points, &embedded)
-        .filter(|merged| merged.len() == scrolled.points.len() && merged.len() == embedded.len());
-    let vectors_matched = promoted.is_some() && stored_vectors_ok;
-    // 3 条件が揃ったときだけ元への昇格を実行する（純粋判定をゲートに使う）。
-    if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
-        return Err(promote_failure(PromoteStage::PromoteUpsert));
-    }
-    let promoted = promoted.ok_or_else(|| promote_failure(PromoteStage::PromoteUpsert))?;
-
-    // 元は削除せず上書きする。DELETE 後の create/upsert 失敗で旧データが
-    // 完全に失われる経路を無くす（部分更新には留まるが復旧可能）。
-    if !original
-        .collection_exists()
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?
-    {
-        original
-            .create_collection(vector_size)
-            .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
-    }
-    for batch in promoted.chunks(UPSERT_BATCH_SIZE) {
-        original
-            .upsert(batch)
-            .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
-    }
-    // 昇格に含まれない元コレクションの古い point（幽霊ヒット）を削除する。
-    // 元コレクション全体の DELETE は行わず、staging は回収可能に保つ。
-    let promoted_ids: Vec<u64> = promoted
-        .iter()
-        .filter_map(|point| point.get("id").and_then(Value::as_u64))
-        .collect();
-    let original_scrolled = original
-        .scroll_all()
-        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
-    // 元コレクションの列挙が打ち切られていると古い point を取り残すため、
-    // 削除を実行せず staging を残して失敗させる（安全側に倒す）。
-    if original_scrolled.truncated {
-        return Err(promote_failure(PromoteStage::PruneObsolete));
-    }
-    let original_ids: Vec<u64> = original_scrolled
-        .points
-        .iter()
-        .filter_map(|point| point.get("id").and_then(Value::as_u64))
-        .collect();
-    let to_delete = ids_to_delete(&original_ids, &promoted_ids);
-    original
-        .delete_points(&to_delete)
-        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
-    // 削除後に元コレクションを再度 scroll し、全件取得できたことと
-    // 残存 ID が昇格済み ID のサブセットであることを検証する。
-    // 1 件でも昇格に含まれない ID が残ったら staging を残して Err にする。
-    let after_delete = original
-        .scroll_all()
-        .map_err(|_| promote_failure(PromoteStage::VerifyRemaining))?;
-    // 数値 ID だけでなく文字列 ID も検証対象にするため Value のまま渡す。
-    let remaining_ids: Vec<&Value> = after_delete.points.iter().collect();
-    // 残存が「昇格済みの部分集合」だけでは欠落を見逃すため、集合一致まで確認する。
-    if after_delete.truncated
-        || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids)
-        || remaining_ids.len() != promoted_ids.len()
-    {
-        return Err(promote_failure(PromoteStage::VerifyRemaining));
-    }
-    // 昇格が完了した後にのみ staging を片付ける。
-    staging
-        .delete_collection()
-        .map_err(|_| promote_failure(PromoteStage::CleanupStaging))?;
-
-    if checkpoint_enabled {
-        let path = checkpoint_path.expect("checkpoint path is required when enabled");
-        if let Err(err) = write_checkpoint_atomic(path, &updated_keys) {
-            eprintln!("[ingest] checkpoint write skipped: {err}");
-        }
-    }
-    write_run_summary(
-        summary_path,
-        &config.collection,
+    promote_staging(PromoteContext {
+        config,
+        original: &original,
+        embedded: &embedded,
         total,
+        vector_size,
+        checkpoint_enabled,
+        checkpoint_path,
+        updated_keys: &updated_keys,
+        summary_path,
         pruned_total,
-        true,
-        started.elapsed(),
-    )?;
+        started,
+    })?;
     eprintln!("[ingest] done: {} points (recreated)", total);
     Ok(())
 }

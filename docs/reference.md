@@ -125,6 +125,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
 | `--ngram` | キーワード検索で文字 n-gram を使う（`RAG_KEYWORD_NGRAM=1` 相当） |
 | `--no-ngram` | 文字 n-gram を使わない（環境変数より優先。`--ngram` との同時指定はエラー） |
+| `--sort K` | 結果の並べ替え: `score`（既定）/ `modified` / `source`。`modified` 欠損は末尾 |
+| `--order O` | `desc`（既定）/ `asc` |
 | `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
 
 検索結果は `source` と `text` が同一の hit を 1 件に畳む（スコア最大を残す）。
@@ -206,6 +208,20 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--preset NAME` | `local` / `gemini` / `nvidia` / `opencode-go` |
 | `--output PATH` | 出力先（既定 `./.env`） |
 | `--force` | 既存ファイルを上書きする |
+
+`compare`:
+
+| オプション | 動作 |
+| --- | --- |
+| `--left PATH` | 比較元の評価結果 JSON |
+| `--right PATH` | 比較先の評価結果 JSON |
+| `--format FMT` | `text`（既定）/ `json` / `csv`。モード別の recall と nDCG@10 の差分を出す |
+
+`stats`:
+
+| オプション | 動作 |
+| --- | --- |
+| `--format FMT` | `text`（既定）/ `json`。コレクション名・`points_count`・`status`・`vector_size` と設定値の一致を表示 |
 
 `doctor`:
 

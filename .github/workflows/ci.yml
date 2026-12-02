@@ -1,6 +1,8 @@
 name: rag_poc CI
 
 on:
+  # 手動でも回せるようにする（依存更新や上流変更の影響確認に使う）。
+  workflow_dispatch:
   push:
     branches: [master]
   pull_request:

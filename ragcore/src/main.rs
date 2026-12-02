@@ -70,6 +70,12 @@ enum Command {
         /// キーワード検索で文字 n-gram を使わない（環境変数より優先）
         #[arg(long)]
         no_ngram: bool,
+        /// 検索結果の並べ替え基準: score（既定）/ modified / source
+        #[arg(long, default_value = "score")]
+        sort: String,
+        /// 並べ替えの向き: desc（既定）/ asc
+        #[arg(long, default_value = "desc")]
+        order: String,
         /// source がこの接頭辞で始まる hit だけを残す
         #[arg(long)]
         source_prefix: Option<String>,
@@ -120,6 +126,18 @@ enum Command {
         #[arg(long, default_value = "json")]
         format: String,
     },
+    /// 2 つの評価結果をモード別に並べて比較する
+    Compare {
+        /// 比較元の評価結果 JSON
+        #[arg(long)]
+        left: String,
+        /// 比較先の評価結果 JSON
+        #[arg(long)]
+        right: String,
+        /// 出力形式: text（既定）/ json / csv
+        #[arg(long, default_value = "text")]
+        format: String,
+    },
     /// 既存コーパスから qrels のスケルトンを生成する
     GenQrels {
         #[arg(long, env = "RAG_CORPUS_DIR")]
@@ -133,6 +151,12 @@ enum Command {
         /// 既存ファイルを上書きする
         #[arg(long)]
         force: bool,
+    },
+    /// コレクションの件数・状態を表示する
+    Stats {
+        /// 出力形式: text（既定）/ json
+        #[arg(long, default_value = "text")]
+        format: String,
     },
     /// プリセットから .env を生成する
     Init {
@@ -306,6 +330,8 @@ fn main() {
             | "doctor"
             | "init"
             | "gen-qrels"
+            | "compare"
+            | "stats"
             | "--help"
             | "-h"
             | "help"
@@ -698,6 +724,183 @@ fn write_hit_rows(
     Ok(true)
 }
 
+/// 2 つの評価成果物をモード別に比較する（純粋関数 + 表示）。
+fn run_compare(left_path: &str, right_path: &str, format: &str) -> Result<(), String> {
+    if !matches!(format, "text" | "json" | "csv") {
+        return Err(format!(
+            "unknown --format '{format}'; use text | json | csv"
+        ));
+    }
+    let left = read_json_file(Path::new(left_path))?;
+    let right = read_json_file(Path::new(right_path))?;
+    let rows = compare_artifacts(&left, &right);
+    let out = match format {
+        "json" => {
+            serde_json::to_string_pretty(&json!({ "rows": rows })).map_err(|e| e.to_string())?
+        }
+        "csv" => {
+            let mut body = String::from(
+                "mode,left_recall,right_recall,delta,left_ndcg,right_ndcg,ndcg_delta\n",
+            );
+            for row in &rows {
+                body.push_str(&format!(
+                    "{},{},{},{},{},{},{}\n",
+                    csv_field(row["mode"].as_str().unwrap_or("")),
+                    csv_field(&row["left_recall"].to_string()),
+                    csv_field(&row["right_recall"].to_string()),
+                    csv_field(&row["recall_delta"].to_string()),
+                    csv_field(&row["left_ndcg"].to_string()),
+                    csv_field(&row["right_ndcg"].to_string()),
+                    csv_field(&row["ndcg_delta"].to_string()),
+                ));
+            }
+            body
+        }
+        _ => {
+            let mut text = String::new();
+            for row in &rows {
+                let mode = row["mode"].as_str().unwrap_or("-");
+                let recall = row["recall_delta"].as_f64().unwrap_or(0.0);
+                let ndcg = row["ndcg_delta"].as_f64().unwrap_or(0.0);
+                text.push_str(&format!(
+                    "{mode}: recall {:+.3} ({} -> {}), nDCG@10 {:+.3} ({} -> {})\n",
+                    recall,
+                    fmt_rate(row["left_recall"].as_f64()),
+                    fmt_rate(row["right_recall"].as_f64()),
+                    ndcg,
+                    fmt_rate(row["left_ndcg"].as_f64()),
+                    fmt_rate(row["right_ndcg"].as_f64()),
+                ));
+            }
+            text
+        }
+    };
+    emit(&out, &None)?;
+    Ok(())
+}
+
+fn fmt_rate(value: Option<f64>) -> String {
+    match value {
+        Some(rate) => format!("{rate:.3}"),
+        None => "-".to_string(),
+    }
+}
+
+/// 2 つの成果物からモード別の recall / nDCG@10 を取り出し差分を返す。
+pub fn compare_artifacts(left: &Value, right: &Value) -> Vec<Value> {
+    let left_rates = artifact_rates(left);
+    let right_rates = artifact_rates(right);
+    let mut modes: Vec<&String> = left_rates.keys().chain(right_rates.keys()).collect();
+    modes.sort();
+    modes.dedup();
+    modes
+        .into_iter()
+        .map(|mode| {
+            let (lr, ln) = left_rates.get(mode).copied().unwrap_or((None, None));
+            let (rr, rn) = right_rates.get(mode).copied().unwrap_or((None, None));
+            json!({
+                "mode": mode,
+                "left_recall": lr,
+                "right_recall": rr,
+                "recall_delta": match (lr, rr) { (Some(a), Some(b)) => Some(b - a), _ => None },
+                "left_ndcg": ln,
+                "right_ndcg": rn,
+                "ndcg_delta": match (ln, rn) { (Some(a), Some(b)) => Some(b - a), _ => None },
+            })
+        })
+        .collect()
+}
+
+/// 成果物から `mode -> (recall, ndcg@10)` を取り出す。
+fn artifact_rates(
+    artifact: &Value,
+) -> std::collections::BTreeMap<String, (Option<f64>, Option<f64>)> {
+    use std::collections::BTreeMap;
+    let mut rates: BTreeMap<String, (Option<f64>, Option<f64>)> = BTreeMap::new();
+    let recall_rates = &artifact["summary"]["recall_rates"];
+    let ndcg_rates = &artifact["summary"]["heldout_ndcg_rates"];
+    if let Some(object) = recall_rates.as_object() {
+        for (mode, value) in object {
+            rates.entry(mode.clone()).or_insert((None, None)).0 = value.as_f64();
+        }
+    }
+    if let Some(object) = ndcg_rates.as_object() {
+        for (mode, value) in object {
+            rates.entry(mode.clone()).or_insert((None, None)).1 = value.as_f64();
+        }
+    }
+    // summary が無い成果物でも per-query 行から拾えるようにする。
+    for (set, rows) in [
+        ("results", artifact["results"].as_array()),
+        ("heldout", artifact["heldout"]["results"].as_array()),
+    ] {
+        let Some(rows) = rows else { continue };
+        for row in rows {
+            let Some(mode) = row["mode"].as_str() else {
+                continue;
+            };
+            let entry = rates.entry(mode.to_string()).or_insert((None, None));
+            if set == "results" {
+                if entry.0.is_none() {
+                    entry.0 = row["recall"]
+                        .as_bool()
+                        .map(|value| if value { 1.0 } else { 0.0 });
+                }
+            } else if entry.1.is_none() {
+                entry.1 = row["ndcg_at"]["10"].as_f64();
+            }
+        }
+    }
+    rates
+}
+
+/// 検索結果を指定基準で並べ替える。`modified` は欠損を末尾へ回す。
+fn sort_hits(hits: Vec<Value>, key: &str, order: &str) -> Vec<Value> {
+    let mut hits = hits;
+    let descending = order == "desc";
+    match key {
+        "modified" => hits.sort_by(|a, b| {
+            let left = a["modified"].as_str();
+            let right = b["modified"].as_str();
+            // 欠損は常に末尾（降順でも昇順でも同じ扱いにする）。
+            match (left, right) {
+                (Some(a), Some(b)) => {
+                    if descending {
+                        b.cmp(a)
+                    } else {
+                        a.cmp(b)
+                    }
+                }
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+        }),
+        "source" => hits.sort_by(|a, b| {
+            let left = a["source"].as_str().unwrap_or("");
+            let right = b["source"].as_str().unwrap_or("");
+            if descending {
+                right.cmp(left)
+            } else {
+                left.cmp(right)
+            }
+        }),
+        _ => hits.sort_by(|a, b| {
+            let left = a["score"].as_f64().unwrap_or(0.0);
+            let right = b["score"].as_f64().unwrap_or(0.0);
+            if descending {
+                right
+                    .partial_cmp(&left)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            } else {
+                left.partial_cmp(&right)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }
+        }),
+    }
+    hits
+}
+
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
@@ -758,6 +961,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             format,
             ngram,
             no_ngram,
+            sort,
+            order,
             json: as_json,
             source_prefix,
             heading_contains,
@@ -813,6 +1018,14 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             let effective_format = if as_json { "json" } else { format.as_str() };
             // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
             ensure_known_format(effective_format)?;
+            if !matches!(sort.as_str(), "score" | "modified" | "source") {
+                return Err(format!(
+                    "unknown --sort '{sort}'; use score | modified | source"
+                ));
+            }
+            if !matches!(order.as_str(), "asc" | "desc") {
+                return Err(format!("unknown --order '{order}'; use asc | desc"));
+            }
             // n-gram は CLI が環境変数より優先する。
             let keyword_ngram = match (ngram, no_ngram) {
                 (true, true) => {
@@ -859,6 +1072,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 .filter(|hit| filters.matches(hit))
                 .collect::<Vec<_>>();
             warn_missing_metadata(&before, &filters, hits.len());
+            let hits = sort_hits(hits, &sort, &order);
             let (answer, answer_error) = if no_answer {
                 (None, None)
             } else {
@@ -941,6 +1155,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             emit(&out, &output)?;
             Ok(())
         }
+        Command::Compare {
+            left,
+            right,
+            format,
+        } => run_compare(&left, &right, &format),
+        Command::Stats { format } => doctor::run_stats(&format),
         Command::GenQrels {
             corpus_dir,
             output,
@@ -1331,6 +1551,35 @@ mod init_tests {
         assert!(err.contains("dense"));
         assert!(super::compare_ndcg(&current, &baseline, 0.9).is_ok());
         assert!(super::compare_ndcg(&current, &baseline, 2.0).is_err());
+    }
+
+    #[test]
+    fn compare_artifacts_reports_mode_deltas() {
+        let left = json!({"summary": {"recall_rates": {"dense": 1.0, "hybrid": 0.5}}});
+        let right = json!({"summary": {"recall_rates": {"dense": 0.5, "hybrid": 0.5}}});
+        let rows = super::compare_artifacts(&left, &right);
+        let dense = rows
+            .iter()
+            .find(|row| row["mode"] == json!("dense"))
+            .unwrap();
+        assert_eq!(dense["recall_delta"], json!(-0.5));
+        let hybrid = rows
+            .iter()
+            .find(|row| row["mode"] == json!("hybrid"))
+            .unwrap();
+        assert_eq!(hybrid["recall_delta"], json!(0.0));
+    }
+
+    #[test]
+    fn sort_hits_orders_by_source_and_keeps_missing_modified_last() {
+        let hits = vec![
+            json!({"source": "b.md", "score": 0.1, "modified": null}),
+            json!({"source": "a.md", "score": 0.9, "modified": "2026-01-01T00:00:00Z"}),
+        ];
+        let by_score = super::sort_hits(hits.clone(), "score", "desc");
+        assert_eq!(by_score[0]["source"], json!("a.md"));
+        let by_source = super::sort_hits(hits, "source", "asc");
+        assert_eq!(by_source[0]["source"], json!("a.md"));
     }
 
     #[test]
