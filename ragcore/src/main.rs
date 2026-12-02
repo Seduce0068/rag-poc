@@ -573,7 +573,7 @@ fn run_multi_mode(
             .into_iter()
             .filter(|hit| filters.matches(hit))
             .collect();
-        warn_missing_metadata(&before, &filters, hits.len());
+        warn_missing_metadata(&before, filters, hits.len());
         let hits = sort_hits(hits, sort, order);
         if first_hits.is_none() {
             first_hits = Some(hits.clone());
