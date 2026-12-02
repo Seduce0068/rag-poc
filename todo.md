@@ -21,9 +21,23 @@ status: draft
 
 ### 優先度: 高
 
+- [ ] **query の text 出力が `answer_error` を表示しない** — 根拠 `ragcore/src/main.rs:891` / R5-VU01 / 既定形式が text のため、chat 失敗時に「回答が出ない理由」が一切表示されない
+
 - [ ] **checkpoint キーに payload スキーマ版を含める** — 根拠 `ragcore/src/ingest.rs:111` / R2-DI05 / 重大度 high / 本文が同じだと `heading`/`modified` 追加後も再 upsert されず、旧スキーマの point が残る（既存 `rag_poc_docs` が実例）
 
 ### 優先度: 中
+
+- [ ] **`evaluate` の `summary.usage` が最後の 1 回分しか集計していない** — 根拠 `ragcore/src/evaluate.rs:651` / R1-ST02 / 全反復の合算に見えるが実態は最終回のみで、コストを過小報告する
+- [ ] **`RAG_KEYWORD_NGRAM` を CLI から指定できない** — 根拠 `ragcore/src/config.rs:359` / R1-ST02 / 実装済みの検索挙動に CLI から到達できず、env を知らないと存在しないように見える
+- [ ] **env 表に `RAG_CLOUD_ENCODING_FORMAT` / `RAG_CHAT_SESSION_ID` が無い** — 根拠 `docs/reference.md:557` / R2-FG01 / 本文にしか登場せず、表から発見できない
+- [ ] **`evaluate` の反復回数を CLI で指定できない** — 根拠 `ragcore/src/main.rs:82` / R2-FG01 / `RAG_EVAL_REPEAT` 専用で、`--repeat` が無い
+- [ ] **`doctor` の cloud SKIP がローカル構成でもクラウド有効化を促す** — 根拠 `ragcore/src/doctor.rs:530` / R5-VU01 / ローカル完結が既定なのに誤った次の一歩を示す
+- [ ] **`doctor` がコレクションの件数・状態を確認しない** — 根拠 `ragcore/src/doctor.rs:420` / R5-VU02 / 存在と次元のみで、points_count や status を見ないため肥大化・空コレクションを検知できない
+- [ ] **`doctor` に checkpoint 健全性チェックが無い** — 根拠 `ragcore/src/doctor.rs:219` / R5-VU02 / 壊れた checkpoint は無言で全量再取り込みになり、実行時間とコストが増える
+- [ ] **出力整形が単一モードと複数モードで二重実装** — 根拠 `ragcore/src/main.rs:812` / R4-DP02 / 形式追加・列変更のたびに 2 箇所を直す必要があり、片側だけ更新されると不整合になる
+- [ ] **`ci-smoke.sh` が `cargo test` を実行しない** — 根拠 `scripts/ci-smoke.sh:7` / R3-TQ01 / ローカル煙テストだけでは単体・統合テストの回帰を検知できない（CI 側は委譲先が実行）
+- [ ] **cloud のリトライ実行経路にテストが無い** — 根拠 `ragcore/src/cloud.rs:941` / R3-TQ02 / 429/5xx の再試行・上限到達・回復判定が未検証
+- [ ] **依存更新の自動化（Dependabot 等）が無い** — 根拠 `ragcore/Cargo.toml:10` / R4-DP01 / lock 更新方針も CONTRIBUTING に無く、依存が静かに古くなる
 
 - [ ] **prune の scroll 打ち切りを fail-close に統一** — 根拠 `ragcore/src/ingest.rs:375` / R2-ER03 / recreate は Err、通常経路は警告して Ok のため stale が残り続ける
 - [ ] **checkpoint 書き込みを prune 成功後へ移す** — 根拠 `ragcore/src/ingest.rs:1068` / R2-DI03 / prune 失敗時に checkpoint だけ進み、幽霊ヒットが残る
@@ -42,6 +56,11 @@ status: draft
 - [ ] **ingest の `run()` 統合テストを追加** — 根拠 `ragcore/src/ingest.rs:1338` / R5-TS02 / 純粋関数は厚いが checkpoint/prune/昇格の接続が未検証
 
 ### 優先度: 低
+
+- [ ] **未使用のテスト専用別名を削除する** — 根拠 `ragcore/src/ingest.rs:437` / R1-ST03 / 定義以外に参照が無い `#[cfg(test)] #[allow(dead_code)]` ラッパーが十数個残っている
+- [ ] **`Doctor`/`Init` の到達不能分岐を整理** — 根拠 `ragcore/src/main.rs:958` / R4-DP02 / 前段で早期 return した後に同コマンドの分岐が残り、どちらが正規か読み取りにくい
+- [ ] **`drop_blank_points` の doc コメントに checkpoint の説明が混入** — 根拠 `ragcore/src/ingest.rs:194` / R4-DP02 / 関数の責務と無関係な記述が並び、変更時に誤誘導する
+- [ ] **CLI テストの固定 `/tmp` パスを一時ディレクトリへ** — 根拠 `ragcore/tests/cli.rs:140` / R3-TQ01 / 並列実行や残骸で不安定になり得る（他テストは `temp_dir()` を使用）
 
 - [ ] **複数モードの `--format` エラー文言を統一** — 根拠 `ragcore/src/main.rs:509` / R1-AP05 / 許容値一覧が無く、直上のコメントも実装と不一致
 - [ ] **`--json` をサブコマンド横断でどう扱うか方針化** — 根拠 `ragcore/src/main.rs:60` / R1-AP03 / query だけが別名を持つ
@@ -145,7 +164,19 @@ status: draft
 - [x] コーパス範囲制限と公開ゲート fail-close を追加（`a65f2f6`）
 - [x] hybrid-rerank・回答生成・cloud chat を追加（`e27f6be`）
 
-## メモ（R6 で採用しなかった指摘と理由）
+## メモ（discovery: R6 で採用しなかった指摘と理由）
+
+- R1-ST03「QdrantClient に同名メソッドが重複定義」は**誤検知**。`scroll_all_with_vector_flag` と `scroll_all_with_vectors_flag` で名前が異なる
+- R2-FG02「評価に metadata filter が無い」は**誤検知に近い**。CLI の `--source-prefix` / `--heading-contains` / `--modified-after` で検索後に絞り込める（search 層には無いが利用者には提供済み）
+- R2-FG03「クラウド埋め込みが全件を 1 リクエストで送る」は**誤り**。ingest は投入バッチ単位で embed する（`ingest.rs:219`）
+- R4-DP01「CI の `@v1` 参照を SHA 固定に」は**方針により却下**。個人リポジトリの CI 委譲は `@v1` を使う規約
+- R4-DP01「Rust toolchain 固定なし／Cargo.lock の重複バージョン」は低優先として保留（`rust-toolchain.toml` 追加は別途判断）
+- R5-VU02「ingest ログに時刻・所要時間が無い」は既存項目「ingest 完了時の機械可読サマリ」と統合
+- R2-FG02「評価指標が recall/nDCG のみ」「qrels が二値のみ」「評価の絞り込み不可」は機能追加提案として保留（実装コスト大）
+- R2-FG03「クラウドのレート制御・入力長ガード・キャッシュ・モデル切替」は将来の機能候補として保留
+- R4-DP02 の細かな重複指摘（compare_recall/ndcg、source_of、preset_env）は低優先の保守項目として保留
+- 観点: R1 ST×3、R2 FG×3（うち 1 体は JSON 以外で返答し不採用）、R3 TQ×2、R4 DP×2、R5 VU×2
+- モデル: `iceman-contributor-free`（`beam-free` は前回不調のため不使用）
 
 - R4-CI01「cargo test が CI で走らない」は**却下**。委譲先 `rust-gates.yml@v1` の実行ログに `test cloud::tests::...` が出ており、テストは走っている
 - R3-IV01/02「`--output`/`--baseline` のパス検証が無い」は**却下**。ローカル CLI が利用者自身のファイルを読み書きする設計で、権限境界を跨がない
