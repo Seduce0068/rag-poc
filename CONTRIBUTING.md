@@ -294,3 +294,15 @@ RAG_COLLECTION=<投入済みコレクション> python3 scripts/verify-filters.p
 
 keyword 検索を「大文字小文字を無視した部分一致」として独立に再現し、件数と並び順を比較する。
 意味論を変える変更を入れたら実行する。
+
+## 評価指標の意味論検証
+
+`evaluate` の recall / nDCG@10 は、Qdrant と `query` を使って独立に再計算して突き合わせる。
+
+```bash
+RAG_COLLECTION=<投入済みコレクション> python3 scripts/verify-metrics.py <qrels.json>
+```
+
+simple_queries の recall、heldout_queries の recall と nDCG@10 を**別々に**比較する
+（`evaluate` の `recall_rates` / `heldout_recall_rates` / `heldout_ndcg_rates` に対応）。
+正解の重複は小文字化してユニーク化する定義も再現している。

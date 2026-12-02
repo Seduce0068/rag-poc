@@ -500,3 +500,21 @@ keyword 検索を「大文字小文字を無視した部分一致」として独
 
 境界の確認: `--modified-after` / `--modified-before` はともに**当日を含む**（`2026-11-27` 指定で
 `2026-11-27T15:57:58Z` のヒットが残ることを実測）。
+
+### 評価指標の独立検証（`scripts/verify-metrics.py`）
+
+recall / nDCG@10 を、Qdrant と `query` を使った Python 実装で再計算して突き合わせた。
+
+| qrels | recall (simple) | recall (heldout) | nDCG@10 |
+| --- | --- | --- | --- |
+| 正解 1 件が当たる | 1.0 = 1.0 | 1.0 = 1.0 | 1.0 = 1.0 |
+| 2 クエリ・片方外れ | 0.5 = 0.5 | — | — |
+| 順位差あり（2 正解） | — | 1.0 = 1.0 | 0.421773 = 0.421773 |
+| 同（別 qrels） | — | 1.0 = 1.0 | 0.3614015 = 0.3614015 |
+| 全く当たらない | 0.0 = 0.0 | 0.0 = 0.0 | 0.0 = 0.0 |
+
+最初は simple と heldout を混ぜて平均していたため不一致になったが、これは**スクリプト側の誤り**で、
+`evaluate` は両者を別々に集計する（`recall_rates` / `heldout_recall_rates` / `heldout_ndcg_rates`）。
+実装ではなく検証側を直して一致を確認した。
+
+副産物: heldout の `id` が重複していると `heldout_queries[1].id is duplicated` で明確に拒否されることを確認。
