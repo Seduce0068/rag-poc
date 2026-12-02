@@ -120,6 +120,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 `--json` は `query` だけの後方互換別名である。`doctor` は `--format text|json`、`evaluate` は JSON 成果物と `--csv` を使う。新しいコマンドに `--json` は追加しない。
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
+| `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用） |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
 | `--source-exclude S` | `source` に `S` を含む hit を除外する |

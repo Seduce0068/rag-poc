@@ -106,6 +106,9 @@ enum Command {
         /// 結果をこのファイルにも書き出す（stdout と同一内容）
         #[arg(long)]
         output: Option<String>,
+        /// 保存済みの query JSON を読み、検索し直さずに再整形する
+        #[arg(long)]
+        input: Option<String>,
     },
     /// qrels で検索品質を評価する
     Evaluate {
@@ -1006,6 +1009,59 @@ fn run_config_show(config: &ragcore::config::Config, format: &str) -> Result<(),
     Ok(())
 }
 
+/// `--json` 別名を解決した出力形式を返す。
+fn effective_format_of(as_json: bool, format: &str) -> &str {
+    if as_json {
+        "json"
+    } else {
+        format
+    }
+}
+
+/// 保存済みの query JSON を別形式で描き直す（検索は行わない）。
+fn rerender_saved(artifact: &Value, format: &str, output: &Option<String>) -> Result<(), String> {
+    ensure_known_format(format)?;
+    let hits: Vec<Value> = artifact["hits"]
+        .as_array()
+        .cloned()
+        .or_else(|| artifact["modes"][0]["hits"].as_array().cloned())
+        .unwrap_or_default();
+    let answer = artifact["answer"].as_str();
+    let mut out = String::new();
+    match format {
+        "json" => out.push_str(&serde_json::to_string_pretty(artifact).map_err(|e| e.to_string())?),
+        "jsonl" | "csv" | "tsv" => {
+            write_hit_rows(&mut out, format, &hits, None)?;
+        }
+        "markdown" => {
+            if let Some(text) = answer {
+                outln!(out, "{text}\n");
+            }
+            outln!(out, "## 引用");
+            for (index, hit) in hits.iter().enumerate() {
+                outln!(
+                    out,
+                    "{}. `{}` (score {}) — {}",
+                    index + 1,
+                    hit["source"].as_str().unwrap_or("-"),
+                    hit["score"],
+                    first_line(hit["text"].as_str().unwrap_or(""))
+                );
+            }
+        }
+        _ => {
+            for hit in &hits {
+                outln!(out, "{}\t{}\t{}", hit["score"], hit["source"], hit["text"]);
+            }
+            if let Some(text) = answer {
+                outln!(out, "\n{text}");
+            }
+        }
+    }
+    emit(&out, output)?;
+    Ok(())
+}
+
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
@@ -1082,8 +1138,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             no_answer,
             min_score,
             output,
+            input,
         } => {
             apply_collection(&mut config, collection.as_deref());
+            if let Some(path) = &input {
+                let artifact = read_json_file(Path::new(path))?;
+                return rerender_saved(&artifact, effective_format_of(as_json, &format), &output);
+            }
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
                     "question is too long: {} chars (limit {}); shorten the question and retry",

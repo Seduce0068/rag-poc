@@ -23,11 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **保存済み query 結果の再整形（`query --input`）** — 根拠 `ragcore/src/main.rs:96` / CY2-A3 / 検索を再実行しないと形式変換できない
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] `query --input PATH`（保存済み JSON の再整形。text/json/jsonl/markdown/csv/tsv 対応）
 
 - [x] `ingest --dry-run`、`config`（実効設定表示）、フィルタ拡張（`--source-exclude` / `--modified-before`）、`query`/`stats`/`evaluate` の `--collection` 上書き
 
