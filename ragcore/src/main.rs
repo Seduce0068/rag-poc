@@ -1630,7 +1630,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             if let Some(path) = &questions_file {
                 // 一括実行は JSONL 固定。フィルタ・並べ替え・全モードは単一実行と同じ規則で適用する。
-                if effective_format != "jsonl" {
+                // 既定の `text` は「未指定」と同じ扱いにする（指定が無ければ JSONL を出す）。
+                if as_json || format != "text" {
                     return Err(
                         "--questions-file always writes JSONL; do not pass --format/--json"
                             .to_string(),

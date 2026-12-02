@@ -665,3 +665,19 @@ reference の op 表も `fingerprint` の正しい入力を記載するよう修
 
 無出力は自動化で「実行できたのか／差分が無いのか」を区別できないため、明示行を足した
 （CSV は `# no hit differences` 行）。回帰テスト `compare_reports_no_hit_differences_explicitly` を追加。
+
+### 一括検索（`--questions-file`）の検証
+
+| 症状 | 原因 | 対応 |
+| --- | --- | --- |
+| `--format` を**付けない**と `--questions-file always writes JSONL; do not pass --format/--json` で失敗し、`--format jsonl` を付けると通る | 形式ガードが「実効形式が jsonl でなければエラー」になっていた（既定は `text` なので常にエラー） | 「`--json` か `--format` を明示したときだけエラー」に修正。未指定なら JSONL を出す |
+| 既存テスト `questions_file_requires_jsonl` が plain text を拒否する前提だった | テストが**出力形式の制約を入力形式の制約と取り違えていた**（ガードのバグで偶然通っていた） | `questions_file_output_is_jsonl_only`（`--format json` / `--json` はエラー）と `questions_file_runs_without_format_flag`（未指定で動く）に分割 |
+
+実測（プレーンな 1 行 1 質問ファイル）:
+
+```console
+$ printf 'Rustonomicon\ntokio\n' > q.txt
+$ ragcore query --questions-file q.txt --mode keyword --no-answer
+# 14 行の JSONL。question フィールドで内訳が分かる
+{'Rustonomicon': 10, 'tokio': 4}
+```

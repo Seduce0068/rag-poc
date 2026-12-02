@@ -714,21 +714,48 @@ fn query_rejects_input_with_questions_file() {
 }
 
 #[test]
-fn questions_file_requires_jsonl() {
+fn questions_file_output_is_jsonl_only() {
+    // 出力は JSONL 固定。`--format` / `--json` を渡すとエラーになる
+    // （入力は 1 行 1 質問のプレーンテキスト）。
     let dir = temp_dir("questions-file");
+    std::fs::create_dir_all(&dir).expect("dir");
     let questions = dir.join("q.txt");
     std::fs::write(&questions, "one\ntwo\n").expect("questions");
+    let questions_arg = questions.to_string_lossy().to_string();
+    for extra in [vec!["--format", "json"], vec!["--json"]] {
+        let mut args = vec!["query", "x", "--questions-file", questions_arg.as_str()];
+        args.extend(extra.iter().copied());
+        let output = Command::new(bin()).args(&args).output().expect("run");
+        assert_eq!(output.status.code(), Some(1), "args: {args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("JSONL"),
+            "args: {args:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn questions_file_runs_without_format_flag() {
+    // `--format` を渡さない場合、JSONL 固定で実行される（形式ガードで止まらない）。
+    let dir = temp_dir("questions-file-default");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let questions = dir.join("q.txt");
+    std::fs::write(&questions, "one\n").expect("questions");
     let output = Command::new(bin())
         .args([
             "query",
-            "x",
             "--questions-file",
             &questions.to_string_lossy(),
+            "--mode",
+            "keyword",
         ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
         .output()
         .expect("run");
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("JSONL"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // Qdrant に繋がらない環境でも、形式ガードのエラーにはならない。
+    assert!(!stderr.contains("always writes JSONL"), "stderr: {stderr}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

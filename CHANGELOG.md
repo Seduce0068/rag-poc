@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `query --questions-file` が `--format` 未指定（既定の使い方）で常に失敗していた形式ガードの反転
+
 - stdin JSON `fingerprint` op が不正な要素を空文字として扱い、内容に関係なく同じハッシュを返していた問題
 
 - nDCG の IDCG が正解の重複で過大になる問題
