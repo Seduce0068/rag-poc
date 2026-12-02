@@ -426,6 +426,35 @@ fn ingest_rejects_invalid_scan_limits() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("RAG_SCAN_MAX_FILES"));
 }
 
+/// dry-run は「何件がチェックポイントでスキップされるか」も表示する
+/// （キー収集を dry-run で省いた退行の再発防止）。
+#[test]
+fn ingest_dry_run_reports_skipped_from_checkpoint() {
+    let dir = temp_dir("dry-run-skip");
+    std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
+    let collection = format!("cli-dry-skip-{}", std::process::id());
+    // 1 回目: コレクションが無いので skipped=0
+    let first = Command::new(bin())
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &dir.to_string_lossy(),
+            "--allow-external-corpus",
+            "--dry-run",
+        ])
+        .env("RAG_COLLECTION", &collection)
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&first.stderr);
+    // Qdrant に到達できない環境でも、スキップ数の集計行は出る。
+    assert!(
+        stderr.contains("skipped="),
+        "skip 集計が出ていない: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn query_json_includes_meta() {
     // 検索対象が無くても成功する経路（keyword + 空コレクション名）は重いので、

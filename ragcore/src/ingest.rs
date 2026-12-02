@@ -1428,6 +1428,9 @@ fn run_with_summary_inner(
     // 数十万チャンクのテキストを丸ごと持つと 1 GB を超えるため、
     // ここでは数と識別子だけを残し、本文はその場で捨てる。
     let cloud_embed = crate::embedder::use_cloud_embedder(config);
+    // dry-run でも「何件スキップされるか」を出すため、チェックポイントが有効なら
+    // キーを集める（recreate は差分を使わないので不要）。
+    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint && !recreate;
     let mut total = 0usize;
     let mut blank_total = 0usize;
     let mut skipped_unreadable = 0usize;
@@ -1446,8 +1449,7 @@ fn run_with_summary_inner(
                     if let Some(id) = point["id"].as_u64() {
                         current_ids.insert(id);
                     }
-                    // dry-run ではチェックポイントを書かないのでキーを集めない。
-                    if !dry_run {
+                    if collect_keys {
                         if let (Some(source), Some(text)) = (
                             point["payload"]["source"].as_str(),
                             point["payload"]["text"].as_str(),
