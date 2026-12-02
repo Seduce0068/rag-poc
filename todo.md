@@ -23,12 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`ingest --dry-run` の chunk 数が多すぎる件の把握** — 根拠 `ragcore/src/ingest.rs:1390` / R14 / 25,308 ファイルで 432,139 チャンク（約 17/ファイル）。チャンク方針の見直し検討
-- [ ] **大量チャンク時の埋め込みコスト見積り表示** — 根拠 `ragcore/src/ingest.rs:1440` / R14 / dry-run に推定リクエスト数・所要時間の目安が無い
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] `ingest --dry-run` に `embed_batches` と概算時間を追加。チャンク数 17.1/ファイルは chunk_size どおり（中央値 316 / 最大 817 文字）と実測して記録し、方針の不具合ではないと判断
 
 - [x] 実コーパス検証（`~/knowledge` / `~/references`）で 3 件のバグを修正: 新規コレクションでの `--dry-run` 404、読めないファイルで全体失敗（パス表示 + `--skip-unreadable`）、`run_with_options` 経由で checkpoint が無効化され差分が効かない
 

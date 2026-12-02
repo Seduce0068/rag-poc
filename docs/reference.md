@@ -825,6 +825,9 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 `dist` / `build` / `.cache` / `vendor` / `.idea` / `.vscode`。`RAG_SCAN_EXCLUDE` はこれに**追加**する。
 
 走査中は 1000 件ごとに `[ingest] scanned N files...` を stderr に出す。
+`--dry-run` は `embed_batches`（チャンク数 ÷ 16）と概算時間（1 バッチ 300ms 仮定）も表示する。
+実測ではないため、目安として使う。
+
 読めないファイルがあると既定では全体が失敗する（どのファイルかをエラーに含む）。`--skip-unreadable` を
 付けると警告して続行し、末尾に `skipped N unreadable files` を出す。上限に達した場合は
 どの上限かと引き上げ方（環境変数名）をエラーに含める。

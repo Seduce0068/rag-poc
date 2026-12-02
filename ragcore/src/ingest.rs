@@ -596,6 +596,14 @@ fn file_type_error(count: usize) -> String {
     format!("ファイル種別の判定に失敗しました（{count} 件）")
 }
 
+/// 埋め込みコストの目安（バッチ数と概算所要時間）を返す。
+/// 時間は 1 バッチあたりの往復を 300ms と仮定した**粗い見積り**（実測ではない）。
+fn embed_estimate(to_embed: usize) -> String {
+    let batches = to_embed.div_ceil(EMBED_BATCH_SIZE);
+    let seconds = batches as f64 * 0.3;
+    format!("embed_batches={batches} est_time~{seconds:.0}s (assumes 300ms/batch)")
+}
+
 /// エラー表示用にコーパスからの相対パスを返す（絶対パスを出さない）。
 fn display_relative(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)
@@ -1466,8 +1474,9 @@ fn run_with_summary_inner(
                     started.elapsed(),
                 )?;
                 eprintln!(
-                    "[ingest] dry-run: chunks={total} to_embed={} skipped={skipped} to_prune=0 (collection does not exist yet; no changes made)",
-                    embedded.len()
+                    "[ingest] dry-run: chunks={total} to_embed={} skipped={skipped} to_prune=0 {} (collection does not exist yet; no changes made)",
+                    embedded.len(),
+                    embed_estimate(embedded.len())
                 );
                 return Ok(());
             }
@@ -1496,11 +1505,12 @@ fn run_with_summary_inner(
             started.elapsed(),
         )?;
         eprintln!(
-            "[ingest] dry-run: chunks={} to_embed={} skipped={} to_prune={} (no changes made)",
+            "[ingest] dry-run: chunks={} to_embed={} skipped={} to_prune={} {} (no changes made)",
             total,
             embedded.len(),
             skipped,
-            pruned
+            pruned,
+            embed_estimate(embedded.len())
         );
         return Ok(());
     }
@@ -2186,6 +2196,15 @@ mod tests {
         assert!(path.components().any(|c| c.as_os_str() == "target"));
         let corpus = crate::config::repo_root().join("docs");
         assert!(!path.starts_with(corpus));
+    }
+
+    /// 見積りはバッチ数を切り上げ、0 件なら 0 バッチになる。
+    #[test]
+    fn embed_estimate_reports_batches() {
+        assert!(embed_estimate(0).contains("embed_batches=0"));
+        assert!(embed_estimate(1).contains("embed_batches=1"));
+        assert!(embed_estimate(EMBED_BATCH_SIZE).contains("embed_batches=1"));
+        assert!(embed_estimate(EMBED_BATCH_SIZE + 1).contains("embed_batches=2"));
     }
 
     /// コレクションが違えばチェックポイントも分かれる（差分判定の混線を防ぐ）。
