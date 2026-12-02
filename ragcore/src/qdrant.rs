@@ -181,25 +181,6 @@ impl QdrantClient {
         self.scroll_all_with_vectors_flag(with_vector)
     }
 
-    #[cfg(test)]
-    #[allow(dead_code)]
-    /// scroll API をページングして全 point を返す（ベクトル取得の別名）。
-    pub fn scroll_all_with_vectors(&self) -> Result<ScrollResult, String> {
-        self.scroll_all_with_vector(true)
-    }
-
-    #[cfg(test)]
-    #[allow(dead_code)]
-    /// scroll API の別名。
-    pub fn scroll_all_with_vector_flag(&self, with_vector: bool) -> Result<ScrollResult, String> {
-        self.scroll_all_with_vector(with_vector)
-    }
-    #[cfg(test)]
-    #[allow(dead_code)]
-    pub fn scroll_all_vectors(&self) -> Result<ScrollResult, String> {
-        self.scroll_all_with_vector(true)
-    }
-
     /// scroll API をページングして全 point を返す（フラグ別名）。
     pub fn scroll_all_with_vectors_flag(&self, with_vector: bool) -> Result<ScrollResult, String> {
         let url = format!("{}/points/scroll", self.collection_url());
@@ -334,25 +315,6 @@ fn scroll_body_with_vector(offset: Option<&Value>, with_vector: bool) -> Value {
         body["offset"] = (*offset).clone();
     }
     body
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-/// scroll ボディ（別名）。
-fn scroll_body_with_vectors(offset: Option<&Value>, with_vector: bool) -> Value {
-    scroll_body_with_vector(offset, with_vector)
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-/// scroll ボディ（別名）。
-fn scroll_body_with_vectors_flag(offset: Option<&Value>, with_vector: bool) -> Value {
-    scroll_body_with_vector(offset, with_vector)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn scroll_body_vector(offset: Option<&Value>, with_vector: bool) -> Value {
-    scroll_body_with_vector(offset, with_vector)
 }
 
 /// dense query ボディ。

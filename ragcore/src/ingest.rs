@@ -204,7 +204,6 @@ fn current_keys(points: &[Value]) -> HashSet<String> {
     points.iter().filter_map(point_checkpoint_key).collect()
 }
 
-/// チェックポイントの既定パス。リポジトリ内の `ragcore/target/` 配下に置き、
 /// 空本文の point を除去し、除去件数を返す（クラウド経路のみ使用）。
 ///
 /// 見出しのみのセクションは旧 Python 契約で空チャンクを保持するが、
@@ -448,68 +447,6 @@ fn remaining_ids_are_subset_of<T: PointId, U: PointId>(remaining: &[T], promoted
     })
 }
 
-#[cfg(test)]
-#[allow(dead_code)]
-fn points_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn ids_to_remove<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn stale_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn obsolete_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn ghost_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn removed_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn point_ids_to_delete<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-fn deleted_point_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn points_to_remove<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn ids_for_deletion<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn obsolete_point_id_list<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn to_delete_ids<T: PointId>(original: &[T], promoted: &[T]) -> Vec<u64> {
-    obsolete_point_ids(original, promoted)
-}
-
 /// scroll で読んだ point に、メモリ上の埋め込みベクトルを id で付与する。
 /// scroll は `with_vector: false` なので、再埋め込みせずベクトルを再利用する。
 /// 1 件でも id が見つからない／ベクトルが空なら `None` を返し、昇格しない。
@@ -613,89 +550,6 @@ fn stored_vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: us
         }
     }
     true
-}
-
-/// `stored_vectors_match` の別名群。
-#[cfg(test)]
-#[allow(dead_code)]
-fn verify_stored_vectors(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn stored_vectors_valid(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn vectors_stored_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn stored_vectors_consistent(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn vectors_match_stored(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn check_stored_vectors(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn validate_stored_vectors(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-fn stored_vector_matches(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn stored_vectors_equal(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn vectors_equal_stored(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn stored_vector_valid(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn verify_vector_storage(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn check_vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn stored_matches(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
-}
-#[cfg(test)]
-#[allow(dead_code)]
-fn vectors_stored_equal(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    stored_vectors_match(scrolled, embedded, expected_dim)
 }
 
 /// 昇格可否の純粋判定（保存ベクトル検証を含む別名）。
@@ -1188,7 +1042,11 @@ pub fn run_with_checkpoint(
         .map_err(|_| promote_failure(PromoteStage::VerifyRemaining))?;
     // 数値 ID だけでなく文字列 ID も検証対象にするため Value のまま渡す。
     let remaining_ids: Vec<&Value> = after_delete.points.iter().collect();
-    if after_delete.truncated || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids) {
+    // 残存が「昇格済みの部分集合」だけでは欠落を見逃すため、集合一致まで確認する。
+    if after_delete.truncated
+        || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids)
+        || remaining_ids.len() != promoted_ids.len()
+    {
         return Err(promote_failure(PromoteStage::VerifyRemaining));
     }
     // 昇格が完了した後にのみ staging を片付ける。

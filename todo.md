@@ -36,7 +36,6 @@ status: draft
 - [ ] **フラグ総則と opt-out の記述矛盾を解消** — 根拠 `docs/reference.md:263` / R1-CF02 / 「`1` のみ有効」と書きつつ opt-out は true/false を受理
 - [ ] **README 先頭の「最初のコマンド」に前提を明記** — 根拠 `README.md:16` / R5-DC02 / Qdrant・llama-server・`.env` が未準備だと失敗する
 - [ ] **`ragcore/README.md` のサブコマンド一覧を更新** — 根拠 `ragcore/README.md:22` / R5-DC03 / `doctor`・`gen-qrels`・`init` が無い
-- [ ] **`doctor` で staging 残骸を検出** — 根拠 `ragcore/src/doctor.rs:433` / R4-DR02 / `{collection}__staging` を未使用コレクションとして OK 報告してしまう
 - [ ] **`mask_error_message` に設定済みキー実値のマスクを追加** — 根拠 `ragcore/src/cloud.rs:496` / R3-AU01 / Bearer/sk-/URL/パスのみで任意文字列キーは対象外
 - [ ] **markdownlint-cli2 のバージョンを固定** — 根拠 `.pre-commit-config.yaml:16` / R4-CI02 / `npx -y` の未ピンで CI 再現性が下がる
 - [ ] **ローカルの脆弱性スキャン方針を決める** — 根拠 `.pre-commit-config.yaml:19` / R3-DE02 / cargo-audit は CI 委譲のみでローカルに無い
@@ -44,13 +43,9 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **未使用のテスト専用別名を削除する** — 根拠 `ragcore/src/ingest.rs:437` / R1-ST03 / 定義以外に参照が無い `#[cfg(test)] #[allow(dead_code)]` ラッパーが十数個残っている
-- [ ] **`Doctor`/`Init` の到達不能分岐を整理** — 根拠 `ragcore/src/main.rs:958` / R4-DP02 / 前段で早期 return した後に同コマンドの分岐が残り、どちらが正規か読み取りにくい
-- [ ] **`drop_blank_points` の doc コメントに checkpoint の説明が混入** — 根拠 `ragcore/src/ingest.rs:194` / R4-DP02 / 関数の責務と無関係な記述が並び、変更時に誤誘導する
 - [ ] **CLI テストの固定 `/tmp` パスを一時ディレクトリへ** — 根拠 `ragcore/tests/cli.rs:140` / R3-TQ01 / 並列実行や残骸で不安定になり得る（他テストは `temp_dir()` を使用）
 
 - [ ] **`--json` をサブコマンド横断でどう扱うか方針化** — 根拠 `ragcore/src/main.rs:60` / R1-AP03 / query だけが別名を持つ
-- [ ] **昇格後の検証を「集合一致」まで強化** — 根拠 `ragcore/src/ingest.rs:426` / R2-DI02 / 現在は部分集合のみで欠落を検出できない
 - [ ] **`RAG_CHAT_SESSION_ID` の検証を追加** — 根拠 `ragcore/src/config.rs:360` / R3-IV03 / 長さ・文字種・制御文字が未検証
 - [ ] **stdout 書き込み失敗を検知する** — 根拠 `ragcore/src/main.rs:6` / R4-OB02 / `outln!` が `writeln!` の結果を捨てている
 - [ ] **ingest 完了時の機械可読サマリ** — 根拠 `ragcore/src/ingest.rs:1189` / R4-OB03 / 経過時間や件数が構造化されていない
@@ -60,6 +55,8 @@ status: draft
 - [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
+
+- [x] doctor が `__staging` 残骸を区別表示、未使用テスト別名 34 個を削除、Doctor/Init 分岐を統合、doc コメント修正、昇格検証を集合一致へ強化
 
 - [x] CLI 拡張: `--ngram` / `--no-ngram`、`evaluate --repeat`、`--format` の事前検証、`--max-*-drop` の引数段階検証、`--recreate` の破壊性をヘルプに明記
 

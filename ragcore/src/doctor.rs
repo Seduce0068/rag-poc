@@ -14,6 +14,9 @@ pub struct Check {
 }
 
 const STATUS_OK: &str = "ok";
+
+/// `--recreate` の staging コレクションに付く接尾辞（ingest 側と揃える）。
+const STAGING_SUFFIX: &str = "__staging";
 const STATUS_ERROR: &str = "error";
 const STATUS_SKIP: &str = "skip";
 
@@ -76,6 +79,19 @@ pub fn display_path(path: &std::path::Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| ".".to_string())
+}
+
+/// 未使用コレクションを「--recreate の残骸」と「その他」に分ける。
+fn split_staging(unused: &[String]) -> (Vec<&String>, Vec<&String>) {
+    let staging = unused
+        .iter()
+        .filter(|name| name.ends_with(STAGING_SUFFIX))
+        .collect();
+    let leftovers = unused
+        .iter()
+        .filter(|name| !name.ends_with(STAGING_SUFFIX))
+        .collect();
+    (staging, leftovers)
 }
 
 pub fn diff_collections(configured: &str, existing: &[String]) -> (bool, Vec<String>) {
@@ -436,20 +452,37 @@ pub fn run_checks() -> Vec<Check> {
             Some(existing) => {
                 let (configured_present, unused) = diff_collections(&config.collection, existing);
                 if configured_present {
-                    let message = if unused.is_empty() {
+                    // `--recreate` が途中失敗すると `{collection}__staging` が残る。
+                    // 単なる未使用コレクションと区別できるよう、名前で検出して案内する。
+                    let (staging, leftovers) = split_staging(&unused);
+                    let mut message = if leftovers.is_empty() {
                         "configured collection exists; no unused collections".to_string()
                     } else {
                         format!(
                             "configured collection exists; unused collections: {}",
-                            unused.join(", ")
+                            leftovers
+                                .iter()
+                                .map(|name| name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         )
                     };
-                    checks.push(make_check(
-                        "collections",
-                        STATUS_OK,
-                        message,
-                        "No action needed.",
-                    ));
+                    if !staging.is_empty() {
+                        message.push_str(&format!(
+                            "; failed --recreate leftovers: {}",
+                            staging
+                                .iter()
+                                .map(|name| name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                    let suggestion = if staging.is_empty() {
+                        "No action needed."
+                    } else {
+                        "Re-run ingest --recreate to rebuild them, or delete them if the data is no longer needed."
+                    };
+                    checks.push(make_check("collections", STATUS_OK, message, suggestion));
                 } else {
                     checks.push(make_check(
                         "collections",
@@ -822,6 +855,19 @@ mod tests {
         assert_eq!(check_line(&ok), "[ok] config: fine");
         let err = make_check("config", STATUS_ERROR, "bad", "Fix it.");
         assert!(check_line(&err).contains("hint: Fix it."));
+    }
+
+    #[test]
+    fn split_staging_separates_recreate_leftovers() {
+        let unused = vec![
+            "docs__staging".to_string(),
+            "other".to_string(),
+            "x__staging".to_string(),
+        ];
+        let (staging, leftovers) = split_staging(&unused);
+        assert_eq!(staging.len(), 2);
+        assert_eq!(leftovers.len(), 1);
+        assert_eq!(leftovers[0], "other");
     }
 
     #[test]

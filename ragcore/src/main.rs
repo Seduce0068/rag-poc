@@ -1013,12 +1013,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             }
             Ok(())
         }
-        // ここへ来るのは配線の退行時だけ。panic させるより明示エラーで返す。
-        Command::Doctor { .. } => {
-            Err("internal error: doctor must be handled before config loading".to_string())
-        }
-        Command::Init { .. } => {
-            Err("internal error: init must be handled before config loading".to_string())
+        // `doctor` と `init` は設定を読まずに完結するため run_cli の冒頭で処理済み。
+        // ここへ来るのは配線の退行時だけなので、panic させず明示エラーで返す。
+        Command::Doctor { .. } | Command::Init { .. } => {
+            Err("internal error: doctor/init must be handled before config loading".to_string())
         }
     }
 }
