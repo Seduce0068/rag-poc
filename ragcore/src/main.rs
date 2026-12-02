@@ -586,6 +586,28 @@ struct HitFilters<'a> {
 }
 
 impl HitFilters<'_> {
+    /// フィルタが 1 つでも指定されているか（候補を多めに取るかの判断に使う）。
+    fn is_active(&self) -> bool {
+        self.source_prefix.is_some()
+            || self.source_exclude.is_some()
+            || self.modified_before.is_some()
+            || self.heading_contains.is_some()
+            || self.modified_after.is_some()
+            || self.min_score.is_some()
+    }
+
+    /// フィルタ適用後に top_k 件を埋められるよう、検索時の候補数を増やす。
+    ///
+    /// フィルタは検索後（top_k で打ち切った後）に適用するため、そのままだと
+    /// 該当が上位に少ないときに件数が大きく目減りする。上限を設けて多めに取る。
+    fn candidate_k(&self, top_k: usize) -> usize {
+        if self.is_active() {
+            top_k.saturating_mul(8).min(500).max(top_k)
+        } else {
+            top_k
+        }
+    }
+
     fn matches(&self, hit: &Value) -> bool {
         if let Some(excluded) = self.source_exclude {
             let source = hit["source"].as_str().unwrap_or("");
@@ -694,13 +716,15 @@ fn run_multi_mode(
     let mut first_hits: Option<Vec<Value>> = None;
     let mut any_degraded = false;
     for mode in modes {
-        let result = ragcore::query::search(config, question, mode, k)?;
+        // フィルタがあるときは候補を多めに取り、フィルタ後に top_k へ絞る。
+        let result = ragcore::query::search(config, question, mode, filters.candidate_k(k))?;
         any_degraded |= result.degraded;
         let before = result.hits.clone();
         let hits: Vec<Value> = result
             .hits
             .into_iter()
             .filter(|hit| filters.matches(hit))
+            .take(k)
             .collect();
         warn_missing_metadata(&before, filters, hits.len());
         let hits = sort_hits(hits, sort, order);
@@ -1595,8 +1619,6 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 };
                 return run_multi_mode(&config, request);
             }
-            let result = ragcore::query::search(&config, &question, &mode, k)?;
-            // メタデータフィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
             let filters = HitFilters {
                 source_prefix: &source_prefix,
                 source_exclude: &source_exclude,
@@ -1605,11 +1627,14 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 modified_after: &modified_after,
                 min_score,
             };
+            let result = ragcore::query::search(&config, &question, &mode, filters.candidate_k(k))?;
+            // メタデータフィルタは検索後に適用する（候補は多めに取り、ここで top_k に絞る）。
             let before = result.hits.clone();
             let hits = result
                 .hits
                 .into_iter()
                 .filter(|hit| filters.matches(hit))
+                .take(k)
                 .collect::<Vec<_>>();
             warn_missing_metadata(&before, &filters, hits.len());
             let hits = sort_hits(hits, &sort, &order);

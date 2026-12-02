@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] rerank 失敗時に元スコアが 0 になるドキュメント違反を修正。フィルタ適用で結果が目減りする問題を修正（フィルタ指定時は候補を top_k×8・上限500 で取得し、フィルタ後に top_k へ絞る）
+
 - [x] 評価指標（recall / nDCG@10）を独立実装（`scripts/verify-metrics.py`）で再計算し、5 パターンの qrels で一致を確認。simple と heldout の集計分離、正解重複のユニーク化も検証
 
 - [x] フィルタ・並べ替えの意味論を独立実装（`scripts/verify-filters.py`）と突き合わせ、2 コーパスで件数・並び順が完全一致することを確認。`--modified-after`/`--modified-before` が当日を含むことも実測

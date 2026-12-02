@@ -811,6 +811,22 @@ text 形式では末尾に `> degraded: some search paths failed (see errors in 
 {"error": "...", "error_code": "timeout|connection|auth|invalid_response|validation|unknown", "retryable": true}
 ```
 
+## フィルタと件数の関係
+
+メタデータフィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains` /
+`--modified-after` / `--modified-before` / `--min-score`）は検索後に適用します。そのままだと
+上位 `--top-k` 件に該当が少ないとき結果が目減りするため、**フィルタ指定時は候補を
+`top_k × 8`（上限 500 件）取得**し、フィルタと並べ替えの後に `--top-k` 件へ絞ります。
+
+```console
+# フィルタ無し（上位 3 件に rag/corpus が 1 件だけ）
+$ ragcore query "Rustonomicon" --mode keyword --top-k 3 --no-answer
+# フィルタあり（候補を増やしてから絞るので 3 件揃う）
+$ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corpus --no-answer
+```
+
+候補の上限（500 件）は安全弁です。該当が極端に少ないコーパスでは `--top-k` より少ない件数が返ります。
+
 ## 大規模コーパスの扱い
 
 外部の大きなコーパス（数千ファイル）を索引化するときの設定。

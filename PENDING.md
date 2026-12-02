@@ -518,3 +518,34 @@ recall / nDCG@10 を、Qdrant と `query` を使った Python 実装で再計算
 実装ではなく検証側を直して一致を確認した。
 
 副産物: heldout の `id` が重複していると `heldout_queries[1].id is duplicated` で明確に拒否されることを確認。
+
+### 検索パイプラインのレビューで見つけた 2 件
+
+### 1. rerank 失敗時に元スコアが 0 になる（ドキュメント違反）
+
+```console
+# LLM が rerank 形式の JSON を返さない場合
+score=0.0  base=0.0  final=0.0  reranked_by_llm=false   # 修正前
+score=0.0164 base=0.0164 final=0.0164                   # 修正後
+```
+
+docs/reference.md は「rerank 失敗時は元順・元スコアを保つ」と書いているのに、`apply_default_layers` が
+`final_score=0.0` を入れていた。`base_score` を clamp01 して `score`/`final_score` に入れるよう修正。
+並び順は元から保たれていたので、スコアだけが壊れていた。
+
+### 2. フィルタが top-k 適用後だったため結果が目減りする
+
+```console
+$ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corpus
+hits: 0        # 修正前（該当は 4 件あるのに、上位 3 件に無いので 0）
+hits: 3        # 修正後
+```
+
+フィルタ指定時は候補を `top_k × 8`（上限 500）取得し、フィルタ・並べ替え後に `--top-k` へ絞るようにした。
+フィルタ無しの挙動は変えていない（上位 3 件は従来どおり）。
+
+採用しなかった指摘:
+
+- 「keyword の truncation が全ヒットに伝播する」— hit 単位の `truncated` は「その検索で打ち切りが起きた」
+  という意味で、現仕様どおり。reference に意味を明記済み
+- 「dedupe で件数が減る」— 同一 source+text の重複を除くのは意図した挙動。件数より重複排除を優先する

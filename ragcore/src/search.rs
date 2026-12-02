@@ -491,11 +491,18 @@ pub fn rerank_scores(points: &mut [Value], scores: &[Option<f64>]) {
 }
 
 /// 再ランク対象外／LLM 失敗時の kept_as_is 相当。全件に 5 層を付与する。
+///
+/// LLM スコアが無いので `final_score` は `base_score` を 0..1 に丸めた値にする。
+/// ここで 0.0 にすると「失敗したら元スコアを保つ」という契約が破れ、
+/// 並び順は元のままなのに全ヒットのスコアだけ 0 になる。
 pub fn apply_default_layers(points: &mut [Value]) {
-    let scores: Vec<Option<f64>> = points.iter().map(|_| None).collect();
-    rerank_scores(points, &scores);
     for point in points.iter_mut() {
+        let base_score = point.get("score").and_then(Value::as_f64).unwrap_or(0.0);
         if let Some(object) = point.as_object_mut() {
+            object.insert("base_score".to_string(), json!(base_score));
+            object.insert("llm_score".to_string(), Value::Null);
+            object.insert("final_score".to_string(), json!(clamp01(base_score)));
+            object.insert("score".to_string(), json!(clamp01(base_score)));
             object.insert("reranked_by_llm".to_string(), json!(false));
         }
     }
@@ -843,6 +850,25 @@ mod tests {
         assert_eq!(source_of(&point), "メタタイトル");
         let fallback = json!({"id": 7, "payload": {}});
         assert_eq!(source_of(&fallback), "point:7");
+    }
+
+    /// rerank 失敗時の kept_as_is は元スコアを保つ（0 にしない）。
+    #[test]
+    fn default_layers_keep_base_score() {
+        let mut points = vec![
+            json!({"id": 1u64, "score": 0.75}),
+            json!({"id": 2u64, "score": 0.25}),
+        ];
+        apply_default_layers(&mut points);
+        assert_eq!(points[0]["score"], json!(0.75));
+        assert_eq!(points[0]["base_score"], json!(0.75));
+        assert_eq!(points[0]["final_score"], json!(0.75));
+        assert_eq!(points[0]["llm_score"], Value::Null);
+        assert_eq!(points[0]["reranked_by_llm"], json!(false));
+        // 1.0 超のスコアは clamp01 で丸める（RRF の生スコア対策）。
+        let mut high = vec![json!({"id": 3u64, "score": 3.5})];
+        apply_default_layers(&mut high);
+        assert_eq!(high[0]["final_score"], json!(1.0));
     }
 
     #[test]
