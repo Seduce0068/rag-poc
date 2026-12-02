@@ -205,6 +205,9 @@ enum Command {
         /// コーパスから query と expected の下書きを埋める
         #[arg(long)]
         auto_fill: bool,
+        /// リポジトリ外のコーパスを許可する（RAG_ALLOW_EXTERNAL_CORPUS=1 と同じ）
+        #[arg(long)]
+        allow_external_corpus: bool,
     },
     /// 解決済みの実効設定を表示する（秘密値は伏せる）
     Config {
@@ -258,7 +261,90 @@ pub fn preset_env(preset: &str) -> Result<String, String> {
 }
 
 /// heldout の下書きをコーパスから埋める。query は見出し、expected は最初の語を使う。
-fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path) {
+/// 本文から query 候補（最初の見出し）と expected 候補（最初の内容語）を取り出す。
+fn draft_query_and_term(body: &str) -> (Option<String>, Option<String>) {
+    let heading = body
+        .lines()
+        .find(|line| line.trim_start().starts_with('#'))
+        .map(|line| line.trim_start_matches('#').trim().to_string())
+        .filter(|line| !line.is_empty());
+    let term = body
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .flat_map(|line| line.split_whitespace())
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .find(|word| word.chars().count() >= 2)
+        .map(str::to_string);
+    (heading, term)
+}
+
+/// simple_queries は検索結果に対して `expected` が source の部分一致になる必要があるため、
+/// ファイル名（拡張子なし）を expected にする。
+fn fill_simple_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &[String]) {
+    let Some(entries) = skeleton["simple_queries"].as_array_mut() else {
+        return;
+    };
+    let mut filled = 0usize;
+    for entry in entries {
+        let query_is_placeholder = entry["query"]
+            .as_str()
+            .map(|value| value.contains("<FILL_QUERY>") || value.trim().is_empty())
+            .unwrap_or(true);
+        let expected_is_placeholder = entry["expected"]
+            .as_array()
+            .map(|values| {
+                values.is_empty()
+                    || values.iter().all(|value| {
+                        value
+                            .as_str()
+                            .map(|v| v.contains("<FILL_TERM>"))
+                            .unwrap_or(false)
+                    })
+            })
+            .unwrap_or(true);
+        // simple_queries はコーパスとの対応を持たないので、無ければ先頭ファイルを使う。
+        let source = entry["relevant_sources"][0]
+            .as_str()
+            .or_else(|| entry["source"].as_str())
+            .map(str::to_string)
+            .or_else(|| names.first().cloned());
+        let Some(source) = source else {
+            continue;
+        };
+        let path = root.join(&source);
+        let Ok(body) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let (heading, _) = draft_query_and_term(&body);
+        let mut did_fill = false;
+        if query_is_placeholder {
+            if let Some(heading) = heading {
+                entry["query"] = json!(heading);
+                did_fill = true;
+            }
+        }
+        if expected_is_placeholder {
+            // `expected` はヒットの source への部分一致。ファイル名を使う。
+            let stem = std::path::Path::new(&source)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(&source)
+                .to_string();
+            entry["expected"] = json!([stem]);
+            did_fill = true;
+        }
+        if did_fill {
+            entry["auto_filled"] = json!(true);
+            filled += 1;
+        }
+    }
+    if filled > 0 {
+        eprintln!("[gen-qrels] auto-fill: filled {filled} simple_queries");
+    }
+}
+
+fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &[String]) {
+    fill_simple_from_corpus(skeleton, root, names);
     let Some(entries) = skeleton["heldout_queries"].as_array_mut() else {
         return;
     };
@@ -360,7 +446,7 @@ fn run_gen_qrels(
     let mut skeleton = ragcore::evaluate::qrels_skeleton(&names, heldout_limit);
     if auto_fill {
         // コーパスだけから下書きを作る（検索は使わない）。人手確認が前提である旨は出力に残す。
-        fill_qrels_from_corpus(&mut skeleton, &root);
+        fill_qrels_from_corpus(&mut skeleton, &root, &names);
     }
     let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
     std::fs::write(path, format!("{text}\n")).map_err(|_| format!("failed to write {output}"))?;
@@ -369,7 +455,7 @@ fn run_gen_qrels(
         .map(Vec::len)
         .unwrap_or(0);
     let hint = if auto_fill {
-        "auto-fill covered heldout only: review query/expected, and fill <FILL_QUERY> / <FILL_TERM> in simple_queries"
+        "auto-fill drafted query/expected for simple and heldout; review them before trusting the scores"
     } else {
         "fill <FILL_QUERY> and <FILL_TERM> (heldout and simple), then run evaluate"
     };
@@ -1752,9 +1838,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             heldout_limit,
             force,
             auto_fill,
+            allow_external_corpus,
         } => {
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
+            }
+            if allow_external_corpus {
+                config.allow_external_corpus = true;
             }
             run_gen_qrels(&config, &output, heldout_limit, force, auto_fill)
         }
@@ -2125,7 +2215,7 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
 mod init_tests {
     use serde_json::json;
 
-    use super::preset_env;
+    use super::{fill_qrels_from_corpus, preset_env};
 
     #[test]
     fn csv_field_quotes_only_when_needed() {
@@ -2370,5 +2460,25 @@ mod init_tests {
         let err = preset_env("do-not-echo-me").expect_err("unknown preset");
         assert!(err.contains("local | gemini | nvidia | opencode-go"));
         assert!(!err.contains("do-not-echo-me"));
+    }
+
+    /// auto-fill は simple_queries も埋め、そのまま evaluate に渡せる状態にする。
+    #[test]
+    fn auto_fill_covers_simple_and_heldout() {
+        let dir = std::env::temp_dir().join("ragcore-autofill-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/doc.md"), "# 見出し\n本文の内容語 と その他\n").unwrap();
+        let names = vec!["sub/doc.md".to_string()];
+        let mut skeleton = ragcore::evaluate::qrels_skeleton(&names, 5);
+        fill_qrels_from_corpus(&mut skeleton, &dir, &names);
+        let simple = &skeleton["simple_queries"][0];
+        assert!(!simple["query"].as_str().unwrap().contains("<FILL_QUERY>"));
+        assert_eq!(simple["expected"], json!(["doc"]));
+        assert!(!skeleton["heldout_queries"][0]["query"]
+            .as_str()
+            .unwrap()
+            .contains("<FILL_QUERY>"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `gen-qrels` に `--allow-external-corpus` を追加し、`--auto-fill` が simple_queries も下書き、生成 qrels の `id` を相対パス由来に（同名ファイル衝突を解消）。`gen-qrels --auto-fill` → `evaluate` の通しを実測
+
 - [x] クラウド経路: HTTP 401/403/429/5xx を再試行可否まで含めて分類、接続失敗の文言を分類器に合わせ（実測 `error_code: connection, retryable: true`）、`RAG_CLOUD_CHAT_ENABLED=1` 時の `RAG_CLOUD_MODEL` 空文字を拒否
 
 - [x] rerank 失敗時に元スコアが 0 になるドキュメント違反を修正。フィルタ適用で結果が目減りする問題を修正（フィルタ指定時は候補を top_k×8・上限500 で取得し、フィルタ後に top_k へ絞る）

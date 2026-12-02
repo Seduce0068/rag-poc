@@ -840,6 +840,8 @@ $ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corp
 | `--checkpoint PATH` / `RAG_CHECKPOINT_PATH` | コレクション別 | チェックポイントの保存先 |
 | `--skip-unreadable` | 無効（fail-close） | 読めないファイル（非 UTF-8 等）を警告して飛ばす |
 
+`gen-qrels` も `--allow-external-corpus` を受け付けます。
+
 既定の除外ディレクトリは `.git` / `target` / `node_modules` / `__pycache__` / `.venv` / `venv` /
 `dist` / `build` / `.cache` / `vendor` / `.idea` / `.vscode`。`RAG_SCAN_EXCLUDE` はこれに**追加**する。
 
@@ -861,6 +863,23 @@ $ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corp
 
 チェックポイントは既定でコレクションごとに分かれる（`target/ingest-checkpoint-<collection>.json`）。
 既定コレクション `rag_poc_docs` だけは従来の `target/ingest-checkpoint.json` を使う。
+
+## qrels の下書き生成
+
+```console
+$ ragcore gen-qrels --corpus-dir ~/knowledge --allow-external-corpus \
+    --output qrels.json --auto-fill
+[gen-qrels] auto-fill: filled 1 simple_queries
+[gen-qrels] auto-fill: filled 11, left as-is 0
+wrote qrels.json with 11 heldout entries; auto-fill drafted query/expected for simple and heldout
+```
+
+`--auto-fill` はコーパスの見出しとファイル名から下書きを作ります（検索は使いません）。
+
+- `simple_queries` の `expected` は**ファイル名（拡張子なし）**。`expected` はヒットの source への部分一致なので、
+  本文の語ではなくファイル名を使う
+- `heldout_queries` の `id` は**相対パス**由来（`a/one.md` → `a-one`）。ベース名だけだと同名ファイルで衝突する
+- 生成した下書きは必ず目視で直すこと。そのままのスコアを成果として扱わない
 
 ## クラウド経路のエラー分類
 

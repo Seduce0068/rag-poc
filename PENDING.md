@@ -566,3 +566,15 @@ hits: 3        # 修正後
   1 リクエストの入力は最大 16 件。`embed_inner` は単一責任で、余分な分割は持たない
 - 「Retry-After とタイムアウトで総待機が長い」— 再試行は最大 4 試行・Retry-After 上限 60 秒で有界。
   対話用途では `RAG_CLOUD_TIMEOUT_SECS` で調整できる。reference に分類表と合わせて明記した
+
+### gen-qrels → evaluate の通し検証で見つけた 3 件
+
+新規ユーザーの主要経路（qrels を作って評価する）を実データで通した。
+
+| 問題 | 症状 | 対応 |
+| --- | --- | --- |
+| `gen-qrels` に `--allow-external-corpus` が無い | `ingest` では指定できるのに `gen-qrels` だけ環境変数必須で失敗 | フラグを追加（他サブコマンドと揃える） |
+| `--auto-fill` が simple_queries を埋めない | 生成直後の qrels で `evaluate` が必ず `placeholder` エラー | simple も下書きする（`expected` はファイル名＝source の部分一致） |
+| 生成された heldout の `id` が重複 | 同名ファイルがあると `heldout_queries[6].id is duplicated` で拒否 | `id` を相対パス由来（`a/one.md` → `a-one`）にし、衝突時は連番を付与 |
+
+修正後は `gen-qrels --auto-fill` → `evaluate` がそのまま通り、`keyword: recall 1.000, nDCG@10 0.769` を確認。

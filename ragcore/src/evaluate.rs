@@ -845,18 +845,24 @@ pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
         "expected": ["<FILL_TERM>"],
     });
     let mut seen = std::collections::HashSet::new();
+    // id は相対パスから作る。ベース名だけだと別ディレクトリの同名ファイルで衝突し、
+    // evaluate が `id is duplicated` で拒否してしまう。
+    let mut used_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let heldout: Vec<Value> = names
         .iter()
         .filter(|name| seen.insert((*name).clone()))
         .take(heldout_limit)
         .map(|name| {
-            let id = name
-                .rsplit('/')
-                .next()
-                .unwrap_or(name)
+            let base = name
                 .trim_end_matches(".md")
                 .trim_end_matches(".txt")
-                .to_string();
+                .replace('/', "-");
+            let mut id = base.clone();
+            let mut suffix = 2;
+            while !used_ids.insert(id.clone()) {
+                id = format!("{base}-{suffix}");
+                suffix += 1;
+            }
             json!({
                 "id": id,
                 "query": "<FILL_QUERY>",
@@ -1494,7 +1500,8 @@ mod tests {
         assert_eq!(skeleton["simple_queries"].as_array().unwrap().len(), 1);
         let heldout = skeleton["heldout_queries"].as_array().unwrap();
         assert_eq!(heldout.len(), 2);
-        assert_eq!(heldout[0]["id"], json!("one"));
+        // id は相対パス由来（同名ファイルで衝突しないようにする）。
+        assert_eq!(heldout[0]["id"], json!("a-one"));
         assert_eq!(heldout[0]["relevant_sources"], json!(["a/one.md"]));
     }
 
