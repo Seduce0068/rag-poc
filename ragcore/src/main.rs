@@ -1348,26 +1348,6 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             input,
         } => {
             apply_collection(&mut config, collection.as_deref());
-            if let Some(path) = &input {
-                // 再検索はしないが、保存済み hits への並べ替えは適用する（黙って無視しない）。
-                if !matches!(sort.as_str(), "score" | "modified" | "source") {
-                    return Err(format!(
-                        "unknown --sort '{sort}'; use score | modified | source"
-                    ));
-                }
-                if !matches!(order.as_str(), "asc" | "desc") {
-                    return Err(format!("unknown --order '{order}'; use asc | desc"));
-                }
-                let artifact = read_json_file(Path::new(path))?;
-                let hits: Vec<Value> = artifact["hits"].as_array().cloned().unwrap_or_default();
-                let sorted = sort_hits(hits, &sort, &order);
-                return rerender_saved(
-                    &artifact,
-                    effective_format_of(as_json, &format),
-                    &output,
-                    sorted,
-                );
-            }
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
                     "question is too long: {} chars (limit {}); shorten the question and retry",
@@ -1416,6 +1396,33 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             let effective_format = effective_format_of(as_json, &format);
             // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
             ensure_known_format(effective_format)?;
+            // 検索（バッチ）と再描画は排他。両方渡されたら黙って片方を無視しない。
+            if input.is_some() && questions_file.is_some() {
+                return Err(
+                    "--input and --questions-file cannot be used together; pick one mode"
+                        .to_string(),
+                );
+            }
+            if let Some(path) = &input {
+                // 再検索はしないが、保存済み hits への並べ替えは適用する（黙って無視しない）。
+                if !matches!(sort.as_str(), "score" | "modified" | "source") {
+                    return Err(format!(
+                        "unknown --sort '{sort}'; use score | modified | source"
+                    ));
+                }
+                if !matches!(order.as_str(), "asc" | "desc") {
+                    return Err(format!("unknown --order '{order}'; use asc | desc"));
+                }
+                let artifact = read_json_file(Path::new(path))?;
+                let hits: Vec<Value> = artifact["hits"].as_array().cloned().unwrap_or_default();
+                let sorted = sort_hits(hits, &sort, &order);
+                return rerender_saved(
+                    &artifact,
+                    effective_format_of(as_json, &format),
+                    &output,
+                    sorted,
+                );
+            }
             if let Some(path) = &questions_file {
                 // 一括実行は JSONL 固定。フィルタ・並べ替え・全モードは単一実行と同じ規則で適用する。
                 if effective_format != "jsonl" {

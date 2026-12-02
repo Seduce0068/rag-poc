@@ -339,6 +339,31 @@ fn query_input_applies_sort_to_json_output() {
 }
 
 #[test]
+fn query_rejects_input_with_questions_file() {
+    let dir = temp_dir("input-and-batch");
+    let artifact = dir.join("query.json");
+    std::fs::write(&artifact, r#"{"hits":[]}"#).expect("artifact");
+    let questions = dir.join("q.txt");
+    std::fs::write(&questions, "one\n").expect("questions");
+    let output = Command::new(bin())
+        .args([
+            "query",
+            "x",
+            "--input",
+            &artifact.to_string_lossy(),
+            "--questions-file",
+            &questions.to_string_lossy(),
+            "--format",
+            "jsonl",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used together"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn questions_file_requires_jsonl() {
     let dir = temp_dir("questions-file");
     let questions = dir.join("q.txt");
