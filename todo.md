@@ -29,14 +29,10 @@ status: draft
 - [ ] **cloud のリトライ実行経路にテストが無い** — 根拠 `ragcore/src/cloud.rs:941` / R3-TQ02 / 429/5xx の再試行・上限到達・回復判定が未検証
 - [ ] **依存更新の自動化（Dependabot 等）が無い** — 根拠 `ragcore/Cargo.toml:10` / R4-DP01 / lock 更新方針も CONTRIBUTING に無く、依存が静かに古くなる
 
-- [ ] **prune の scroll 打ち切りを fail-close に統一** — 根拠 `ragcore/src/ingest.rs:375` / R2-ER03 / recreate は Err、通常経路は警告して Ok のため stale が残り続ける
-- [ ] **checkpoint 書き込みを prune 成功後へ移す** — 根拠 `ragcore/src/ingest.rs:1068` / R2-DI03 / prune 失敗時に checkpoint だけ進み、幽霊ヒットが残る
-- [ ] **`validate()` でクラウド endpoint の完全検証を行う** — 根拠 `ragcore/src/config.rs:609` / R1-CF01 / `cloud_endpoint()` の remote 許可・資格情報検査を通らず、設定検証の fail-closed 性が弱い
 - [ ] **複数モードの JSON スキーマを docs に明記** — 根拠 `ragcore/src/main.rs:815` / R1-AP02 / 単一モードと別スキーマなのに未記載
 - [ ] **フラグ総則と opt-out の記述矛盾を解消** — 根拠 `docs/reference.md:263` / R1-CF02 / 「`1` のみ有効」と書きつつ opt-out は true/false を受理
 - [ ] **README 先頭の「最初のコマンド」に前提を明記** — 根拠 `README.md:16` / R5-DC02 / Qdrant・llama-server・`.env` が未準備だと失敗する
 - [ ] **`ragcore/README.md` のサブコマンド一覧を更新** — 根拠 `ragcore/README.md:22` / R5-DC03 / `doctor`・`gen-qrels`・`init` が無い
-- [ ] **`mask_error_message` に設定済みキー実値のマスクを追加** — 根拠 `ragcore/src/cloud.rs:496` / R3-AU01 / Bearer/sk-/URL/パスのみで任意文字列キーは対象外
 - [ ] **markdownlint-cli2 のバージョンを固定** — 根拠 `.pre-commit-config.yaml:16` / R4-CI02 / `npx -y` の未ピンで CI 再現性が下がる
 - [ ] **ローカルの脆弱性スキャン方針を決める** — 根拠 `.pre-commit-config.yaml:19` / R3-DE02 / cargo-audit は CI 委譲のみでローカルに無い
 - [ ] **ingest の `run()` 統合テストを追加** — 根拠 `ragcore/src/ingest.rs:1338` / R5-TS02 / 純粋関数は厚いが checkpoint/prune/昇格の接続が未検証
@@ -46,8 +42,6 @@ status: draft
 - [ ] **CLI テストの固定 `/tmp` パスを一時ディレクトリへ** — 根拠 `ragcore/tests/cli.rs:140` / R3-TQ01 / 並列実行や残骸で不安定になり得る（他テストは `temp_dir()` を使用）
 
 - [ ] **`--json` をサブコマンド横断でどう扱うか方針化** — 根拠 `ragcore/src/main.rs:60` / R1-AP03 / query だけが別名を持つ
-- [ ] **`RAG_CHAT_SESSION_ID` の検証を追加** — 根拠 `ragcore/src/config.rs:360` / R3-IV03 / 長さ・文字種・制御文字が未検証
-- [ ] **stdout 書き込み失敗を検知する** — 根拠 `ragcore/src/main.rs:6` / R4-OB02 / `outln!` が `writeln!` の結果を捨てている
 - [ ] **ingest 完了時の機械可読サマリ** — 根拠 `ragcore/src/ingest.rs:1189` / R4-OB03 / 経過時間や件数が構造化されていない
 - [ ] **`ci-smoke.sh` を mktemp + trap に** — 根拠 `scripts/ci-smoke.sh:18` / R4-CI05 / 固定 `/tmp` パスで後始末が無い
 - [ ] **`docs/reference.md` の役割を分割** — 根拠 `docs/reference.md:33` / R5-DC04 / アーカイブ資料と現行仕様の正本が同居
@@ -55,6 +49,8 @@ status: draft
 - [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
+
+- [x] prune 打ち切りを fail-close に、checkpoint を prune 成功後に書き込み、`validate()` でクラウド endpoint を完全検証、マスクにキー実値、`RAG_CHAT_SESSION_ID` 検証を追加（stdout 書き込みは既に `emit` が検査済みと確認）
 
 - [x] doctor が `__staging` 残骸を区別表示、未使用テスト別名 34 個を削除、Doctor/Init 分岐を統合、doc コメント修正、昇格検証を集合一致へ強化
 

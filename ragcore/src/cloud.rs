@@ -494,7 +494,17 @@ fn next_mask_hit(text: &str) -> Option<(usize, usize)> {
 /// エラー文言に埋め込まれうる Bearer トークン / `sk-` トークンを落とす簡易マスク。
 /// 実際の秘密情報はコードに置かない（テストもダミー文字列のみ）。
 pub fn mask_error_message(message: &str) -> String {
+    mask_error_message_with_key(message, None)
+}
+
+/// 設定済み API キーの実値も伏せる版（呼び出し側がキーを知っている場合に使う）。
+pub fn mask_error_message_with_key(message: &str, api_key: Option<&str>) -> String {
     let message = mask_urls_and_paths(message);
+    // 既知の秘密は完全一致で伏せる（Bearer/sk- のパターンに当たらない鍵もあるため）。
+    let message = match api_key {
+        Some(key) if key.len() >= 8 => message.replace(key, "<masked>"),
+        _ => message,
+    };
     let mut out = String::with_capacity(message.len());
     let mut rest = &message[..];
     while !rest.is_empty() {
@@ -1025,7 +1035,12 @@ impl CloudClient {
                 .header(chat_header_name(), session_id)
                 .json(&body)
                 .send()
-                .map_err(|_| mask_error_message("cloud chat request failed"));
+                .map_err(|_| {
+                    mask_error_message_with_key(
+                        "cloud chat request failed",
+                        Some(self.api_key.as_str()),
+                    )
+                });
 
             let response = match response {
                 Ok(response) => response,
@@ -1055,7 +1070,10 @@ impl CloudClient {
 
             let code = status.as_u16();
             if !RETRY_STATUSES.contains(&code) || failures >= RETRY_TOTAL {
-                return Err(mask_error_message(&format!("cloud chat HTTP {code}")));
+                return Err(mask_error_message_with_key(
+                    &format!("cloud chat HTTP {code}"),
+                    Some(self.api_key.as_str()),
+                ));
             }
             eprintln!("{}", retry_log_line(OP_CHAT, failures + 1, code));
             let delay = response
@@ -1447,6 +1465,20 @@ mod tests {
         assert_eq!(usage.last()["prompt_tokens"].as_f64(), Some(0.0));
         assert!(usage.last().get("billing_source").is_none());
         assert!(usage.last_raw().is_none());
+    }
+
+    #[test]
+    fn mask_error_message_with_key_redacts_configured_key() {
+        // パターンに当たらない任意文字列の鍵でも伏せる。
+        assert_eq!(
+            mask_error_message_with_key("failed with key Ab3dEf9hIj", Some("Ab3dEf9hIj")),
+            "failed with key <masked>"
+        );
+        // 短すぎる値は誤爆を避けて伏せない。
+        assert_eq!(
+            mask_error_message_with_key("tiny abc", Some("abc")),
+            "tiny abc"
+        );
     }
 
     #[test]

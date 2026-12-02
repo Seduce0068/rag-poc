@@ -390,8 +390,11 @@ pub fn prunable_point_ids(existing: &[u64], current: &HashSet<u64>) -> Vec<u64> 
 fn prune_stale_points(original: &QdrantClient, current_ids: &HashSet<u64>) -> Result<(), String> {
     let scanned = original.scroll_all()?;
     if scanned.truncated {
-        eprintln!("[ingest] prune skipped: collection listing was truncated");
-        return Ok(());
+        // 全体像が掴めないまま削除すると取りこぼすため、成功扱いにせず中断する。
+        return Err(
+            "prune aborted: the collection listing was truncated; re-run or set RAG_INGEST_PRUNE=0 to skip pruning"
+                .to_string(),
+        );
     }
     let existing: Vec<u64> = scanned
         .points
@@ -935,17 +938,18 @@ pub fn run_with_checkpoint(
             upserted += batch.len();
             eprintln!("[ingest] upserted {upserted}/{upsert_total}");
         }
+        if config.ingest_prune {
+            prune_stale_points(&original, &current_ids)?;
+        } else {
+            eprintln!("[ingest] prune disabled (RAG_INGEST_PRUNE=0)");
+        }
+        // prune が成功してからチェックポイントを進める（失敗時に幽霊ヒットを残さない）。
         if checkpoint_enabled {
             let path = checkpoint_path.expect("checkpoint path is required when enabled");
             if let Err(err) = write_checkpoint_atomic(path, &updated_keys) {
                 // チェックポイントは最適化なので、書き込み失敗で ingest は止めない。
                 eprintln!("[ingest] checkpoint write skipped: {err}");
             }
-        }
-        if config.ingest_prune {
-            prune_stale_points(&original, &current_ids)?;
-        } else {
-            eprintln!("[ingest] prune disabled (RAG_INGEST_PRUNE=0)");
         }
         eprintln!("[ingest] done: {} points", total);
         return Ok(());

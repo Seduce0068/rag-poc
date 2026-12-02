@@ -510,6 +510,18 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        // セッション ID はヘッダに載るため、長さと文字種を制限する（制御文字・空白を拒否）。
+        if self.chat_session_id.is_empty()
+            || self.chat_session_id.len() > 64
+            || !self
+                .chat_session_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
+        {
+            return Err(
+                "RAG_CHAT_SESSION_ID must be 1-64 characters of [A-Za-z0-9._-]".to_string(),
+            );
+        }
         if let Ok(value) = env::var("RAG_PRESET") {
             let trimmed = value.trim();
             if !trimmed.is_empty() && preset_defaults(trimmed).is_none() {
@@ -627,6 +639,9 @@ impl Config {
                     .to_string(),
             );
         }
+        // 実際の利用時と同じ endpoint 検証（remote 許可・許可ホスト・資格情報）を通す。
+        // ここを通さないと、設定検証を通過した後に初めて失敗する構成が残る。
+        self.cloud_endpoint()?;
         if self.cloud.embed_model.trim().is_empty() {
             return Err("RAG_CLOUD_EMBED_MODEL must be set explicitly".to_string());
         }
@@ -740,6 +755,8 @@ mod tests {
     fn cloud_requires_explicit_model_dimension_and_key() {
         let mut config = base();
         config.cloud.enabled = true;
+        config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
         assert!(config.validate().is_err());
 
         config.cloud.embed_model = "text-embedding-3-small".to_string();
@@ -754,6 +771,8 @@ mod tests {
     fn dimension_mismatch_message_names_both_values() {
         let mut config = base();
         config.cloud.enabled = true;
+        config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
         config.cloud.embed_model = "text-embedding-3-small".to_string();
         config.cloud.api_key = Some("dummy-test-key".to_string());
         config.vector_size = 512;
@@ -768,6 +787,8 @@ mod tests {
     fn unknown_cloud_model_requires_explicit_dimension() {
         let mut config = base();
         config.cloud.enabled = true;
+        config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
         config.cloud.embed_model = "custom-model".to_string();
         config.cloud.api_key = Some("dummy-test-key".to_string());
         config.vector_size = 512;
@@ -830,6 +851,21 @@ mod tests {
     }
 
     #[test]
+    fn chat_session_id_is_validated() {
+        let mut config = base();
+        for bad in ["", "with space", "semi;colon", "日本語"] {
+            config.chat_session_id = bad.to_string();
+            assert!(config.validate().is_err(), "should reject {bad:?}");
+        }
+        config.chat_session_id = "ragcore-session_1.2".to_string();
+        assert!(config.validate().is_ok());
+
+        let mut too_long = base();
+        too_long.chat_session_id = "a".repeat(65);
+        assert!(too_long.validate().is_err());
+    }
+
+    #[test]
     fn top_k_is_capped() {
         let mut config = base();
         config.top_k = 1000;
@@ -867,6 +903,7 @@ mod tests {
         assert!(config.validate().is_err());
 
         config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
         assert!(config.validate().is_err());
 
         config.allowed_endpoint_hosts = vec!["example.invalid:8090".to_string()];
@@ -996,6 +1033,7 @@ mod tests {
         assert!(config.qdrant_endpoint().is_err());
 
         config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
         config.allowed_endpoint_hosts = vec![
             "example.invalid:8090".to_string(),
             "example.invalid:6333".to_string(),
@@ -1234,6 +1272,8 @@ mod tests {
     fn cloud_enabled_requires_non_empty_embed_model() {
         let mut config = base();
         config.cloud.enabled = true;
+        config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
         config.cloud.embed_model = "   ".to_string();
         config.cloud.api_key = Some("dummy".to_string());
         let err = config.validate().unwrap_err();
