@@ -239,3 +239,16 @@ end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `
 - `npx -y markdownlint-cli2@0.18.1`（README・CONTRIBUTING・SECURITY・PENDING・todo・docs）
 
 ローカルでは `bash scripts/ci-smoke.sh` と `bash scripts/audit.sh` を回す。
+
+## 計測記録: キーワード検索（2026-12-02）
+
+`query --mode keyword` は Qdrant の全 point を scroll してから本文を小文字化して照合する。
+改善要否を判断するため、release ビルドで実測した（コレクション `rag_poc_docs`、81 points）。
+
+| 条件 | 10 回の実測 |
+| --- | --- |
+| `query "セキュリティ" --mode keyword --no-answer` | 0.00〜0.02 秒（中央値 0.01 秒） |
+
+**判断**: 現状の規模では全件走査がボトルネックになっていない。改善（Qdrant の全文検索や
+正規化済みフィールドの利用）は、ポイント数が数千を超えて遅延が観測されてから着手する。
+dense / hybrid は llama-server かクラウド埋め込みが必要なため、この環境では未測定。

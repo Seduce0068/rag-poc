@@ -23,13 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **キーワード検索の全件走査を計測してから改善** — 根拠 `ragcore/src/query.rs:107` / CY4-A1 / 全 point scroll + 毎回 lowercase。まず計測
-- [ ] **`compare` で query 成果物のヒット差分** — 根拠 `ragcore/src/main.rs:779` / CY4-B3 / 検索条件変更の前後比較ができない
-- [ ] **`gen-qrels --auto-fill`** — 根拠 `ragcore/src/main.rs:219` / CY4-B5 / qrels の下書きが手作業
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] `compare` が query 成果物のヒット差分（added/removed/moved/scored）を出せるようにし、`gen-qrels --auto-fill` を追加。キーワード検索は 81 points で 0.00〜0.02 秒と計測し、改善は保留と判断（PENDING に記録）
 
 - [x] `query --questions-file`（1 行 1 質問の一括検索。JSONL に `question` を付与）
 

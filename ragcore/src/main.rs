@@ -184,6 +184,9 @@ enum Command {
         /// 既存ファイルを上書きする
         #[arg(long)]
         force: bool,
+        /// コーパスから query と expected の下書きを埋める
+        #[arg(long)]
+        auto_fill: bool,
     },
     /// 解決済みの実効設定を表示する（秘密値は伏せる）
     Config {
@@ -236,12 +239,50 @@ pub fn preset_env(preset: &str) -> Result<String, String> {
     Ok(body.to_string())
 }
 
+/// heldout の下書きをコーパスから埋める。query は見出し、expected は最初の語を使う。
+fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path) {
+    let Some(entries) = skeleton["heldout_queries"].as_array_mut() else {
+        return;
+    };
+    for entry in entries {
+        let Some(source) = entry["relevant_sources"][0].as_str().map(str::to_string) else {
+            continue;
+        };
+        let path = root.join(&source);
+        let Ok(body) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        // 見出し行（# で始まる）を query 候補にし、無ければ先頭行を使う。
+        let heading = body
+            .lines()
+            .find(|line| line.trim_start().starts_with('#'))
+            .map(|line| line.trim_start_matches('#').trim().to_string())
+            .filter(|line| !line.is_empty());
+        if let Some(heading) = heading {
+            entry["query"] = json!(heading);
+        }
+        // expected は見出しから作れないため、本文の最頻出ではない先頭の内容語を 1 つ選ぶ。
+        if let Some(term) = body
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .flat_map(|line| line.split_whitespace())
+            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+            .find(|word| word.chars().count() >= 2)
+            .map(str::to_string)
+        {
+            entry["expected"] = json!([term]);
+            entry["auto_filled"] = json!(true);
+        }
+    }
+}
+
 /// qrels のスケルトンを書き出す。
 fn run_gen_qrels(
     config: &ragcore::config::Config,
     output: &str,
     heldout_limit: usize,
     force: bool,
+    auto_fill: bool,
 ) -> Result<(), String> {
     if heldout_limit == 0 {
         return Err("--heldout-limit must be positive".to_string());
@@ -265,7 +306,11 @@ fn run_gen_qrels(
     if names.is_empty() {
         return Err("corpus has no Markdown files; refusing to write an empty qrels".to_string());
     }
-    let skeleton = ragcore::evaluate::qrels_skeleton(&names, heldout_limit);
+    let mut skeleton = ragcore::evaluate::qrels_skeleton(&names, heldout_limit);
+    if auto_fill {
+        // コーパスだけから下書きを作る（検索は使わない）。人手確認が前提である旨は出力に残す。
+        fill_qrels_from_corpus(&mut skeleton, &root);
+    }
     let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
     std::fs::write(path, format!("{text}\n")).map_err(|_| format!("failed to write {output}"))?;
     println!(
@@ -812,6 +857,10 @@ fn run_compare(
     }
     let left = read_json_file(Path::new(left_path))?;
     let right = read_json_file(Path::new(right_path))?;
+    // query 成果物（hits を持つ）なら、指標ではなくヒットの差分を出す。
+    if left.get("hits").is_some() || right.get("hits").is_some() {
+        return compare_hits(&left, &right, format, output);
+    }
     let rows = compare_artifacts(&left, &right);
     let out = match format {
         "json" => {
@@ -871,6 +920,126 @@ fn run_compare(
             -max_ndcg_drop.abs()
         ));
     }
+    Ok(())
+}
+
+/// 2 つの query 成果物のヒット差分（追加・削除・順位変化・スコア変化）を出す。
+fn compare_hits(
+    left: &Value,
+    right: &Value,
+    format: &str,
+    output: &Option<String>,
+) -> Result<(), String> {
+    let left_hits = left["hits"].as_array().cloned().unwrap_or_default();
+    let right_hits = right["hits"].as_array().cloned().unwrap_or_default();
+    // point id があればそれで同一性を判定し、無ければ source で代用する。
+    let key = |hit: &Value| -> String {
+        match &hit["id"] {
+            Value::Null => hit["source"].as_str().unwrap_or("").to_string(),
+            other => other.to_string().trim_matches('"').to_string(),
+        }
+    };
+    let mut left_pos: std::collections::HashMap<String, (usize, f64)> =
+        std::collections::HashMap::new();
+    for (index, hit) in left_hits.iter().enumerate() {
+        left_pos.insert(key(hit), (index, hit["score"].as_f64().unwrap_or(0.0)));
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    for (index, hit) in right_hits.iter().enumerate() {
+        let id = key(hit);
+        let score = hit["score"].as_f64().unwrap_or(0.0);
+        match left_pos.remove(&id) {
+            Some((old_index, old_score)) => {
+                if old_index != index || (score - old_score).abs() > 1e-9 {
+                    rows.push(json!({
+                        "change": if old_index != index { "moved" } else { "scored" },
+                        "id": id,
+                        "source": hit["source"],
+                        "left_rank": old_index + 1,
+                        "right_rank": index + 1,
+                        "left_score": old_score,
+                        "right_score": score,
+                    }));
+                }
+            }
+            None => rows.push(json!({
+                "change": "added",
+                "id": id,
+                "source": hit["source"],
+                "right_rank": index + 1,
+                "right_score": score,
+            })),
+        }
+    }
+    for (id, (old_index, old_score)) in left_pos {
+        rows.push(json!({
+            "change": "removed",
+            "id": id,
+            "left_rank": old_index + 1,
+            "left_score": old_score,
+        }));
+    }
+    let out = match format {
+        "json" => serde_json::to_string_pretty(&json!({ "rows": rows }))
+            .map_err(|error| error.to_string())?,
+        "csv" => {
+            let mut body =
+                String::from("change,id,source,left_rank,right_rank,left_score,right_score\n");
+            for row in &rows {
+                body.push_str(&format!(
+                    "{},{},{},{},{},{},{}\n",
+                    csv_field(row["change"].as_str().unwrap_or("")),
+                    csv_field(row["id"].as_str().unwrap_or("")),
+                    csv_field(row["source"].as_str().unwrap_or("")),
+                    row["left_rank"]
+                        .as_u64()
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                    row["right_rank"]
+                        .as_u64()
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                    row["left_score"]
+                        .as_f64()
+                        .map(|v| format!("{v:.6}"))
+                        .unwrap_or_default(),
+                    row["right_score"]
+                        .as_f64()
+                        .map(|v| format!("{v:.6}"))
+                        .unwrap_or_default(),
+                ));
+            }
+            body
+        }
+        _ => {
+            let mut text = String::new();
+            for row in &rows {
+                text.push_str(&format!(
+                    "{}: {} (rank {} -> {}, score {} -> {})\n",
+                    row["change"].as_str().unwrap_or("-"),
+                    row["source"].as_str().unwrap_or("-"),
+                    row["left_rank"]
+                        .as_u64()
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    row["right_rank"]
+                        .as_u64()
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    row["left_score"]
+                        .as_f64()
+                        .map(|v| format!("{v:.4}"))
+                        .unwrap_or_else(|| "-".to_string()),
+                    row["right_score"]
+                        .as_f64()
+                        .map(|v| format!("{v:.4}"))
+                        .unwrap_or_else(|| "-".to_string()),
+                ));
+            }
+            text
+        }
+    };
+    emit(&out, output)?;
     Ok(())
 }
 
@@ -1486,11 +1655,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             output,
             heldout_limit,
             force,
+            auto_fill,
         } => {
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
             }
-            run_gen_qrels(&config, &output, heldout_limit, force)
+            run_gen_qrels(&config, &output, heldout_limit, force, auto_fill)
         }
         Command::Evaluate {
             collection,

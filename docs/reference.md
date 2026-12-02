@@ -202,6 +202,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--output PATH` | 必須の出力先 |
 | `--heldout-limit N` | 生成する heldout エントリの上限（既定 20） |
 | `--force` | 既存ファイルを上書きする |
+| `--auto-fill` | コーパスから query（見出し）と expected（本文の語）の下書きを埋める。人手確認前提 |
 
 `init`:
 
@@ -224,6 +225,9 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--output PATH` | 結果をファイルにも書き出す |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`）。超えると終了コード 1 |
 | `--max-ndcg-drop F` | 許容する nDCG@10 低下幅（既定 `0.05`）。超えると終了コード 1 |
+
+入力が `query --output` の成果物（`hits` を持つ JSON）の場合は、指標ではなくヒット差分
+（`added` / `removed` / `moved` / `scored`）を出し、閾値判定は行わない。
 
 `config`:
 
