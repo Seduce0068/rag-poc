@@ -270,3 +270,21 @@ dense / hybrid は llama-server かクラウド埋め込みが必要なため、
 それ以上を要求しており、**1.85 ではビルドできなかった**。`rust-toolchain.toml` を追加して検証した結果、
 1.88 で `cargo build` / `cargo test` / `cargo clippy -D warnings` が通ることを確認したため、
 `rust-version` と `rust-toolchain.toml` を 1.88 に揃えた。CI の `msrv` ジョブで継続検証する。
+
+## 実コーパスでの検証（2026-12-03）
+
+`~/knowledge`（186 ファイル / md 11 件）と `~/references`（246,911 ファイル / md 21,070 件 / 8.4 GB）で
+`ingest --dry-run` を実行した記録。
+
+| 対象 | 結果 |
+| --- | --- |
+| `~/knowledge` | 11 ファイル → 88 チャンク。実 Qdrant（スタブ埋め込み）へ投入し、2 回目は `embed=0 skipped=88` で差分が効くことを確認 |
+| `~/references` | 上限を `RAG_SCAN_MAX_FILES=30000` / `RAG_SCAN_MAX_DEPTH=32` に上げて **25,308 ファイル → 432,139 チャンク**。読めない 21 件は `--skip-unreadable` でスキップ |
+
+この検証で見つけて直したもの:
+
+- `--dry-run` が新規コレクションで 404 になっていた（初回投入前の確認ができない）
+- 1 件の非 UTF-8 ファイルで全体が失敗し、どのファイルか分からなかった（パス表示 + `--skip-unreadable`）
+- `run_with_options` 経由だと checkpoint が常に無効になっていた（差分投入が効かない）
+
+深さ 16 では `~/references` 内の `tools/playwright/...`（17 階層）に届かないため、`RAG_SCAN_MAX_DEPTH` が必要。

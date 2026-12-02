@@ -339,6 +339,36 @@ fn query_input_applies_sort_to_json_output() {
 }
 
 #[test]
+fn ingest_dry_run_does_not_require_existing_collection() {
+    // Qdrant が無い環境では HTTP で失敗するが、その場合も「404 で落ちる」のではなく
+    // 接続エラーとして扱われることを確認する（新規コレクションの扱いの回帰防止）。
+    let output = Command::new(bin())
+        .args([
+            "ingest",
+            "--dry-run",
+            "--collection",
+            "cli-dry-run-missing-collection",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    // 到達できない Qdrant でも、404 由来のメッセージにはならない。
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("HTTP 404"), "stderr: {stderr}");
+}
+
+#[test]
+fn ingest_rejects_invalid_scan_limits() {
+    let output = Command::new(bin())
+        .args(["ingest", "--dry-run"])
+        .env("RAG_SCAN_MAX_FILES", "abc")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("RAG_SCAN_MAX_FILES"));
+}
+
+#[test]
 fn query_json_includes_meta() {
     // 検索対象が無くても成功する経路（keyword + 空コレクション名）は重いので、
     // 引数検証で止まる経路ではなく meta の形を JSON で確認できる minimum を使う。

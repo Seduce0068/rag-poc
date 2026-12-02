@@ -596,6 +596,14 @@ fn file_type_error(count: usize) -> String {
     format!("ファイル種別の判定に失敗しました（{count} 件）")
 }
 
+/// エラー表示用にコーパスからの相対パスを返す（絶対パスを出さない）。
+fn display_relative(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 fn read_file_error(count: usize) -> String {
     format!(
         "ファイルの読み取りに失敗しました（{count} 件）: 権限と文字コード（UTF-8）を確認し、該当ファイルを直してから再実行してください"
@@ -1255,6 +1263,8 @@ pub struct IngestOptions<'a> {
     pub allow_empty: bool,
     pub summary_path: Option<&'a Path>,
     pub dry_run: bool,
+    /// 読めないファイル（非 UTF-8 等）を警告して飛ばす（既定は fail-close）。
+    pub skip_unreadable: bool,
 }
 
 /// オプション構造体を受け取る入口。
@@ -1263,15 +1273,23 @@ pub fn run_with_options(
     corpus_dir: &Path,
     options: IngestOptions<'_>,
 ) -> Result<(), String> {
+    // 明示指定が無ければ既定の（コレクション別）パスを使う。
+    // ここで補わないと、CLI からは checkpoint が常に無効になる。
+    let checkpoint = options.checkpoint_path.map(Path::to_path_buf).or_else(|| {
+        config
+            .ingest_checkpoint
+            .then(|| checkpoint_path_for(&config.collection))
+    });
     run_with_summary_inner(
         config,
         corpus_dir,
         options.recreate,
         options.yes,
-        options.checkpoint_path,
+        checkpoint.as_deref(),
         options.allow_empty,
         options.summary_path,
         options.dry_run,
+        options.skip_unreadable,
     )
 }
 
@@ -1295,6 +1313,7 @@ pub fn run_with_summary(
         allow_empty,
         summary_path,
         false,
+        false,
     )
 }
 
@@ -1308,6 +1327,7 @@ fn run_with_summary_inner(
     allow_empty: bool,
     summary_path: Option<&Path>,
     dry_run: bool,
+    skip_unreadable: bool,
 ) -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut pruned_total = 0usize;
@@ -1328,13 +1348,24 @@ fn run_with_summary_inner(
     // 失敗した場合は collection 変更も埋め込みも行わない。
     let files = collect_markdown(&corpus_dir)?;
     let mut points = Vec::new();
+    let mut skipped_unreadable = 0usize;
     for path in &files {
-        points.extend(iter_chunks(
-            path,
-            &corpus_dir,
-            config.chunk_size,
-            config.chunk_overlap,
-        )?);
+        // どのファイルで失敗したか分からないと、数万件のコーパスでは復旧できない。
+        match iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap) {
+            Ok(chunks) => points.extend(chunks),
+            Err(error) => {
+                let name = display_relative(path, &corpus_dir);
+                if skip_unreadable {
+                    skipped_unreadable += 1;
+                    eprintln!("[ingest] skipped {name}: {error}");
+                } else {
+                    return Err(format!("{error} [{name}]"));
+                }
+            }
+        }
+    }
+    if skipped_unreadable > 0 {
+        eprintln!("[ingest] skipped {skipped_unreadable} unreadable files");
     }
     // 見出しのみのセクションは旧 Python 契約で空チャンクを保持するが、
     // クラウド埋め込み API は空入力を 400 で拒否する（ローカルは許容）。
@@ -1424,6 +1455,22 @@ fn run_with_summary_inner(
     if dry_run {
         // 埋め込み API も Qdrant 書き込みも行わず、対象件数だけを返す。
         let pruned = if config.ingest_prune {
+            // コレクションが無い（初回投入前）のは正常。scroll せず 0 件とする。
+            if !original.collection_exists()? {
+                write_run_summary(
+                    summary_path,
+                    &config.collection,
+                    total,
+                    total,
+                    recreate,
+                    started.elapsed(),
+                )?;
+                eprintln!(
+                    "[ingest] dry-run: chunks={total} to_embed={} skipped={skipped} to_prune=0 (collection does not exist yet; no changes made)",
+                    embedded.len()
+                );
+                return Ok(());
+            }
             let scanned = original.scroll_all()?;
             if scanned.truncated {
                 return Err(

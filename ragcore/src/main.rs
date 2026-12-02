@@ -66,6 +66,9 @@ enum Command {
         /// チェックポイントの保存先を明示する（既定は target/ingest-checkpoint.json）
         #[arg(long)]
         checkpoint: Option<String>,
+        /// 読めないファイル（非 UTF-8 等）を警告して飛ばす（既定は全体を失敗させる）
+        #[arg(long)]
+        skip_unreadable: bool,
     },
     /// 質問して検索結果を返す
     Query {
@@ -1339,6 +1342,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             dry_run,
             allow_external_corpus,
             checkpoint,
+            skip_unreadable,
         } => {
             // --recreate 前提のフラグを単独で渡されたら、効果が無いことを知らせる。
             if !recreate && (yes || allow_empty) {
@@ -1365,6 +1369,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     allow_empty,
                     summary_path: summary.as_deref().map(std::path::Path::new),
                     dry_run,
+                    skip_unreadable,
                 },
             )
         }

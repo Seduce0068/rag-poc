@@ -819,11 +819,14 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 | `RAG_SCAN_MAX_DEPTH` | `16` | 走査する深さの上限（1〜64） |
 | `RAG_SCAN_EXCLUDE` | なし | 追加で除外するディレクトリ名（カンマ区切り） |
 | `--checkpoint PATH` / `RAG_CHECKPOINT_PATH` | コレクション別 | チェックポイントの保存先 |
+| `--skip-unreadable` | 無効（fail-close） | 読めないファイル（非 UTF-8 等）を警告して飛ばす |
 
 既定の除外ディレクトリは `.git` / `target` / `node_modules` / `__pycache__` / `.venv` / `venv` /
 `dist` / `build` / `.cache` / `vendor` / `.idea` / `.vscode`。`RAG_SCAN_EXCLUDE` はこれに**追加**する。
 
-走査中は 1000 件ごとに `[ingest] scanned N files...` を stderr に出す。上限に達した場合は
+走査中は 1000 件ごとに `[ingest] scanned N files...` を stderr に出す。
+読めないファイルがあると既定では全体が失敗する（どのファイルかをエラーに含む）。`--skip-unreadable` を
+付けると警告して続行し、末尾に `skipped N unreadable files` を出す。上限に達した場合は
 どの上限かと引き上げ方（環境変数名）をエラーに含める。
 
 チェックポイントは既定でコレクションごとに分かれる（`target/ingest-checkpoint-<collection>.json`）。

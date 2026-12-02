@@ -23,9 +23,14 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`ingest --dry-run` の chunk 数が多すぎる件の把握** — 根拠 `ragcore/src/ingest.rs:1390` / R14 / 25,308 ファイルで 432,139 チャンク（約 17/ファイル）。チャンク方針の見直し検討
+- [ ] **大量チャンク時の埋め込みコスト見積り表示** — 根拠 `ragcore/src/ingest.rs:1440` / R14 / dry-run に推定リクエスト数・所要時間の目安が無い
+
 ### 優先度: 低
 
 ## 完了
+
+- [x] 実コーパス検証（`~/knowledge` / `~/references`）で 3 件のバグを修正: 新規コレクションでの `--dry-run` 404、読めないファイルで全体失敗（パス表示 + `--skip-unreadable`）、`run_with_options` 経由で checkpoint が無効化され差分が効かない
 
 - [x] 大規模コーパス対応: 走査上限を `RAG_SCAN_MAX_FILES`/`RAG_SCAN_MAX_DEPTH` で設定可能に、除外ディレクトリを拡充し `RAG_SCAN_EXCLUDE` で追加、`ingest --allow-external-corpus` / `--checkpoint`、走査フェーズの 1000 件ごとの進捗、チェックポイントをコレクション別に
 
