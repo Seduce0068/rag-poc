@@ -537,6 +537,8 @@ fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
 /// 複数モードの比較出力。`--format` は単一モードと同じ 6 種を受け付ける。
 struct MultiModeRequest<'a> {
     question: &'a str,
+    sort: &'a str,
+    order: &'a str,
     modes: &'a [String],
     k: usize,
     format: &'a str,
@@ -557,17 +559,22 @@ fn run_multi_mode(
         no_answer,
         filters,
         output,
+        sort,
+        order,
     } = request;
     ensure_known_format(format)?;
     let mut sections = Vec::new();
     let mut first_hits: Option<Vec<Value>> = None;
     for mode in modes {
         let result = ragcore::query::search(config, question, mode, k)?;
+        let before = result.hits.clone();
         let hits: Vec<Value> = result
             .hits
             .into_iter()
             .filter(|hit| filters.matches(hit))
             .collect();
+        warn_missing_metadata(&before, &filters, hits.len());
+        let hits = sort_hits(hits, sort, order);
         if first_hits.is_none() {
             first_hits = Some(hits.clone());
         }
@@ -829,26 +836,45 @@ fn artifact_rates(
             rates.entry(mode.clone()).or_insert((None, None)).1 = value.as_f64();
         }
     }
-    // summary が無い成果物でも per-query 行から拾えるようにする。
-    for (set, rows) in [
-        ("results", artifact["results"].as_array()),
-        ("heldout", artifact["heldout"]["results"].as_array()),
-    ] {
-        let Some(rows) = rows else { continue };
+    // summary が無い（または欠損）成果物でも per-query 行から平均で補う。
+    // 先頭 1 件を採用するとモード全体の率とずれるため、必ず平均を取る。
+    use std::collections::BTreeMap as Map;
+    let mut recall_sums: Map<String, (f64, usize)> = Map::new();
+    let mut ndcg_sums: Map<String, (f64, usize)> = Map::new();
+    if let Some(rows) = artifact["results"].as_array() {
         for row in rows {
             let Some(mode) = row["mode"].as_str() else {
                 continue;
             };
-            let entry = rates.entry(mode.to_string()).or_insert((None, None));
-            if set == "results" {
-                if entry.0.is_none() {
-                    entry.0 = row["recall"]
-                        .as_bool()
-                        .map(|value| if value { 1.0 } else { 0.0 });
-                }
-            } else if entry.1.is_none() {
-                entry.1 = row["ndcg_at"]["10"].as_f64();
+            if let Some(value) = row["recall"].as_bool() {
+                let entry = recall_sums.entry(mode.to_string()).or_insert((0.0, 0));
+                entry.0 += if value { 1.0 } else { 0.0 };
+                entry.1 += 1;
             }
+        }
+    }
+    if let Some(rows) = artifact["heldout"]["results"].as_array() {
+        for row in rows {
+            let Some(mode) = row["mode"].as_str() else {
+                continue;
+            };
+            if let Some(value) = row["ndcg_at"]["10"].as_f64() {
+                let entry = ndcg_sums.entry(mode.to_string()).or_insert((0.0, 0));
+                entry.0 += value;
+                entry.1 += 1;
+            }
+        }
+    }
+    for (mode, (sum, count)) in recall_sums {
+        let entry = rates.entry(mode).or_insert((None, None));
+        if entry.0.is_none() && count > 0 {
+            entry.0 = Some(sum / count as f64);
+        }
+    }
+    for (mode, (sum, count)) in ndcg_sums {
+        let entry = rates.entry(mode).or_insert((None, None));
+        if entry.1.is_none() && count > 0 {
+            entry.1 = Some(sum / count as f64);
         }
     }
     rates
@@ -1048,6 +1074,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 };
                 let request = MultiModeRequest {
                     question: &question,
+                    sort: &sort,
+                    order: &order,
                     modes: &modes,
                     k,
                     format: effective_format,
@@ -1551,6 +1579,26 @@ mod init_tests {
         assert!(err.contains("dense"));
         assert!(super::compare_ndcg(&current, &baseline, 0.9).is_ok());
         assert!(super::compare_ndcg(&current, &baseline, 2.0).is_err());
+    }
+
+    #[test]
+    fn compare_artifacts_errors_on_incomparable_input() {
+        let left = json!({"something": 1});
+        let right = json!({"other": 2});
+        assert!(super::compare_artifacts(&left, &right).is_empty());
+    }
+
+    #[test]
+    fn artifact_rates_averages_per_query_fallback() {
+        let artifact = json!({
+            "results": [
+                {"mode": "dense", "recall": true},
+                {"mode": "dense", "recall": false},
+            ]
+        });
+        let rates = super::artifact_rates(&artifact);
+        let (recall, _) = rates.get("dense").copied().expect("dense");
+        assert_eq!(recall, Some(0.5), "must average, not take the first row");
     }
 
     #[test]

@@ -170,6 +170,11 @@ $B query '質問' --mode dense,hybrid --json      # モード比較
 $B gen-qrels --corpus-dir DIR --output qrels.json
 $B evaluate --qrels qrels.json --output eval-results.json
 $B evaluate --qrels qrels.json --output now.json --baseline eval-results.json
+$B compare --left eval-results.json --right now.json   # モード別の差分
+
+# 運用（件数・状態・実行サマリ）
+$B stats
+$B ingest --summary run.json
 ```
 
 出力形式は `text` / `json` / `jsonl` / `markdown` / `csv` / `tsv`。詳細は

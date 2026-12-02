@@ -28,6 +28,8 @@ ragcore evaluate   # qrels に対する recall / nDCG の測定
 ragcore doctor     # 設定・接続・コレクションの診断
 ragcore init       # プリセットから .env を作る
 ragcore gen-qrels  # qrels の雛形を生成する
+ragcore compare    # 2 つの評価結果をモード別に比較する
+ragcore stats      # コレクションの件数・状態を表示する
 ```
 
 ## op 一覧

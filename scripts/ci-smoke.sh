@@ -20,7 +20,7 @@ cargo build --manifest-path ragcore/Cargo.toml --locked
 cargo test --manifest-path ragcore/Cargo.toml --locked
 
 "$BIN" --help
-for sub in ingest query evaluate doctor init gen-qrels; do
+for sub in ingest query evaluate doctor init gen-qrels compare stats; do
   "$BIN" "$sub" --help >/dev/null
 done
 
