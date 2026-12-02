@@ -254,6 +254,12 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
 引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。
 
+## 性能測定
+
+`bash scripts/bench-scale.sh <corpus-dir>` で `ingest --dry-run` の所要時間と最大メモリを測れる
+（release ビルドが必要）。大きな変更を入れたら `~/references` のような実コーパスで再測定し、
+`PENDING.md` の表を更新する。
+
 ## ドキュメントと実装のドリフト防止
 
 `docs/reference.md` の「hits スキーマ」に書いた `query --format json` のトップレベルキーは、
