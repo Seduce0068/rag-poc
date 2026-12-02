@@ -247,7 +247,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--format FMT` | `text`（既定）/ `json`。コレクション名・`points_count`・`status`・`vector_size` と設定値の一致を表示 |
 | `--output PATH` | 結果をファイルにも書き出す |
 
-`doctor`:
+`doctor`（`--format` の既定は **`json`**。他コマンドは `text` 既定なので注意）:
 
 | オプション | 動作 |
 | --- | --- |

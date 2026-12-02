@@ -251,3 +251,15 @@ end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `
 **判断**: 現状の規模では全件走査がボトルネックになっていない。改善（Qdrant の全文検索や
 正規化済みフィールドの利用）は、ポイント数が数千を超えて遅延が観測されてから着手する。
 dense / hybrid は llama-server かクラウド埋め込みが必要なため、この環境では未測定。
+
+## 評価スナップショットの位置づけ（2026-12-03 時点）
+
+リポジトリ直下の `eval-results-*.json` は、どの評価が「正」かを明示するため次のように扱う。
+
+| 区分 | ファイル | 用途 |
+| --- | --- | --- |
+| 正（CI が参照） | `eval-results-baseline.json`、`eval-results-ruri-subset.json` | `check_eval_results` の対象。更新時は理由をコミットメッセージに書く |
+| 比較用 | `eval-results-other-domain.json`、`eval-results-alt.json` | ドメイン違い・設定違いの比較 |
+| 記録（cloud/ruri 系） | `eval-results-cloud-*.json`、`eval-results-ruri-full.json` | 過去の計測記録。再生成は `evaluate` で行う |
+
+新しいスナップショットを増やすときは、(1) 命名を `eval-results-<目的>.json` に揃える、(2) 何を測ったかをコミットメッセージに書く、(3) CI の正は増やさない、を守る。

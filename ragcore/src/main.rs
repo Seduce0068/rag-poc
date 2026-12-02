@@ -152,7 +152,7 @@ enum Command {
         /// qrels ファイルも検証する
         #[arg(long)]
         qrels: Option<String>,
-        /// 出力形式: json（既定）/ text
+        /// 出力形式: json（既定）/ text（他コマンドは text 既定）
         #[arg(long, default_value = "json")]
         format: String,
     },
