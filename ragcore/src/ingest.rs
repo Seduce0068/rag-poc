@@ -1469,6 +1469,93 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// 最小の HTTP/1.1 サーバ。`handler(method, path, body) -> (status, body)` を
+    /// 指定回数だけ処理する（テスト用。TLS も keep-alive も扱わない）。
+    fn spawn_test_server<F>(requests: usize, handler: F) -> (String, std::thread::JoinHandle<()>)
+    where
+        F: Fn(&str, &str) -> (u16, String) + Send + 'static,
+    {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let handle = std::thread::spawn(move || {
+            for _ in 0..requests {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buffer = [0u8; 8192];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+                let mut parts = request.split_whitespace();
+                let method = parts.next().unwrap_or("").to_string();
+                let path = parts.next().unwrap_or("").to_string();
+                let (status, body) = handler(&method, &path);
+                let reason = if status >= 400 { "Error" } else { "OK" };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), handle)
+    }
+
+    /// `run()` の正常系（非 recreate）。Qdrant と llama をフェイクにして結線を検証する。
+    #[test]
+    fn run_ingests_corpus_end_to_end_against_fakes() {
+        let dir = std::env::temp_dir().join("ragcore-ingest-run-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let corpus = dir.join("corpus");
+        std::fs::create_dir_all(&corpus).unwrap();
+        std::fs::write(corpus.join("a.md"), "# 見出し\n\n本文です。\n").unwrap();
+
+        // llama-server: 埋め込み 1 件につき 2 次元のベクトルを返す。
+        let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path| {
+            assert_eq!(method, "POST");
+            assert!(path.ends_with("/v1/embeddings"));
+            (
+                200,
+                r#"{"data":[{"index":0,"embedding":[0.1,0.2]}]}"#.to_string(),
+            )
+        });
+
+        // Qdrant: 存在確認 → 作成 → upsert → scroll（空）を返す。
+        let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, |method, path| {
+            if method == "GET" && path.starts_with("/collections/") {
+                (404, r#"{"status":{"error":"not found"}}"#.to_string())
+            } else if method == "PUT" && path.contains("/points") {
+                (200, r#"{"result":{"status":"completed"}}"#.to_string())
+            } else if method == "PUT" {
+                (200, r#"{"result":true}"#.to_string())
+            } else if path.contains("/points/scroll") {
+                (
+                    200,
+                    r#"{"result":{"points":[],"next_page_offset":null}}"#.to_string(),
+                )
+            } else {
+                (200, r#"{"result":{}}"#.to_string())
+            }
+        });
+
+        let mut config = test_config();
+        config.corpus_dir = corpus.clone();
+        config.collection = "c".to_string();
+        config.vector_size = 2;
+        config.chunk_size = 200;
+        config.chunk_overlap = 20;
+        config.llama_server_url = llama_url;
+        config.qdrant_url = qdrant_url;
+        config.ingest_checkpoint = false;
+        config.ingest_prune = false;
+        config.allow_external_corpus = true;
+
+        run(&config, &corpus, false, true, false).expect("ingest should succeed");
+        // サーバは無限ループなので join しない（テスト終了でプロセスごと停止する）。
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// payload スキーマ版が変わったらチェックポイントを捨てる（全量再 upsert）。
     #[test]
     fn read_checkpoint_rejects_old_payload_schema() {

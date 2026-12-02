@@ -44,6 +44,7 @@ cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D war
 
 # 4. CLI の煙テスト（CI と同一のスクリプト。リポジトリ直下から実行）
 bash scripts/ci-smoke.sh
+bash scripts/audit.sh   # 依存の既知脆弱性（cargo-audit 未導入なら案内のみ）
 
 # 5. ドキュメント lint
 npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md

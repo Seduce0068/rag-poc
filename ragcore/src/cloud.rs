@@ -1481,6 +1481,61 @@ mod tests {
         );
     }
 
+    /// 429 → 200 の実サーバ応答でリトライ経路そのものを検証する。
+    #[test]
+    fn embed_retries_on_429_and_recovers() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = std::thread::spawn(move || {
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buffer = [0u8; 2048];
+                let _ = stream.read(&mut buffer);
+                let response = if attempt == 0 {
+                    "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: 0\r\n\r\n"
+                        .to_string()
+                } else {
+                    let body = r#"{"data":[{"embedding":[0.1,0.2]}],"usage":{"prompt_tokens":3}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                };
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+
+        let client = CloudClient {
+            http: reqwest::blocking::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("client"),
+            endpoint: format!("http://127.0.0.1:{port}/v1/embeddings"),
+            chat_endpoint: format!("http://127.0.0.1:{port}/v1/chat/completions"),
+            model: "m".to_string(),
+            chat_model: "c".to_string(),
+            dimensions: Some(2),
+            encoding_format: None,
+            input_type_query: None,
+            input_type_passage: None,
+            chat_enabled: false,
+            chat_timeout: Duration::from_secs(5),
+            api_key: "test-key".to_string(),
+            usage: Usage::new(),
+            call_state: CallState::default(),
+        };
+
+        let vectors = client.embed(&["hello".to_string()], None).expect("embed");
+        assert_eq!(vectors, vec![vec![0.1, 0.2]]);
+        // 1 回目の 429 を数えて、2 回目で回復していること。
+        assert!(client.last_attempts() >= 2);
+        server.join().expect("server");
+    }
+
     #[test]
     fn mask_error_message_redacts_bearer_and_sk_tokens() {
         assert_eq!(

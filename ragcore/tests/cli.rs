@@ -129,16 +129,12 @@ fn gen_qrels_rejects_empty_corpus() {
 
 #[test]
 fn error_paths_exit_with_code_one() {
+    let dir = temp_dir("error-paths");
+    let nope_env = dir.join("nope.env").to_string_lossy().to_string();
     let cases: Vec<(&str, Vec<&str>, Option<&str>)> = vec![
         (
             "unknown preset",
-            vec![
-                "init",
-                "--preset",
-                "nope",
-                "--output",
-                "/tmp/ragcore-cli-nope.env",
-            ],
+            vec!["init", "--preset", "nope", "--output", nope_env.as_str()],
             None,
         ),
         ("empty mode", vec!["query", "x", "--mode", ""], None),
@@ -169,17 +165,19 @@ fn error_paths_exit_with_code_one() {
             "{name} should report on stderr"
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn gen_qrels_rejects_zero_heldout_limit() {
+    let dir = temp_dir("heldout-limit");
     let output = Command::new(bin())
         .args([
             "gen-qrels",
             "--corpus-dir",
             "corpus-subset",
             "--output",
-            "/tmp/ragcore-cli-heldout.json",
+            &dir.join("heldout.json").to_string_lossy(),
             "--heldout-limit",
             "0",
         ])
@@ -187,6 +185,7 @@ fn gen_qrels_rejects_zero_heldout_limit() {
         .expect("run");
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("must be positive"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
