@@ -228,3 +228,14 @@ end-to-end 実測は両経路とも 5 ファイル 66 チャンクの投入と `
   直前で長さ・範囲を検査済み。
 - `main.rs` の `unreachable!` 2 箇所は `Err` を返す形へ変更した（配線退行時に
   panic させない）。
+
+## CI 構成（2026-12-02 時点）
+
+呼び出し側 `.github/workflows/ci.yml` は `Seduce0068/workflows` の
+`rust-gates.yml@v1`（`audit: true`）と `secret-gates.yml@v1` に委譲し、
+`extra_gates` で次を実行する。
+
+- `bash scripts/ci-smoke.sh`（fmt / build / cargo test / 全 --help / init / op 値検証）
+- `npx -y markdownlint-cli2@0.18.1`（README・CONTRIBUTING・SECURITY・PENDING・todo・docs）
+
+ローカルでは `bash scripts/ci-smoke.sh` と `bash scripts/audit.sh` を回す。

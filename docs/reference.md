@@ -30,9 +30,14 @@ stale_after: "2026-12-26T00:00:00+09:00"
 - [埋め込み単価](#埋め込み単価) /
   [コストと token 推定キー](#コストと-token-推定キー) / [検証](#検証)
 
-> **位置づけ**: 本書は旧 Python 実装の設計・実測資料を保持するアーカイブである。
-> CLI・環境変数・出力スキーマは現行 Rust CLI に合わせて記載し、`ragcore/src/` を正とする。
-> 旧 Python 実装にのみ存在したコマンド・環境変数・出力形式は、歴史資料であることを明記した節にのみ残す。
+> **位置づけ**: 本書は 2 つの役割を持つ。節ごとにどちらかを明記する。
+>
+> - **現行仕様**（`## 検索モード` 〜 `## 設定（環境変数）`、`## qrels`、`## 評価指標`、
+>   `## CLI オプション` など）: 現行 Rust CLI の仕様。食い違う場合は `ragcore/src/` を正とする。
+> - **実測・履歴資料**（`## 代表的な実測値`、`## 埋め込み単価`、`## コストと token 推定キー`、
+>   `## 参照元`）: 計測時点のスナップショット。古い数値は当時の値であり、現在も同じとは限らない。
+>
+> 旧 Python 実装にのみ存在する挙動は、節内でその旨を明記した箇所にだけ残す。
 
 ## 概要
 
@@ -110,6 +115,8 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う。上限は 1000 |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
+
+`--json` は `query` だけの後方互換別名である。`doctor` は `--format text|json`、`evaluate` は JSON 成果物と `--csv` を使う。新しいコマンドに `--json` は追加しない。
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
@@ -129,6 +136,22 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 `csv` / `tsv` / `jsonl` はヒット行だけを出す形式なので、`answer` と `answer_error` を含まない。
 回答生成の成否は `text` / `json` / `markdown` で確認する。
+
+複数モード（`--mode a,b`）の `--format json` は単一モードと形が異なる。
+
+```json
+{
+  "question": "...",
+  "modes": [
+    {"mode": "dense", "hits": [ ... ], "error": null},
+    { "mode": "hybrid", "hits": [ ... ], "error": null}
+  ],
+  "answer": "...",
+  "answer_error": null
+}
+```
+
+各 `modes[]` 要素の `hits` は単一モードと同じ hit 形式（`score` / `source` / `text` ほか）。
 
 `--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ
 構造化する。範囲外の引用番号が 1 つでもあれば `null` を返し、`answer` 側の検証結果と揃える。
@@ -228,7 +251,12 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 ## 設定（環境変数）
 
 `ragcore/src/config.rs` の既定値は次のとおり。必要なら環境変数で上書きする。
-全変数を 6 グループに整理した。フラグは値が文字列 `"1"` のときだけ有効になる。
+全変数を 6 グループに整理した。フラグの扱いは 2 種類ある。
+
+- opt-in フラグ（`RAG_CLOUD_ENABLED` など）: 値が文字列 `"1"` のときだけ有効。
+- opt-out フラグ（`RAG_INGEST_CHECKPOINT` / `RAG_INGEST_PRUNE`）: 既定で有効。
+  `0` / `false` / `no` / `off` で無効、`1` / `true` / `yes` / `on` で有効。
+  それ以外の非空値は設定エラーにする。
 
 ### 接続先
 
@@ -270,6 +298,8 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 | `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。payload スキーマ版が変わると自動で全量再投入に切り替わる。壊れたチェックポイントは無視して全量再投入する（fail-open） |
 | `RAG_INGEST_PRUNE` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。コーパスから消えたファイルの chunk を削除する。コレクション一覧が上限で打ち切られた場合、および**コーパスが 0 件でコレクションにデータが残っている場合**は削除せずエラーにする（fail-close） |
 | `RAG_EVAL_REPEAT` | `1` | `evaluate` の計測回数（1〜100 にクランプ） |
+| `RAG_CLOUD_ENCODING_FORMAT` | 未設定 | 埋め込み要求の `encoding_format`（`base64` / `float`）。未設定ならキーを送らない |
+| `RAG_CHAT_SESSION_ID` | `ragcore-session` | chat 呼び出しの `x-opencode-session`。1〜64 文字の `[A-Za-z0-9._-]` |
 | `RAG_PRESET` | 未設定 | `gemini` / `opencode-go` / `nvidia`。クラウド接続先と `input_type` の既定を埋める（個別 env が優先） |
 | `RAG_CLOUD_INPUT_TYPE_QUERY` | 未設定 | 埋め込み要求の `input_type`（検索クエリ側）。未設定ならキーを送らない |
 | `RAG_CLOUD_INPUT_TYPE_PASSAGE` | 未設定 | 埋め込み要求の `input_type`（投入文書側）。未設定ならキーを送らない |

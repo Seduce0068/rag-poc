@@ -22,38 +22,13 @@ stale_after: "2027-02-28T00:00:00+09:00"
 ## CLI サブコマンド
 
 ```bash
-# 投入
-ragcore/target/debug/ragcore ingest --corpus-dir DIR --collection NAME [--recreate --yes]
-
-# 検索
-ragcore/target/debug/ragcore query '質問' --mode hybrid --top-k 10 --json
-
-# 評価
-ragcore/target/debug/ragcore evaluate --qrels qrels.json --output eval-results.json
+ragcore ingest     # コーパスを Qdrant へ投入する
+ragcore query      # 質問して検索・回答
+ragcore evaluate   # qrels に対する recall / nDCG の測定
+ragcore doctor     # 設定・接続・コレクションの診断
+ragcore init       # プリセットから .env を作る
+ragcore gen-qrels  # qrels の雛形を生成する
 ```
-
-stdin JSON の op モードも後方互換で残しています。
-
-`hybrid-rerank` は上位 `RAG_RERANK_MAX_DOCS` 件を chat で再スコアします
-（既定はローカル llama.cpp、`RAG_CLOUD_CHAT_ENABLED=1` のとき opencodeGO。
-样式は `RAG_RERANK_PROMPT_STYLE=strict|legacy`）。
-LLM 失敗時は元順・元スコアへフォールバックし、全件に 5 層スコアを付与します。
-回答生成は `query --json` の `answer` / `sources` / `answer_error` で返します。
-クラウド埋め込みは opt-in で利用可能で、429 / 500 / 502 / 503 / 504 の
-リトライとハイブリッド検索の部分失敗の構造化記録（`query --json` のトップレベル `errors` 配列）を実装済みです。
-コーパスは既定でリポジトリ配下のみ（`RAG_ALLOW_EXTERNAL_CORPUS=1` で外部許可、
-`RAG_REPO_ROOT` で基準を上書き）。公開ゲートは走査上限到達時に fail-close する。
-chat / 回答生成は既定でローカル llama.cpp の `/v1/chat/completions`
-（`LLAMA_CHAT_URL`）、`RAG_CLOUD_CHAT_ENABLED=1` のときだけ opencodeGO を使う。
-接続先は loopback のみ既定許可で、リモートは opt-in ＋ https ＋ 許可ホストが必須です。
-
-```bash
-echo '{"op":"chunk","text":"あいうえおかきく","chunk_size":3,"overlap":1}' \
-  | ragcore/target/debug/ragcore
-# => ["あいう","うえお","おかき","きく"]
-```
-
-失敗時は `{"error":"..."}` を stderr に出力し、終了コード 1 で終了します。
 
 ## op 一覧
 

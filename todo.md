@@ -23,24 +23,15 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **env 表に `RAG_CLOUD_ENCODING_FORMAT` / `RAG_CHAT_SESSION_ID` が無い** — 根拠 `docs/reference.md:557` / R2-FG01 / 本文にしか登場せず、表から発見できない
 - [ ] **出力整形が単一モードと複数モードで二重実装** — 根拠 `ragcore/src/main.rs:812` / R4-DP02 / 形式追加・列変更のたびに 2 箇所を直す必要があり、片側だけ更新されると不整合になる
-- [ ] **依存更新の自動化（Dependabot 等）が無い** — 根拠 `ragcore/Cargo.toml:10` / R4-DP01 / lock 更新方針も CONTRIBUTING に無く、依存が静かに古くなる
-
-- [ ] **複数モードの JSON スキーマを docs に明記** — 根拠 `ragcore/src/main.rs:815` / R1-AP02 / 単一モードと別スキーマなのに未記載
-- [ ] **フラグ総則と opt-out の記述矛盾を解消** — 根拠 `docs/reference.md:263` / R1-CF02 / 「`1` のみ有効」と書きつつ opt-out は true/false を受理
-- [ ] **README 先頭の「最初のコマンド」に前提を明記** — 根拠 `README.md:16` / R5-DC02 / Qdrant・llama-server・`.env` が未準備だと失敗する
-- [ ] **`ragcore/README.md` のサブコマンド一覧を更新** — 根拠 `ragcore/README.md:22` / R5-DC03 / `doctor`・`gen-qrels`・`init` が無い
 
 ### 優先度: 低
 
-- [ ] **`--json` をサブコマンド横断でどう扱うか方針化** — 根拠 `ragcore/src/main.rs:60` / R1-AP03 / query だけが別名を持つ
 - [ ] **ingest 完了時の機械可読サマリ** — 根拠 `ragcore/src/ingest.rs:1189` / R4-OB03 / 経過時間や件数が構造化されていない
-- [ ] **`docs/reference.md` の役割を分割** — 根拠 `docs/reference.md:33` / R5-DC04 / アーカイブ資料と現行仕様の正本が同居
-- [ ] **PENDING.md の CI 記述を現行へ更新** — 根拠 `PENDING.md:38` / R5-DC01 / extra_gates の内容が変わっている
-- [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
+
+- [x] ドキュメント整備: env 表の欠落 2 件、複数モード JSON スキーマ、フラグ総則の矛盾、README/ragcore README、`--json` 方針、reference の役割分割、PENDING の CI 記述、許可リストのポート扱い。Dependabot 設定も追加
 
 - [x] テスト/CI 整備: ci-smoke に `cargo test` と値検証を追加、mktemp+trap 化、cloud リトライ実経路テスト、ingest run 統合テスト、CLI テストの一時ディレクトリ化、markdownlint のバージョン固定、`scripts/audit.sh` 追加（sha2 の yanked を検出し 0.11.3 へ更新）
 

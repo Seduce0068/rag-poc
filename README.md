@@ -20,6 +20,10 @@ stale_after: "2027-02-28T00:00:00+09:00"
 
 ## まず動かす
 
+前提: Qdrant（既定 `http://127.0.0.1:6333`）と、埋め込みを提供する llama-server
+（または `RAG_CLOUD_ENABLED=1` のクラウド設定）が必要。`.env` は `ragcore init --preset ...`
+で作れる。設定の確認は `ragcore doctor` で行う（`--format text` が読みやすい）。
+
 リポジトリルートで実行する（Kubuntu 想定）。前提・最小 env・コマンド例・よくある失敗を
 シナリオ別に示す。env 名は `docs/reference.md` を正とする。
 
