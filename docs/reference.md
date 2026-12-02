@@ -790,3 +790,20 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 
 `dense` を明示指定して埋め込みが使えない場合（llama-server 停止・クラウド鍵なし）はエラーになります。
 そのメッセージには `--mode keyword` への切り替え案内が含まれます（keyword は Qdrant だけで動くため）。
+
+## JSON 出力の共通メタ
+
+`query`（単一・複数モード）の JSON には `meta` が入ります（追加フィールドなので既存の消費側は無視できます）。
+
+```json
+{"meta": {"tool": "ragcore", "version": "0.1.0", "collection": "rag_poc_docs", "mode": "dense"}}
+```
+
+`evaluate` の成果物は従来どおり `generated_at` / `schema_version` / `collection` / `embed_model` を持ち、
+`--mode` で絞った場合は `modes` に**実際に評価したモードだけ**が入ります（`tool_version` も追加）。
+
+致命的エラーは stderr に次の形で出ます（`error` は従来どおり）。
+
+```json
+{"error": "...", "error_code": "timeout|connection|auth|invalid_response|validation|unknown", "retryable": true}
+```

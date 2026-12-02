@@ -721,6 +721,7 @@ fn run_multi_mode(
             out,
             "{}",
             serde_json::to_string_pretty(&json!({
+                "meta": output_meta(config, json!({ "modes": modes.len() })),
                 "question": question,
                 // セクションごとの値に加え、全体の状態も 1 箇所で分かるようにする。
                 "degraded": any_degraded,
@@ -1615,6 +1616,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 "json" => outln!(out,
                     "{}",
                     serde_json::to_string_pretty(&json!({
+                        "meta": output_meta(&config, json!({ "mode": mode })),
                         "mode": mode,
                         "hits": hits,
                         "citations": match &answer {
@@ -1846,8 +1848,34 @@ fn run_op_mode() {
     }
 }
 
+/// 出力の共通メタ情報（追加フィールドなので既存の消費側は無視できる）。
+fn output_meta(config: &ragcore::config::Config, extra: Value) -> Value {
+    let mut meta = json!({
+        "tool": "ragcore",
+        "version": env!("CARGO_PKG_VERSION"),
+        "collection": config.collection,
+    });
+    if let Some(object) = meta.as_object_mut() {
+        if let Some(extra) = extra.as_object() {
+            for (key, value) in extra {
+                object.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    meta
+}
+
 fn fail(message: &str) -> ! {
-    eprintln!("{}", json!({ "error": message }));
+    // `error` は従来どおり維持し、機械判定用の追加フィールドを足す。
+    let kind = ragcore::classify_error_message(message);
+    eprintln!(
+        "{}",
+        json!({
+            "error": message,
+            "error_code": kind.code(),
+            "retryable": kind.is_retryable(),
+        })
+    );
     std::process::exit(1);
 }
 

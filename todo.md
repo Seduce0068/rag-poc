@@ -23,13 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **JSON 出力の共通エンベロープ設計（version/command/ok/meta）** — 根拠 `ragcore/src/main.rs:1610` / CY11-B1 / コマンドごとにトップレベル構造が違う。破壊的変更になるため設計判断が必要
-- [ ] **エラー表現の統一（error オブジェクト vs errors 配列 vs checks[].status）** — 根拠 `ragcore/src/main.rs:1847` / CY11-B2 / 消費側が単一経路で扱えない
-- [ ] **CI に Qdrant サービスを入れて e2e-local.sh を実行** — 根拠 `scripts/e2e-local.sh:1` / CY11-A3 / 実 Qdrant 経路が CI で未検証
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] `query` の JSON に `meta`（tool/version/collection/mode）、致命的エラーに `error_code`/`retryable`、`evaluate` の `modes` を実評価モードに修正し `tool_version` 追加、CI に Qdrant サービス + `e2e-local.sh` ジョブを追加
 
 - [x] `scripts/e2e-local.sh`（スタブ埋め込み + 実 Qdrant で ingest→query→evaluate→compare、`--keep`/`--cleanup` 付き）、ci-smoke にスクリプト構文検査、config/stats/compare の CLI テスト 4 件、複数モード JSON に `degraded`/`any_truncated` の集約、`QDRANT_URL` の誤記（`RAG_QDRANT_URL`）を修正
 

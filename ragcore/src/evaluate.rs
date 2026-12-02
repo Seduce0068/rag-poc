@@ -684,6 +684,7 @@ where
         "qrels_schema_version": qrels["schema_version"].as_u64().unwrap_or(1),
         "qrels_label": qrels_path.file_name().and_then(|v| v.to_str()).unwrap_or("qrels.json"),
         "collection": config.collection,
+        "tool_version": env!("CARGO_PKG_VERSION"),
         "embed_model": embed_model,
         "chat_model": chat_model,
         "vector_size": config.vector_size,
@@ -691,7 +692,8 @@ where
         "chunk_overlap": config.chunk_overlap,
         "rerank_max_docs": config.rerank_max_docs,
         "rerank_prompt_style": config.rerank_prompt_style,
-        "modes": SEARCH_MODES,
+        // 実際に評価したモードだけを書く（--mode で絞ったときに全モードと誤認させない）。
+        "modes": selected_modes,
         "top_k": config.top_k,
         "repeat": repeat,
         "latency_stats": if all_latencies.is_empty() {

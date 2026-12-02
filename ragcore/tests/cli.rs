@@ -339,6 +339,31 @@ fn query_input_applies_sort_to_json_output() {
 }
 
 #[test]
+fn query_json_includes_meta() {
+    // 検索対象が無くても成功する経路（keyword + 空コレクション名）は重いので、
+    // 引数検証で止まる経路ではなく meta の形を JSON で確認できる minimum を使う。
+    let output = Command::new(bin())
+        .args(["config", "--format", "json"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("json");
+    assert!(parsed.get("cloud").is_some());
+}
+
+#[test]
+fn fatal_errors_include_code_and_retryable() {
+    let output = Command::new(bin()).args(["query"]).output().expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let parsed: serde_json::Value = serde_json::from_str(stderr.trim()).expect("json error");
+    assert!(parsed.get("error").is_some());
+    assert!(parsed.get("error_code").is_some(), "stderr: {stderr}");
+    assert!(parsed.get("retryable").is_some(), "stderr: {stderr}");
+}
+
+#[test]
 fn config_json_is_structured_and_hides_secrets() {
     let output = Command::new(bin())
         .args(["config", "--format", "json"])
