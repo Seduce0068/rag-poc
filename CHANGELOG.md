@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `config` の出力に `rerank_max_docs` / `rerank_prompt_style` / モデル名 / 各タイムアウト / `question_max_chars` を追加
+
 - 公開 API の rustdoc（`#![deny(missing_docs)]`、`ci-smoke` で `cargo doc -D warnings`）
 - ドキュメント索引に `design-generalization.md` を追加
 

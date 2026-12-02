@@ -541,6 +541,32 @@ fn fatal_errors_include_code_and_retryable() {
     assert!(parsed.get("retryable").is_some(), "stderr: {stderr}");
 }
 
+/// `config --format json` は実際に効く設定を出し、秘密値を含まない。
+#[test]
+fn config_json_exposes_effective_settings_without_secrets() {
+    let output = Command::new(bin())
+        .args(["config", "--format", "json"])
+        .env("OPENCODE_GO_API_KEY", "dummy-secret-value")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+    for key in [
+        "rerank_max_docs",
+        "rerank_prompt_style",
+        "llama_timeout_secs",
+        "qdrant_timeout_secs",
+        "answer_timeout_secs",
+        "question_max_chars",
+        "embed_model",
+        "chat_model",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key}");
+    }
+    assert!(!text.contains("dummy-secret-value"), "secret leaked");
+}
+
 #[test]
 fn config_json_is_structured_and_hides_secrets() {
     let output = Command::new(bin())

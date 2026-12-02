@@ -728,3 +728,25 @@ $ ragcore query --input /tmp/inp.json --top-k 2 --no-answer --format jsonl | wc 
 
 実測: `stats` / `config` / `query` / `gen-qrels` / `compare` / `evaluate`（JSON + CSV）のすべてで
 書き込み成功を確認し、`/tmp` に一時ファイルが残らないことを確認。
+
+### 異常系の一斉テストと config 表示の不足（サイクル 40）
+
+15 種類の不正な環境変数を `config` に与え、**panic（exit 101）が起きない**ことを確認した。
+すべて exit 1 で、`RAG_VECTOR_SIZE=abc` → `must be a non-negative integer`、
+`CHUNK_SIZE=0` → `must be positive`、`RAG_TOP_K=999999` → `must be at most 1000` のように理由が返る。
+`RAG_RERANK_MAX_DOCS=0` は「再ランクなし」を表す旧 Python 互換として意図的に許可（reference に明記済み）。
+
+一方 `config --format json/text` が**効いている設定の一部を出していなかった**（`rerank_max_docs` /
+タイムアウト / モデル名など）。実際に効く値を確認できないと切り分けが難しいので追加した。
+
+```console
+$ ragcore config --format text | head -6
+collection: rag_poc_docs
+corpus_dir: corpus-subset
+vector_size: 2048
+chunk_size: 800 (overlap 100)
+top_k: 10
+keyword_ngram: false
+```
+
+JSON 側も 18 キーになり、秘密値（`api_key`）が含まれないことを確認している。

@@ -1334,6 +1334,15 @@ fn run_config_show(
             "keyword_ngram": config.keyword_ngram,
             "checkpoint": config.ingest_checkpoint,
             "prune": config.ingest_prune,
+            // 検索・評価の挙動を左右する値も出す（秘密値は含めない）。
+            "rerank_max_docs": config.rerank_max_docs,
+            "rerank_prompt_style": config.rerank_prompt_style,
+            "embed_model": config.embed_model,
+            "chat_model": config.chat_model,
+            "question_max_chars": config.question_max_chars,
+            "llama_timeout_secs": config.llama_timeout_secs,
+            "qdrant_timeout_secs": config.qdrant_timeout_secs,
+            "answer_timeout_secs": config.answer_timeout_secs,
             "cloud": {
                 "enabled": config.cloud.enabled,
                 "chat_enabled": config.cloud.chat_enabled,
@@ -1345,7 +1354,7 @@ fn run_config_show(
         .map_err(|error| error.to_string())?
     } else {
         format!(
-            "collection: {}\ncorpus_dir: {}\nvector_size: {}\nchunk_size: {} (overlap {})\ntop_k: {}\nkeyword_ngram: {}\ncloud.enabled: {}\ncloud.base_url: {}\ncloud.embed_model: {}\ncloud.model: {}\ncheckpoint: {}\nprune: {}\n",
+            "collection: {}\ncorpus_dir: {}\nvector_size: {}\nchunk_size: {} (overlap {})\ntop_k: {}\nkeyword_ngram: {}\nrerank_max_docs: {} (style {})\nllama_timeout_secs: {}\nqdrant_timeout_secs: {}\nanswer_timeout_secs: {}\ncloud.enabled: {}\ncloud.base_url: {}\ncloud.embed_model: {}\ncloud.model: {}\ncheckpoint: {}\nprune: {}\n",
             config.collection,
             config.corpus_dir.display(),
             config.vector_size,
@@ -1353,6 +1362,11 @@ fn run_config_show(
             config.chunk_overlap,
             config.top_k,
             config.keyword_ngram,
+            config.rerank_max_docs,
+            config.rerank_prompt_style,
+            config.llama_timeout_secs,
+            config.qdrant_timeout_secs,
+            config.answer_timeout_secs,
             config.cloud.enabled,
             config.cloud.base_url,
             config.cloud.embed_model,
