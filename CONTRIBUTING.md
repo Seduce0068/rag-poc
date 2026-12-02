@@ -253,3 +253,9 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 
 MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
 引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。
+
+## ドキュメントと実装のドリフト防止
+
+`docs/reference.md` の「hits スキーマ」に書いた `query --format json` のトップレベルキーは、
+`scripts/e2e-local.sh` が実出力と突き合わせます（CI の `e2e-qdrant` ジョブで実行）。
+キーを増減したら、同じコミットでドキュメントの一覧も更新してください。

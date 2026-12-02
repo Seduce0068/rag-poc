@@ -369,3 +369,14 @@ PID 再利用時に「生存」と誤判定しないこと、別ホストのロ�
 - 却下: 「recreate は保存ベクトルの内容検証を失った」— `attach_vectors`（payload とベクトルを ID で突き合わせる処理）を
   廃止し staging の point をそのまま昇格するため、ID とベクトルの取り違え自体が起こらない構造になった。
   残るのは Qdrant 側の保存異常だが、それは scroll の件数・次元・有限性で検出可能な範囲に留まる
+
+### docs と実装の不一致（ドキュメント検証の指摘）
+
+3 件とも実測で再現し、ドキュメント側を実装に合わせて修正した。
+
+- `query --format json` のトップレベル一覧が古く、`meta` / `citations` / `degraded` が欠けていた
+  （実測キー: 12 個）
+- degraded 節の `errors` フィールド一覧に `error_code` が無かった
+- text 形式の degraded 文言が実装と違っていた（`(see errors in --format json)` が抜けていた）
+
+再発防止として `scripts/e2e-local.sh` にキー一致検証を追加し、CI で毎回比較する。

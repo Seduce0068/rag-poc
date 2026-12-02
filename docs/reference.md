@@ -63,8 +63,10 @@ opencodeGO を使う。失敗時は元順・元スコアを保ち、検索 `erro
 
 ## hits スキーマ
 
-`ragcore query QUESTION --json` のトップレベルには `mode` / `hits` / `errors` / `answer` /
-`sources` / `answer_error` / `rerank_unchanged` / `truncated` / `usage` が入る。
+`ragcore query QUESTION --json` のトップレベルには `meta` / `mode` / `hits` / `errors` / `answer` /
+`sources` / `answer_error` / `rerank_unchanged` / `truncated` / `usage` / `citations` / `degraded` が入る。
+`meta` は `tool` / `version` / `collection` / `mode`、`citations` は回答の根拠として返した出典の配列、
+`degraded` は一部経路の失敗を示す bool である。
 `answer` は常に文字列（0 ヒット時は固定文）、`sources` は重複を除いた出典文字列の配列、
 `answer_error` は文字列または `null`、`errors` は `stage` / `mode` / `type` /
 `message` / `error_code` / `retryable` / `attempts` を持つ配列である。
@@ -781,8 +783,9 @@ ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
 ## 部分失敗（degraded）の扱い
 
 `hybrid` / `hybrid-rerank` は片側の検索が失敗しても、成功した側の結果を返します。
-その場合 JSON に `"degraded": true` と `errors`（`stage` / `mode` / `type` / `message` / `retryable` / `attempts`）が入ります。
-text 形式では末尾に `> degraded: some search paths failed` を出します。
+その場合 JSON に `"degraded": true` と `errors`（`stage` / `mode` / `type` / `message` /
+`error_code` / `retryable` / `attempts`）が入ります。
+text 形式では末尾に `> degraded: some search paths failed (see errors in --format json)` を出します。
 
 `hits` が空でも `degraded` が true なら「該当なし」ではなく「一部経路が失敗」です。
 複数モード（`--mode a,b`）の JSON には、セクションごとの値に加えてトップレベルにも

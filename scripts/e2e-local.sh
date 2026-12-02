@@ -131,6 +131,19 @@ echo '--- ingest ---'
 echo '--- query (dense) ---'
 "$BIN" query "セキュリティ" --mode dense --no-answer --format jsonl 2>/dev/null | head -2 | cut -c1-100
 
+
+# docs/reference.md の「hits スキーマ」に書いたトップレベルキーが実際に出るか確認する
+# （ドキュメントと実装のドリフト防止）。
+expected_keys="answer answer_error citations degraded errors hits meta mode rerank_unchanged sources truncated usage"
+actual_keys=$("$BIN" query "セキュリティ" --mode hybrid --no-answer --format json 2>/dev/null \
+    | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))')
+if [ "$expected_keys" != "$actual_keys" ]; then
+    echo "query JSON keys differ from docs/reference.md" >&2
+    echo "  expected: $expected_keys" >&2
+    echo "  actual:   $actual_keys" >&2
+    exit 1
+fi
+echo "query JSON keys match docs/reference.md"
 echo '--- query (hybrid-rerank) ---'
 "$BIN" query "セキュリティ" --mode hybrid-rerank --format json 2>/dev/null \
   | python3 -c "import sys,json;d=json.load(sys.stdin);print('hits:',len(d['hits']),'degraded:',d['degraded'],'answer:',d.get('answer'))"
