@@ -104,7 +104,11 @@ impl QdrantClient {
         }
         let response = builder
             .send()
-            .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+            .map_err(|error| {
+                format!(
+                    "Qdrant への接続に失敗しました (connection error: {error}); QDRANT_URL と起動状態を確認してください"
+                )
+            })?;
         let status = response.status().as_u16();
         if status >= 400 {
             return Err(status_error(context, status));
@@ -119,7 +123,11 @@ impl QdrantClient {
             .get(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+            .map_err(|error| {
+                format!(
+                    "Qdrant への接続に失敗しました (connection error: {error}); QDRANT_URL と起動状態を確認してください"
+                )
+            })?;
         exists_from_status(response.status().as_u16())
     }
 
@@ -142,7 +150,11 @@ impl QdrantClient {
             .delete(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|_| "Qdrant への接続に失敗しました".to_string())?;
+            .map_err(|error| {
+                format!(
+                    "Qdrant への接続に失敗しました (connection error: {error}); QDRANT_URL と起動状態を確認してください"
+                )
+            })?;
         delete_from_status(response.status().as_u16())
     }
 

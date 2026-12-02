@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 依存サービスへの接続失敗が `error_code: unknown`（非 retryable）になっていたのを `connection`（retryable）に修正し、確認すべき設定名をメッセージに追加
+
 - `query` がコレクション不在時に生の `HTTP 404` を返していたのを、`stats`/`doctor` と同じ文言に統一
 
 - ファイル出力の原子性を全経路で統一（`ragcore::fsutil` に一本化。`query` / `stats` / `config` / `gen-qrels` / `compare` も一時ファイル経由に）

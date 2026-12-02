@@ -1427,7 +1427,10 @@ fn run_with_summary_inner(
         return Err("--recreate には --yes が必要です".to_string());
     }
     if !corpus_dir.is_dir() {
-        return Err("corpus dir not found".to_string());
+        return Err(
+            "corpus directory not found; set --corpus-dir or RAG_CORPUS_DIR to an existing directory"
+                .to_string(),
+        );
     }
     // 入力検証を通った後に排他する（不正な引数でロックを残さない）。
     let _lock = acquire_ingest_lock(config)?;
@@ -1924,7 +1927,7 @@ mod tests {
         config.allow_external_corpus = true;
         // 存在しないパスなので、HTTP に進む前の is_dir チェックで止まる。
         let err = run(&config, &outside_repo_dir(), false, false, false).unwrap_err();
-        assert_eq!(err, "corpus dir not found");
+        assert!(err.contains("corpus directory not found"), "err: {err}");
     }
 
     #[test]
@@ -1938,7 +1941,7 @@ mod tests {
             false,
         )
         .unwrap_err();
-        assert_eq!(err, "corpus dir not found");
+        assert!(err.contains("corpus directory not found"), "err: {err}");
     }
 
     /// staging 名は `collection + "__staging"` の固定ルール（HTTP なし）。

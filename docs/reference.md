@@ -797,6 +797,17 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
 ```
 
+## 依存サービスに繋がらないとき
+
+| 状況 | メッセージ（先頭） | `error_code` / `retryable` |
+| --- | --- | --- |
+| Qdrant が起動していない | `Qdrant への接続に失敗しました (connection error: …); QDRANT_URL と起動状態を確認してください` | `connection` / true |
+| llama-server が起動していない | `llama-server への接続に失敗しました (connection error: …); LLAMA_SERVER_URL と起動状態を確認してください` | `connection` / true |
+| コーパスが無い | `corpus directory not found; set --corpus-dir or RAG_CORPUS_DIR to an existing directory` | `unknown` / false |
+
+`error_code: connection` は再試行してよい失敗です。URL に資格情報を含めると設定検証で拒否されるため、
+メッセージに出る URL に秘密は入りません（`QDRANT_URL must not contain credentials`）。
+
 ## コレクションが無いとき
 
 `query` / `stats` / `doctor` は、指定したコレクションが無い場合に

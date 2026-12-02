@@ -774,3 +774,19 @@ keyword | collection 'does_not_exist' does not exist; run ingest first ...
 
 404 以外のエラーは素通しする（原因を隠さない）。回帰テスト
 `missing_collection_message_is_explained` を追加。
+
+### 接続失敗の診断（サイクル 42）
+
+`ingest` の代表的な失敗モードを点検し、メッセージを改善した。
+
+| 状況 | 修正前 | 修正後 |
+| --- | --- | --- |
+| Qdrant 停止 | `Qdrant への接続に失敗しました` / `error_code: unknown, retryable: false` | 失敗理由・確認すべき設定名つき / `connection, retryable: true` |
+| llama-server 停止 | `llama-server への接続に失敗しました` / `unknown, false` | 同上（`LLAMA_SERVER_URL`） |
+| コーパス不在 | `corpus dir not found` | `corpus directory not found; set --corpus-dir or RAG_CORPUS_DIR to an existing directory` |
+
+分類器（`gate::classify_error_message`）が日本語の固定文言も認識するようにした（`接続に失敗` /
+`タイムアウト` → Connection / Timeout）。コーパス不在のような設定誤りは `unknown`（非 retryable）のまま。
+
+URL をメッセージに含めるにあたり、資格情報つきの URL が設定検証で拒否されることを確認した
+（`QDRANT_URL must not contain credentials`）。秘密がメッセージに出ることはない。

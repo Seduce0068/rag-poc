@@ -63,7 +63,11 @@ impl LlamaClient {
         }
         let response = request
             .send()
-            .map_err(|_| "llama-server への接続に失敗しました".to_string())?;
+            .map_err(|error| {
+                format!(
+                    "llama-server への接続に失敗しました (connection error: {error}); LLAMA_SERVER_URL と起動状態を確認してください"
+                )
+            })?;
         if !response.status().is_success() {
             return Err(format!(
                 "llama-server がエラーを返しました: status {}",

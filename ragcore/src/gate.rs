@@ -54,7 +54,7 @@ impl ErrorKind {
 /// 分類へ漏らさないため）。未該当は `Unknown`。
 /// 判定は具体的な文言から順に行い、より広い文言（`invalid` など）は最後に置く。
 pub fn classify_error_message(message: &str) -> ErrorKind {
-    const TIMEOUT: &[&str] = &["timed out", "timeout"];
+    const TIMEOUT: &[&str] = &["timed out", "timeout", "タイムアウト"];
     const AUTH: &[&str] = &[
         "unauthorized",
         "forbidden",
@@ -67,6 +67,10 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "http 408", "http 429", "http 500", "http 502", "http 503", "http 504",
     ];
     const CONNECTION: &[&str] = &[
+        // 日本語の固定文言（Qdrant / llama-server の接続失敗）。
+        "接続に失敗",
+        "接続できません",
+        "connection error",
         "connection refused",
         "connection reset",
         "connect failed",
@@ -443,6 +447,23 @@ mod tests {
     use super::*;
 
     /// クラウドの HTTP ステータス文言が再試行可否まで含めて分類される。
+    /// 日本語の固定文言（接続失敗・タイムアウト）も分類できる。
+    #[test]
+    fn classify_japanese_connection_messages() {
+        use ErrorKind::*;
+        assert_eq!(
+            classify_error_message("Qdrant への接続に失敗しました (connection error: x)"),
+            Connection
+        );
+        assert!(classify_error_message("llama-server への接続に失敗しました").is_retryable());
+        assert_eq!(
+            classify_error_message("リクエストがタイムアウトしました"),
+            Timeout
+        );
+        // コーパス不在などの設定誤りは retryable にしない。
+        assert_eq!(classify_error_message("corpus dir not found"), Unknown);
+    }
+
     #[test]
     fn classify_cloud_http_status() {
         use ErrorKind::*;
