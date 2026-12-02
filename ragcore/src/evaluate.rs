@@ -469,54 +469,11 @@ fn effective_models(config: &Config) -> (String, String) {
 
 /// 同一ディレクトリの一時ファイルへ書き、flush + rename で原子的に置換する。
 fn write_atomic(output: &Path, text: &str) -> Result<(), String> {
-    use std::io::Write;
-    let name = output
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("output");
-    // PID + 単調カウンタで一意化し、同一プロセスの並列呼び出しでも衝突しない。
-    static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nonce = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    ensure_output_dir(output)?;
-    let temp = output.with_file_name(format!(".{name}.{}.{nonce}.tmp", std::process::id()));
-    {
-        // 失敗時は「どのパスで何が起きたか」が分からないと直せないので、OS の理由を添える。
-        let mut file = fs::File::create(&temp).map_err(|error| {
-            format!(
-                "failed to create temp output {}: {error} (check that {} exists and is writable)",
-                temp.display(),
-                output.display()
-            )
-        })?;
-        file.write_all(text.as_bytes())
-            .map_err(|error| format!("failed to write temp output {}: {error}", temp.display()))?;
-        file.flush()
-            .map_err(|error| format!("failed to flush temp output {}: {error}", temp.display()))?;
-        file.sync_all()
-            .map_err(|error| format!("failed to sync temp output {}: {error}", temp.display()))?;
-    }
-    fs::rename(&temp, output).map_err(|error| {
-        format!(
-            "failed to replace {} with {}: {error}",
-            output.display(),
-            temp.display()
-        )
-    })
+    crate::fsutil::write_file_atomic(output, text)
 }
 
-/// 出力先の親ディレクトリが存在するかを先に確かめる。
-///
-/// 検索を全部実行した後に「書き込めません」と分かるのは無駄なので、入口で検査する。
 fn ensure_output_dir(output: &Path) -> Result<(), String> {
-    if let Some(parent) = output.parent() {
-        if !parent.as_os_str().is_empty() && !parent.is_dir() {
-            return Err(format!(
-                "output directory does not exist: {} (create it, or pass a path in an existing directory)",
-                parent.display()
-            ));
-        }
-    }
-    Ok(())
+    crate::fsutil::ensure_output_dir(output)
 }
 
 /// `RAG_EVAL_REPEAT` を evaluate.rs 内で読み、1..=100 にクランプする。

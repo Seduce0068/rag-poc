@@ -31,6 +31,11 @@ pub(crate) fn ensure_known_format(format: &str) -> Result<(), String> {
 }
 
 /// 組み立てた出力を stdout と（指定があれば）ファイルへ同じ内容で書く。
+/// 出力先を原子的に置き換える（実装はライブラリ側に一本化）。
+pub fn write_file_atomic(path: &str, content: &str) -> Result<(), String> {
+    ragcore::fsutil::write_file_atomic(std::path::Path::new(path), content)
+}
+
 pub(crate) fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
     use std::io::Write as _;
     let mut stdout = std::io::stdout().lock();
@@ -42,8 +47,7 @@ pub(crate) fn emit(content: &str, output: &Option<String>) -> Result<(), String>
             // 黙って上書きすると作業結果を失うため、少なくとも気付けるようにする。
             eprintln!("[warn] overwriting existing file: {path}");
         }
-        std::fs::write(path, content)
-            .map_err(|error| format!("failed to write {path}: {error}"))?;
+        write_file_atomic(path, content)?;
     }
     Ok(())
 }
@@ -150,5 +154,36 @@ pub(crate) fn first_line(text: &str) -> String {
         format!("{truncated}…")
     } else {
         truncated
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_file_atomic;
+    /// 原子的書き込みは既存内容を置き換え、一時ファイルを残さない。
+    #[test]
+    fn write_file_atomic_replaces_without_leftovers() {
+        let dir = std::env::temp_dir().join(format!("ragcore-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("out.json");
+        let path_str = path.to_string_lossy().to_string();
+        std::fs::write(&path, "old").unwrap();
+        write_file_atomic(&path_str, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp file left behind");
+        // 親が無ければパスと対処を示して失敗する。
+        let missing = dir.join("no-such-dir/x.json");
+        let err = write_file_atomic(&missing.to_string_lossy(), "x").unwrap_err();
+        assert!(
+            err.contains("output directory does not exist"),
+            "err: {err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

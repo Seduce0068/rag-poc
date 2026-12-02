@@ -23,6 +23,7 @@ pub mod cloud;
 pub mod config;
 pub mod embedder;
 pub mod evaluate;
+pub mod fsutil;
 pub mod gate;
 pub mod ingest;
 pub mod llama;

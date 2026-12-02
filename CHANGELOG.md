@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ファイル出力の原子性を全経路で統一（`ragcore::fsutil` に一本化。`query` / `stats` / `config` / `gen-qrels` / `compare` も一時ファイル経由に）
+
 - `--output` / `--csv` の書き込み失敗時に OS の理由が欠けていた問題（`evaluate` は検索前に出力先を検査）
 
 - `query --input` がフィルタと `--top-k` を黙って無視していた問題

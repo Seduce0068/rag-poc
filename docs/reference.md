@@ -730,6 +730,7 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 ## 出力ファイルと入力の扱い
 
 - `--output` / `--csv` / `--summary` で既存ファイルを指定すると `[warn] overwriting existing file: <path>` を stderr に出してから上書きする。重要なファイルを誤って指さないよう注意する。
+- ファイル出力は**原子的**（一時ファイル → flush → fsync → rename）。途中で落ちても半端なファイルを残さない。
 - 出力先のディレクトリが存在しない場合は、書き込み前に
   `output directory does not exist: <path>` で止まる（`evaluate` は検索を始める前に検査する）。
   書き込みに失敗した場合は OS の理由（`No such file or directory (os error 2)` など）を添える。

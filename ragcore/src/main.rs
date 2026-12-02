@@ -25,7 +25,7 @@ mod doctor;
 mod render;
 use render::{
     csv_field, effective_format_of, emit, ensure_known_format, first_line, fmt_delta, fmt_rate,
-    write_hit_rows,
+    write_file_atomic, write_hit_rows,
 };
 #[derive(Parser)]
 #[command(name = "ragcore", about = "Rust-only RAG CLI", version)]
@@ -449,8 +449,7 @@ fn run_gen_qrels(
         fill_qrels_from_corpus(&mut skeleton, &root, &names);
     }
     let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
-    std::fs::write(path, format!("{text}\n"))
-        .map_err(|error| format!("failed to write {output}: {error}"))?;
+    write_file_atomic(output, &format!("{text}\n"))?;
     let heldout = skeleton["heldout_queries"]
         .as_array()
         .map(Vec::len)
@@ -549,7 +548,7 @@ fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
             "{output} already exists; pass --force to overwrite"
         ));
     }
-    std::fs::write(path, body).map_err(|error| format!("failed to write {output}: {error}"))?;
+    write_file_atomic(output, &body)?;
     println!("wrote {output} for preset {preset}; replace <SET_ME> with your API key");
     // 生成物は自動で読み込まれないため、次の 2 手を必ず案内する。
     println!("next: set -a; source {output}; set +a   # load the env into this shell");

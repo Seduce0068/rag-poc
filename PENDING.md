@@ -715,3 +715,16 @@ $ ragcore query --input /tmp/inp.json --top-k 2 --no-answer --format jsonl | wc 
 `evaluate` は**検索を全部実行した後に**書き込み不能と分かる作りだったので、入口（`run` /
 `run_with_search`）で出力先を検査するようにした。無駄な計算を避け、CI のように Qdrant が無い
 環境でも同じエラーで止まる。
+
+### ファイル出力の原子性を統一（サイクル 39）
+
+これまで `evaluate` だけが一時ファイル → rename で書いており、他の経路は `fs::write`（途中で落ちると
+半端なファイルが残る）だった。`ragcore::fsutil::write_file_atomic` に一本化し、全経路が同じ実装を使う。
+
+- `fsutil::write_file_atomic`（lib）: 親ディレクトリ検査 → 一時ファイル → flush → **fsync** → rename
+- `render::emit` / `doctor::run_stats` / `gen-qrels` / `query --output` / `evaluate`（JSON・CSV）が利用
+- 一時ファイル名は `.<name>.<pid>.<counter>.tmp`（並列呼び出しでも衝突しない）
+- 失敗時はパスと OS の理由を添える（`failed to replace … : Permission denied (os error 13)`）
+
+実測: `stats` / `config` / `query` / `gen-qrels` / `compare` / `evaluate`（JSON + CSV）のすべてで
+書き込み成功を確認し、`/tmp` に一時ファイルが残らないことを確認。
