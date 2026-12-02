@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# ローカルだけで ingest → query → evaluate → compare を通す E2E 検証。
+#
+# 埋め込みサーバ（llama-server）やクラウド鍵が無くても、決定的な擬似埋め込みを返す
+# スタブを立てて実 Qdrant 相手に全経路を確認する。Qdrant が無い環境では skip する。
+#
+# 使い方:
+#   bash scripts/e2e-local.sh            # 検証後に一時コレクションを削除
+#   bash scripts/e2e-local.sh --keep     # 一時コレクションを残す
+#   bash scripts/e2e-local.sh --cleanup  # 過去の実行で残った一時コレクションを削除
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+QDRANT_ENDPOINT="${QDRANT_URL:-http://127.0.0.1:6333}"
+COLLECTION="ragcore_e2e_local_$$"
+STUB_PORT="${E2E_STUB_PORT:-18081}"
+KEEP=0
+CLEANUP_ONLY=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --keep) KEEP=1 ;;
+    --cleanup) CLEANUP_ONLY=1 ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+
+if [[ "$CLEANUP_ONLY" == "1" ]]; then
+  for name in $(curl -s "$QDRANT_ENDPOINT/collections" | grep -o '"ragcore_e2e_local_[0-9]*"' | tr -d '"'); do
+    echo "deleting $name"
+    curl -s -X DELETE "$QDRANT_ENDPOINT/collections/$name" >/dev/null
+  done
+  exit 0
+fi
+
+if ! curl -sf -m 3 "$QDRANT_ENDPOINT/collections" >/dev/null 2>&1; then
+  echo "skip: Qdrant is not reachable at $QDRANT_URL"
+  exit 0
+fi
+
+BIN="$REPO_ROOT/ragcore/target/debug/ragcore"
+if [[ ! -x "$BIN" ]]; then
+  cargo build --manifest-path "$REPO_ROOT/ragcore/Cargo.toml" --locked >/dev/null
+fi
+
+WORK="$(mktemp -d)"
+STUB_PID=""
+cleanup() {
+  if [[ -n "$STUB_PID" ]]; then kill "$STUB_PID" 2>/dev/null || true; fi
+  if [[ "$KEEP" == "1" ]]; then
+    echo "kept collection: $COLLECTION (remove with: $0 --cleanup)"
+  else
+    curl -s -X DELETE "$QDRANT_ENDPOINT/collections/$COLLECTION" >/dev/null || true
+  fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+cat > "$WORK/stub.py" <<'PY'
+import hashlib, json, math
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+DIM = 8
+
+def embed(text):
+    vec = [0.0] * DIM
+    for token in text.split():
+        h = int(hashlib.blake2b(token.encode(), digest_size=8).hexdigest(), 16)
+        for i in range(DIM):
+            vec[i] += ((h >> (i * 8)) & 0xFF) / 255.0
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [v / norm for v in vec]
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self._send({"data": [{"id": "stub-embed"}]})
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        if "embeddings" in self.path:
+            inputs = payload.get("input", [])
+            if isinstance(inputs, str):
+                inputs = [inputs]
+            self._send({"data": [{"embedding": embed(t), "index": i} for i, t in enumerate(inputs)],
+                        "usage": {"prompt_tokens": 1, "total_tokens": 1}})
+        elif "chat/completions" in self.path:
+            self._send({"choices": [{"message": {"content": "stub answer"}}],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+        else:
+            self._send({"error": "unknown"}, 404)
+
+    def _send(self, body, code=200):
+        raw = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+PY
+
+python3 -c "
+import pathlib, sys
+src = pathlib.Path('$WORK/stub.py').read_text()
+pathlib.Path('$WORK/stub.py').write_text(src.replace('PORT', '$STUB_PORT'))
+"
+python3 "$WORK/stub.py" >/dev/null 2>&1 &
+STUB_PID=$!
+sleep 2
+
+export RAG_COLLECTION="$COLLECTION"
+export RAG_VECTOR_SIZE=8
+export CHUNK_SIZE=400
+export CHUNK_OVERLAP=50
+export LLAMA_SERVER_URL="http://127.0.0.1:$STUB_PORT"
+export LLAMA_CHAT_URL="http://127.0.0.1:$STUB_PORT"
+export RAG_CORPUS_DIR=corpus-subset
+export RAG_INGEST_CHECKPOINT=0
+export QDRANT_URL="$QDRANT_ENDPOINT"
+
+cd "$REPO_ROOT"
+
+echo '--- ingest ---'
+"$BIN" ingest 2>&1 | tail -2
+
+echo '--- query (dense) ---'
+"$BIN" query "セキュリティ" --mode dense --no-answer --format jsonl 2>/dev/null | head -2 | cut -c1-100
+
+echo '--- query (hybrid-rerank) ---'
+"$BIN" query "セキュリティ" --mode hybrid-rerank --format json 2>/dev/null \
+  | python3 -c "import sys,json;d=json.load(sys.stdin);print('hits:',len(d['hits']),'degraded:',d['degraded'],'answer:',d.get('answer'))"
+
+echo '--- evaluate (keyword only: embeddings optional) ---'
+"$BIN" gen-qrels --corpus-dir corpus-subset --output "$WORK/qrels.json" --auto-fill --force >/dev/null
+python3 - "$WORK/qrels.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+# simple_queries の expected は「ヒットした source（パス）に部分一致する語」。
+# ファイル名の一部を指定しないと recall は常に 0 になる。
+for entry in data.get("simple_queries", []):
+    entry["query"] = "セキュリティ"
+    entry["expected"] = ["security"]
+json.dump(data, open(path, "w"), ensure_ascii=False, indent=2)
+PY
+"$BIN" evaluate --qrels "$WORK/qrels.json" --output "$WORK/eval.json" --mode keyword 2>&1 | tail -2
+
+echo '--- compare (self) ---'
+"$BIN" compare --left "$WORK/eval.json" --right "$WORK/eval.json" 2>&1 | head -2
+
+echo 'e2e-local: ok'

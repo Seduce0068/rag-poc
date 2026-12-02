@@ -845,8 +845,7 @@ fn list_collections(
         .timeout(request_timeout(timeout_secs))
         .build()
         .map_err(|_| {
-            "Qdrant クライアントを構築できません（RAG_QDRANT_URL の形式を確認してください）"
-                .to_string()
+            "Qdrant クライアントを構築できません（QDRANT_URL の形式を確認してください）".to_string()
         })?;
     let response = client
         .get(&url)
@@ -860,7 +859,9 @@ fn list_collections(
             } else {
                 "送信失敗"
             };
-            format!("Qdrant への接続に失敗しました: {cause}（RAG_QDRANT_URL を確認して再実行してください）")
+            format!(
+                "Qdrant への接続に失敗しました: {cause}（QDRANT_URL を確認して再実行してください）"
+            )
         })?;
     let status = response.status().as_u16();
     if status >= 400 {

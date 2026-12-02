@@ -229,3 +229,16 @@ Dependabot が週次（actions / pre-commit は月次）で PR を出す。次�
 
 手順: `cargo build --release` → 対象コマンドを 10 回実行して中央値を取る → 条件（コレクション名・ポイント数・ビルド種別）と日付を記録する。
 ベースライン（`eval-results-baseline.json` など）を更新するときは、変更理由を同じコミットメッセージに書く。
+
+## ローカル E2E 検証
+
+埋め込みサーバやクラウド鍵が無い環境でも、実 Qdrant 相手に全経路を確認できる。
+
+```bash
+bash scripts/e2e-local.sh      # 一時コレクションを作り、終了時に削除する
+bash scripts/e2e-local.sh --keep     # コレクションを残して調査する
+bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクションを削除
+```
+
+決定的な擬似埋め込みを返すスタブを一時的に立て、`ingest` → `query`（dense / hybrid-rerank）→
+`evaluate --mode keyword` → `compare` を通す。Qdrant が無い環境では `skip` して終了する（失敗にしない）。

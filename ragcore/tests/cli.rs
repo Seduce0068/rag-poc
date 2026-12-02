@@ -339,6 +339,94 @@ fn query_input_applies_sort_to_json_output() {
 }
 
 #[test]
+fn config_json_is_structured_and_hides_secrets() {
+    let output = Command::new(bin())
+        .args(["config", "--format", "json"])
+        .env("OPENCODE_GO_API_KEY", "sk-do-not-leak-123456")
+        .env("RAG_CLOUD_ENABLED", "0")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !stdout.contains("sk-do-not-leak-123456"),
+        "secret leaked: {stdout}"
+    );
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid json");
+    for key in ["collection", "vector_size", "cloud"] {
+        assert!(parsed.get(key).is_some(), "missing key: {key}");
+    }
+}
+
+#[test]
+fn config_rejects_unknown_format() {
+    let output = Command::new(bin())
+        .args(["config", "--format", "yaml"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown --format"));
+}
+
+#[test]
+fn compare_prints_deltas_and_gates_regressions() {
+    let dir = temp_dir("compare-normal");
+    let baseline = dir.join("baseline.json");
+    std::fs::write(
+        &baseline,
+        r#"{"summary":{"recall_rates":{"dense":1.0},"heldout_ndcg_rates":{"dense":0.9}}}"#,
+    )
+    .expect("baseline");
+    let worse = dir.join("worse.json");
+    std::fs::write(
+        &worse,
+        r#"{"summary":{"recall_rates":{"dense":0.5},"heldout_ndcg_rates":{"dense":0.5}}}"#,
+    )
+    .expect("worse");
+
+    // 改善方向なら exit 0。
+    let ok = Command::new(bin())
+        .args([
+            "compare",
+            "--left",
+            &baseline.to_string_lossy(),
+            "--right",
+            &baseline.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(ok.status.code(), Some(0));
+
+    // 悪化方向は閾値超過で exit 1。
+    let regressed = Command::new(bin())
+        .args([
+            "compare",
+            "--left",
+            &baseline.to_string_lossy(),
+            "--right",
+            &worse.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(regressed.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&regressed.stdout);
+    assert!(stdout.contains("-0.500"), "stdout: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stats_reports_unreachable_qdrant() {
+    let output = Command::new(bin())
+        .args(["stats"])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Qdrant"), "stderr: {stderr}");
+}
+
+#[test]
 fn doctor_reports_config_error_as_a_check() {
     let output = Command::new(bin())
         .args(["doctor", "--format", "text"])

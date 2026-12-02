@@ -38,3 +38,9 @@ case "$gate" in
 esac
 
 echo 'ci-smoke: ok'
+
+# スクリプト自体の構文検査（実行はしない）。
+for script in scripts/*.sh; do
+  bash -n "$script"
+done
+echo 'ci-smoke: script syntax ok'
