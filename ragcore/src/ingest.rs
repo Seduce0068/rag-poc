@@ -405,7 +405,9 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         for point in chunks {
             batch.push(point);
             if batch.len() >= EMBED_BATCH_SIZE {
-                if embed_points(embedder, config, &mut batch).is_err() || staging.upsert(&batch).is_err() {
+                if embed_points(embedder, config, &mut batch).is_err()
+                    || staging.upsert(&batch).is_err()
+                {
                     staging_upserted = false;
                     break 'outer;
                 }
@@ -415,7 +417,9 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
             }
         }
         if !batch.is_empty() {
-            if embed_points(embedder, config, &mut batch).is_err() || staging.upsert(&batch).is_err() {
+            if embed_points(embedder, config, &mut batch).is_err()
+                || staging.upsert(&batch).is_err()
+            {
                 staging_upserted = false;
                 break;
             }
@@ -1633,26 +1637,14 @@ fn run_with_summary_inner(
                 batch.push(point);
                 if batch.len() >= EMBED_BATCH_SIZE {
                     done += flush_ingest_batch(
-                        &mut batch,
-                        &embedder,
-                        config,
-                        &original,
-                        journal,
-                        done,
-                        to_embed,
+                        &mut batch, &embedder, config, &original, journal, done, to_embed,
                     )?;
                 }
             }
         }
         if !batch.is_empty() {
             done += flush_ingest_batch(
-                &mut batch,
-                &embedder,
-                config,
-                &original,
-                journal,
-                done,
-                to_embed,
+                &mut batch, &embedder, config, &original, journal, done, to_embed,
             )?;
         }
         if done != to_embed {
@@ -1808,7 +1800,6 @@ mod tests {
         config.cloud.embed_dimension = Some(4096);
         assert_eq!(resolved_vector_size(&config), 4096);
     }
-
 
     #[test]
     fn iter_chunks_uses_character_windows() {
