@@ -578,3 +578,24 @@ hits: 3        # 修正後
 | 生成された heldout の `id` が重複 | 同名ファイルがあると `heldout_queries[6].id is duplicated` で拒否 | `id` を相対パス由来（`a/one.md` → `a-one`）にし、衝突時は連番を付与 |
 
 修正後は `gen-qrels --auto-fill` → `evaluate` がそのまま通り、`keyword: recall 1.000, nDCG@10 0.769` を確認。
+
+### README クイックスタートの通し実行
+
+README の手順を記載どおりに実行し、最後まで通ることを確認した（`init --preset local` →
+`source .env` → `doctor` → `ingest --dry-run` → `ingest` → `query` → `gen-qrels --auto-fill` → `evaluate`）。
+
+最終結果:
+
+```console
+$ ragcore gen-qrels --corpus-dir /tmp/qs/corpus-subset --output qrels2.json --auto-fill
+$ ragcore evaluate --qrels qrels2.json --output eval2.json --mode keyword
+keyword: recall 1.000, nDCG@10 1.000
+```
+
+途中で踏んだ罠と対応:
+
+| 事象 | 原因 | 対応 |
+| --- | --- | --- |
+| `--corpus-dir corpus-subset` が別コーパス（リポジトリ側）を指した | `--corpus-dir` はリポジトリルート基準、`--qrels` は実行ディレクトリ基準で**基準が違う** | 食い違う場合に `[warn] --corpus-dir is resolved from the repository root: ...` を出すようにし、README にも注意書きを追加 |
+| `evaluate` が recall 0.000 | 上記の取り違えで、投入したコレクションと qrels が別コーパスだった | 絶対パス指定で解消（1.000） |
+| 古いバイナリで検証してしまった | `cargo build --release` 前の実行ファイルを使った | 検証前にリリースビルドを作り直す（手順に明記） |

@@ -44,6 +44,10 @@ ragcore/target/release/ragcore gen-qrels --corpus-dir corpus-subset --output qre
 ragcore/target/release/ragcore evaluate --qrels qrels.json --output eval.json
 ```
 
+> **パスの基準に注意**: `--corpus-dir` は**リポジトリルート**基準、`--qrels` / `--output` は
+> **実行ディレクトリ**基準で解決されます。別ディレクトリから実行するときは `--corpus-dir` に
+> 絶対パスを渡してください（実行ディレクトリ基準と食い違う場合は警告が出ます）。
+
 **doctor が error のとき**は、`--format text` の `hint:` 行を先に確認する。よくある原因は
 Qdrant (`QDRANT_URL`) の未起動、`.env` の読み込み忘れ、埋め込みサーバ (`LLAMA_SERVER_URL`) の未起動、
 クラウド利用時の API キーまたは `RAG_ALLOWED_ENDPOINT_HOSTS` の不足。直したら doctor を再実行し、

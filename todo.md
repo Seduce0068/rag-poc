@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] README のクイックスタートを通しで実行（init→doctor→ingest→query→gen-qrels→evaluate まで完走）。`--corpus-dir` がリポジトリルート基準で `--qrels` と基準が違う罠に対し警告を追加し、README に注意書きを追記
+
 - [x] `gen-qrels` に `--allow-external-corpus` を追加し、`--auto-fill` が simple_queries も下書き、生成 qrels の `id` を相対パス由来に（同名ファイル衝突を解消）。`gen-qrels --auto-fill` → `evaluate` の通しを実測
 
 - [x] クラウド経路: HTTP 401/403/429/5xx を再試行可否まで含めて分類、接続失敗の文言を分類器に合わせ（実測 `error_code: connection, retryable: true`）、`RAG_CLOUD_CHAT_ENABLED=1` 時の `RAG_CLOUD_MODEL` 空文字を拒否

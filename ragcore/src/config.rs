@@ -408,6 +408,21 @@ impl Config {
         let root = repo_root();
         let resolved =
             resolve_corpus_dir_inner(raw, &root, self.allow_external_corpus, home.as_deref())?;
+        // 相対パスはリポジトリルート基準で解決する（`--qrels` などの cwd 基準と混在しやすい）。
+        // 実行ディレクトリ基準なら別の場所を指す場合だけ、取り違えを警告する。
+        if !raw.is_absolute() {
+            if let Ok(cwd) = std::env::current_dir() {
+                let from_cwd = cwd.join(raw);
+                if from_cwd.exists() && from_cwd.canonicalize().ok() != resolved.canonicalize().ok()
+                {
+                    eprintln!(
+                        "[warn] --corpus-dir is resolved from the repository root: {} (current directory would be {})",
+                        resolved.display(),
+                        from_cwd.display()
+                    );
+                }
+            }
+        }
         // 実体が存在するなら symlink を解決して範囲を再確認する。
         if let (Ok(real_path), Ok(real_root)) = (
             std::fs::canonicalize(&resolved),
@@ -949,6 +964,15 @@ mod tests {
         config.vector_size = 1536;
         config.cloud.api_key = Some("dummy".to_string());
         assert!(config.validate().is_err());
+    }
+
+    /// 相対パスはリポジトリルート基準（cwd 基準ではない）。
+    #[test]
+    fn resolve_corpus_dir_ignores_cwd_for_relative_paths() {
+        let resolved =
+            resolve_corpus_dir_inner(Path::new("corpus-subset"), Path::new("/repo"), true, None)
+                .unwrap();
+        assert_eq!(resolved, PathBuf::from("/repo/corpus-subset"));
     }
 
     #[test]
