@@ -121,7 +121,9 @@ const EXCLUDED_SCAN_DIRS: &[&str] = &[
 /// 走査の上限と除外設定。
 #[derive(Debug, Clone)]
 pub struct ScanPolicy {
+    /// 走査する深さの上限（ルートを 0 とする）。
     pub max_depth: u32,
+    /// 集めるファイル数の上限（超えたら fail-close）。
     pub max_files: usize,
     /// 追加の除外ディレクトリ名（大文字小文字は区別する）。
     pub excluded_dirs: Vec<String>,
@@ -1168,6 +1170,10 @@ fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
     Ok(IngestLock { path })
 }
 
+/// 1 ファイルをチャンクへ分割する。
+///
+/// chunk は「見出し行 + 本文」で構成するため、本文の長さが `chunk_size` 以下でも
+/// 見出し分だけ実長が超えることがある（意図した挙動）。
 pub fn iter_chunks(
     path: &Path,
     root: &Path,
@@ -1288,6 +1294,7 @@ fn resolved_vector_size(config: &Config) -> usize {
     }
 }
 
+/// コーパスを Qdrant へ投入する（`--recreate` や空コーパス許可も含む入口）。
 pub fn run(
     config: &Config,
     corpus_dir: &Path,
@@ -1332,11 +1339,17 @@ pub fn run_with_checkpoint(
 
 /// `ingest` の実行オプション。引数が増えたため構造体で渡す。
 pub struct IngestOptions<'a> {
+    /// staging へ作ってから昇格する（既存コレクションを守る）。
     pub recreate: bool,
+    /// 確認プロンプトを省略する（`--recreate` と併用）。
     pub yes: bool,
+    /// チェックポイントの保存先（未指定ならコレクション別の既定）。
     pub checkpoint_path: Option<&'a Path>,
+    /// チャンクが 0 件でも recreate を許可する。
     pub allow_empty: bool,
+    /// 実行結果の JSON を書き出す先。
     pub summary_path: Option<&'a Path>,
+    /// 埋め込みも書き込みもせず件数だけ返す。
     pub dry_run: bool,
     /// 読めないファイル（非 UTF-8 等）を警告して飛ばす（既定は fail-close）。
     pub skip_unreadable: bool,

@@ -16,6 +16,8 @@
 //! `unsafe` ブロック・関数・トレイトは一切使用しない。
 
 #![forbid(unsafe_code)]
+// 公開 API はすべて rustdoc で説明する（`cargo doc` で欠落を検出できる）。
+#![deny(missing_docs)]
 
 pub mod cloud;
 pub mod config;

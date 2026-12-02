@@ -307,6 +307,9 @@ pub fn embed_failure_message(status: u16) -> String {
     format!("cloud embeddings HTTP {status}")
 }
 
+/// 失敗回数に応じた待ち時間（指数バックオフ + ジッタ）。
+///
+/// ジッタはスレッド間の同期崩れを避けるため時刻と単調カウンタから作る。
 pub fn retry_backoff(failure_count: usize) -> Duration {
     // ジッタ用の非決定的シード。rand は使わず、時刻ナノ秒 + 単調カウンタで分散させる。
     let nanos = std::time::SystemTime::now()

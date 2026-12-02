@@ -12,11 +12,17 @@ use serde::{Deserialize, Serialize};
 /// 一切見ず、固定文言だけを手掛かりにする純粋判定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
+    /// 応答が時間内に返らなかった（再試行してよい）。
     Timeout,
+    /// 接続・5xx・レート制限など、時間をおけば回復しうる失敗。
     Connection,
+    /// 認証・認可の失敗（再試行しても無駄）。
     Auth,
+    /// 応答の形が期待と違う（パース失敗など。再試行で直る場合がある）。
     InvalidResponse,
+    /// 入力や設定の誤り（利用者が直すべきもの）。
     Validation,
+    /// 上記に当てはまらない失敗。
     Unknown,
 }
 
@@ -131,9 +137,13 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
 /// `diagnostics` にはファイル名とキー名のみを格納し、JSON の値は一切含めない。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GateReport {
+    /// 全項目が通ったか。
     pub ok: bool,
+    /// 検査した項目数。
     pub checked: usize,
+    /// 失敗した項目数。
     pub failed: usize,
+    /// 失敗の内訳（ファイル名とキー名のみ。値は含めない）。
     pub diagnostics: Vec<String>,
 }
 

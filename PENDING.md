@@ -622,3 +622,14 @@ lib 251 / bin 36 / CLI 37 で、作業ツリーと同数。
 
 この確認を経て `0.1.0` → `0.2.0` に上げ、CHANGELOG の `Unreleased` を `[0.2.0] - 2026-12-03` として確定した
 （`meta.version` も `0.2.0` になることを実測）。
+
+### rustdoc の検証と公開 API の文書化
+
+`cargo doc` を `-D warnings` で通し、公開 API の未文書化（`missing_docs`）を 93 件 → 0 件にした。
+
+- `#![deny(missing_docs)]` を `lib.rs` に追加（今後は未文書化の公開項目でビルドが落ちる）
+- `scripts/ci-smoke.sh` に `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` を追加（CI でも実行）
+
+あわせてドキュメントのリンク切れを 1 件修正（`docs/reference.md` の `../explanation.md` は存在せず、
+正しくは同ディレクトリの `explanation.md`）。`docs/index.md` に未掲載だった
+`design-generalization.md` を追加した。

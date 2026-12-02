@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] rustdoc を警告付きで検証（リンク切れ 1 件修正、`docs/index.md` の未掲載文書を追加）。公開 API の `missing_docs` を 93 → 0 件にし、`#![deny(missing_docs)]` と `ci-smoke` の `cargo doc` で固定
+
 - [x] README のクイックスタートを通しで実行（init→doctor→ingest→query→gen-qrels→evaluate まで完走）。`--corpus-dir` がリポジトリルート基準で `--qrels` と基準が違う罠に対し警告を追加し、README に注意書きを追記
 
 - [x] `gen-qrels` に `--allow-external-corpus` を追加し、`--auto-fill` が simple_queries も下書き、生成 qrels の `id` を相対パス由来に（同名ファイル衝突を解消）。`gen-qrels --auto-fill` → `evaluate` の通しを実測

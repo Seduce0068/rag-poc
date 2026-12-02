@@ -470,7 +470,7 @@ suffix・basename で照合する。現行実装は出力時に集約平均を�
 | rerank nDCG@5 | 0.8819 | cloud_bench top10 + hit@k | 91 ファイル | 1380 | 9（`rerank_query_count=9`） | 1 | `eval-results-cloud-full.json` |
 | `qwen3-embedding-8b` の nDCG@10 | 0.8978 | cloud_bench top10 + hit@k | 6 ファイルのサブセット | 81 | 6 | 1 | `eval-results-cloud-qwen3-subset.json` |
 | 全量 qwen `hybrid-rerank` のレイテンシ平均 | 6.22 秒 | evaluate query-level hit@k | `rag_poc_full`（88 ファイル） | 2200 | 9 | 10 | `eval-results-baseline.json`（ウォームアップ 1 回＋10 回計測＝60 サンプル） |
-| qwen サブセット `hybrid` の hit@1 | 0.1667 | evaluate query-level hit@k | 6 ファイルのサブセット | 81 | 6 | 1 | 親提示値（R2-B 指示。6 クエリ中 1 件が rank1、[モデル比較の背景](../explanation.md#なぜ-ruri-を比較したか)と整合） |
+| qwen サブセット `hybrid` の hit@1 | 0.1667 | evaluate query-level hit@k | 6 ファイルのサブセット | 81 | 6 | 1 | 親提示値（R2-B 指示。6 クエリ中 1 件が rank1、[モデル比較の背景](explanation.md#なぜ-ruri-を比較したか)と整合） |
 | qwen サブセット `hybrid` の nDCG@10 | 0.5384 | evaluate query-level hit@k | 6 ファイルのサブセット | 81 | 6 | 1 | 親提示値（R2-B 指示。同上条件） |
 | `gemini-embedding-2` の hit@1 | 1.0 | cloud_bench top10 + hit@k | 6 ファイルのサブセット | 81 | 6 | 1 | `eval-results-cloud-gemini-subset.json` |
 | `gemini-embedding-2` の nDCG@10 | 1.0 | cloud_bench top10 + hit@k | 6 ファイルのサブセット | 81 | 6 | 1 | `eval-results-cloud-gemini-subset.json` |

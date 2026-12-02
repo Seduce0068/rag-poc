@@ -24,8 +24,11 @@ pub enum EmbedRole {
     Passage,
 }
 
+/// 埋め込みの取得元。
 pub enum Embedder {
+    /// llama-server などのローカル互換サーバ。
     Local(LlamaClient),
+    /// クラウド API（`RAG_CLOUD_ENABLED=1`）。
     Cloud(Box<CloudClient>),
 }
 

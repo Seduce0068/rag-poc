@@ -14,19 +14,29 @@ pub const MAX_TOP_K: usize = 1000;
 /// opencodeGO（クラウド）の設定。既定では一切有効化されない。
 #[derive(Clone)]
 pub struct CloudConfig {
+    /// 埋め込みをクラウドで行う（`RAG_CLOUD_ENABLED=1`）。
     pub enabled: bool,
+    /// 回答生成もクラウドで行う（`RAG_CLOUD_CHAT_ENABLED=1`。`enabled` が前提）。
     pub chat_enabled: bool,
+    /// 埋め込み応答の形式（未設定ならプロバイダ既定）。
     pub encoding_format: Option<String>,
     /// 埋め込み要求の `input_type`（query 側）。None ならキーを送らない。
     pub input_type_query: Option<String>,
     /// 埋め込み要求の `input_type`（passage 側）。None ならキーを送らない。
     pub input_type_passage: Option<String>,
+    /// API のベース URL（https 必須。loopback のみ http 可）。
     pub base_url: String,
+    /// 埋め込みモデル名（クラウド利用時は必須）。
     pub embed_model: String,
+    /// 埋め込み次元（未設定ならプリセット既定）。
     pub embed_dimension: Option<usize>,
+    /// チャットモデル名（`chat_enabled` のとき必須）。
     pub model: String,
+    /// クラウド HTTP のタイムアウト秒。
     pub timeout_secs: f64,
+    /// API キー（`Debug` では伏せる）。
     pub api_key: Option<String>,
+    /// API キーの環境変数名（設定由来を示すためだけに保持）。
     pub api_key_name: Option<&'static str>,
 }
 
@@ -70,8 +80,10 @@ impl From<ValidatedEndpoint> for String {
     }
 }
 
+/// 環境変数から解決した実効設定。
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// コーパスのルート（相対指定はリポジトリルート基準）。
     pub corpus_dir: PathBuf,
     /// コーパスディレクトリがリポジトリ外の場合だけ許可する（既定は拒否）。
     pub allow_external_corpus: bool,
@@ -79,36 +91,62 @@ pub struct Config {
     pub ingest_checkpoint: bool,
     /// コーパスから消えたファイルの chunk を削除する（既定で有効、`0` で無効）。
     pub ingest_prune: bool,
+    /// keyword 検索で文字 n-gram も使う（日本語向け）。
     pub keyword_ngram: bool,
+    /// クラウド chat のセッションヘッダに載せる識別子。
     pub chat_session_id: String,
+    /// Qdrant のコレクション名。
     pub collection: String,
+    /// 埋め込み・chat を提供するローカルサーバの URL。
     pub llama_server_url: String,
+    /// ローカル chat の URL（未設定なら `llama_server_url`）。
     pub llama_chat_url: String,
+    /// Qdrant のエンドポイント。
     pub qdrant_url: String,
+    /// loopback 以外のエンドポイントを許可する（既定は拒否）。
     pub allow_remote_endpoints: bool,
+    /// リモート接続を許可するホスト名の一覧。
     pub allowed_endpoint_hosts: Vec<String>,
+    /// 埋め込みモデル名（クラウド利用時は必須）。
     pub embed_model: String,
+    /// チャットモデル名。
     pub chat_model: String,
+    /// 埋め込みベクトルの次元。
     pub vector_size: usize,
+    /// チャンクの最大文字数（見出し行を含むため実長はこれを超えうる）。
     pub chunk_size: usize,
+    /// 隣接チャンクで重ねる文字数。
     pub chunk_overlap: usize,
+    /// 取得するヒット数（フィルタ適用後の上限）。
     pub top_k: usize,
+    /// 質問文の最大文字数。
     pub question_max_chars: usize,
+    /// rerank で LLM に渡す候補数。
     pub rerank_max_docs: usize,
+    /// rerank の指示文スタイル（`strict` / `legacy`）。
     pub rerank_prompt_style: String,
+    /// クエリ側の埋め込みプレフィックス。
     pub embed_prefix_query: String,
+    /// passage 側の埋め込みプレフィックス。
     pub embed_prefix_passage: String,
+    /// ローカルサーバへの HTTP タイムアウト秒。
     pub llama_timeout_secs: f64,
+    /// Qdrant への HTTP タイムアウト秒。
     pub qdrant_timeout_secs: f64,
+    /// 回答生成 1 回のタイムアウト秒。
     pub answer_timeout_secs: f64,
+    /// クラウド（opencodeGO）の設定。
     pub cloud: CloudConfig,
 }
 
 /// `RAG_PRESET` の既知値が埋める既定値（純粋関数・env を読まない）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresetDefaults {
+    /// プリセットの既定ベース URL。
     pub base_url: &'static str,
+    /// クエリ側 `input_type` の既定（None ならキーを送らない）。
     pub input_type_query: Option<&'static str>,
+    /// passage 側 `input_type` の既定（None ならキーを送らない）。
     pub input_type_passage: Option<&'static str>,
 }
 
@@ -293,6 +331,7 @@ fn resolve_corpus_dir_inner(
 }
 
 impl Config {
+    /// 環境変数から設定を読み、プリセット適用と検証まで行う。
     pub fn from_env() -> Result<Self, String> {
         let llama_server_url = env_str("LLAMA_SERVER_URL", "http://127.0.0.1:8090");
         let llama_chat_url = env_str("LLAMA_CHAT_URL", &llama_server_url);
@@ -530,6 +569,7 @@ impl Config {
         Ok(())
     }
 
+    /// 値の整合性を検証する（接続先・次元・タイムアウトなど）。
     pub fn validate(&self) -> Result<(), String> {
         // セッション ID はヘッダに載るため、長さと文字種を制限する（制御文字・空白を拒否）。
         if self.chat_session_id.is_empty()

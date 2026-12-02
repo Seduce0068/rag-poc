@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 公開 API の rustdoc（`#![deny(missing_docs)]`、`ci-smoke` で `cargo doc -D warnings`）
+- ドキュメント索引に `design-generalization.md` を追加
+
 - `compare` / `stats` / `config` サブコマンド
 - `query --input`（保存済み JSON の再整形）、`--questions-file`（一括検索）、`--sort` / `--order`
 - `query` / `evaluate` / `stats` の `--collection` 上書き

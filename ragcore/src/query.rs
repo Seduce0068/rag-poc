@@ -16,6 +16,7 @@ use crate::search::{
 };
 use crate::{classify_error_message, ErrorKind};
 
+/// 利用できる検索モード（`--mode` の許容値）。
 pub const SEARCH_MODES: [&str; 4] = ["dense", "keyword", "hybrid", "hybrid-rerank"];
 
 fn payload_text(point: &Value) -> String {
@@ -141,13 +142,20 @@ fn keyword_points(
 /// 型付き分類のため 3 キー（`error_code` / `retryable` / `attempts`）を追加する。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SearchError {
+    /// 失敗した段階（embed / search / rerank など）。
     pub stage: String,
+    /// 失敗したモード。
     pub mode: String,
+    /// 失敗の型（`dense` 側 / `keyword` 側などの由来）。
     #[serde(rename = "type")]
     pub error_type: String,
+    /// 利用者向けの説明（再試行方法を含む）。
     pub message: String,
+    /// 機械判定用の分類（`timeout` / `connection` / `auth` など）。
     pub error_code: String,
+    /// 再試行してよいか。
     pub retryable: bool,
+    /// クラウド呼び出しの試行回数（ローカル経路は 0）。
     pub attempts: u32,
 }
 
@@ -221,11 +229,15 @@ fn push_error_with_attempts(
 /// hits と検索中に記録したエラーの組。
 #[derive(Debug, Clone)]
 pub struct SearchResult {
+    /// ヒット（フィルタ前・top_k 適用後）。
     pub hits: Vec<Value>,
+    /// 検索中に記録した部分失敗。
     pub errors: Vec<SearchError>,
     /// 一部の検索経路が失敗した（結果は部分的）。hits が空でも「該当なし」と区別できる。
     pub degraded: bool,
+    /// rerank で並びが変わらなかったか（rerank 非実行時は None）。
     pub unchanged: Option<bool>,
+    /// keyword 側の scroll が打ち切られたか。
     pub truncated: bool,
     /// クラウド経路で取得した usage スナップショット（ローカル経路では None）。
     pub usage: Option<Value>,
@@ -398,6 +410,7 @@ pub fn generate_answer(
     }
 }
 
+/// 指定モードで検索する。
 pub fn search(
     config: &Config,
     question: &str,

@@ -256,6 +256,12 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
 引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。
 
+## 公開 API のドキュメント
+
+`ragcore` は `#![deny(missing_docs)]` を有効にしているため、公開項目に rustdoc コメントが無いとビルドが失敗する。
+`bash scripts/ci-smoke.sh` は `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` も実行し、リンク切れや
+未文書化を検出する（CI の `gates` でも同じスクリプトが走る）。
+
 ## 性能測定
 
 `bash scripts/bench-scale.sh <corpus-dir>` で `ingest --dry-run` の所要時間と最大メモリを測れる

@@ -48,7 +48,9 @@ fn request_timeout(secs: f64) -> Duration {
 /// scroll の結果。上限到達で未取得分が残る場合は `truncated = true`。
 #[derive(Debug, Clone)]
 pub struct ScrollResult {
+    /// 取得した point（`with_vector` 指定時は `vector` を含む）。
     pub points: Vec<serde_json::Value>,
+    /// ページ上限に達して未取得分が残っているか。
     pub truncated: bool,
 }
 

@@ -17,27 +17,39 @@ use sha2::{Digest, Sha256};
 /// スコア分布（min / max / mean / stdev、6 桁丸め）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Distribution {
+    /// 最小値。
     pub min: f64,
+    /// 最大値。
     pub max: f64,
+    /// 平均値。
     pub mean: f64,
+    /// 標準偏差（母集団）。
     pub stdev: f64,
 }
 
 /// レイテンシ統計（`count` はサンプル数、統計値は 6 桁丸め）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LatencyStats {
+    /// サンプル数。
     pub count: usize,
+    /// 平均秒数。
     pub avg: f64,
+    /// 中央値秒数。
     pub median: f64,
+    /// 最小秒数。
     pub min: f64,
+    /// 最大秒数。
     pub max: f64,
+    /// 標準偏差秒数。
     pub stdev: f64,
 }
 
 /// コーパスの fingerprint（ファイル数と本文連結の SHA-256 hex）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CorpusFingerprint {
+    /// 対象ファイル数。
     pub count: usize,
+    /// 本文連結の SHA-256 hex。
     pub sha256: String,
 }
 
@@ -807,6 +819,7 @@ fn accumulate_usage(total: &mut Option<Value>, incoming: &Option<Value>) {
     }
 }
 
+/// モード別の recall（simple_queries の query 単位 hit@k の平均）。
 pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<String, f64> {
     let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
         std::collections::BTreeMap::new();
@@ -915,6 +928,7 @@ pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
     validate_qrels(simple, heldout)
 }
 
+/// qrels を読み、モードごとに評価して成果物を書き出す。
 pub fn run(
     config: &Config,
     qrels_path: &Path,

@@ -37,6 +37,14 @@ case "$gate" in
   *) echo "check_eval_results unexpected: $gate" >&2; exit 1 ;;
 esac
 
+# 公開 API の rustdoc が壊れていないか（リンク切れ・未文書化）。
+if RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path ragcore/Cargo.toml --no-deps --locked --quiet >/dev/null 2>&1; then
+  echo 'ci-smoke: rustdoc ok'
+else
+  echo 'ci-smoke: rustdoc failed' >&2
+  exit 1
+fi
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。
