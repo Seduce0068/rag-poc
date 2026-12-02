@@ -179,7 +179,7 @@ chat を要する `hybrid-rerank` は chat 未設定・未起動だと `error` �
 `--baseline` の比較も同じ集計を使う。
 
 `evaluate` は simple と held-out の全クエリを 4 モードで 1 回ずつ検索する。
-旧 Python 実装固有の評価オプション、複数回計測、回答生成の成果物保存には対応しない。
+旧 Python 実装固有の評価オプションと回答生成の成果物保存には対応しない（計測回数は `--repeat` / `RAG_EVAL_REPEAT` で指定できる）。
 
 `--version` / `-V` はバージョンを表示する。`--help` / `-h` はサブコマンド一覧を表示する。
 

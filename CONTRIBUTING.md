@@ -37,14 +37,14 @@ Issue・PR・コミット・成果物へ記載しない。
 cargo fmt --manifest-path ragcore/Cargo.toml -- --check
 
 # 2. テスト（lib / bin / CLI 統合テスト tests/cli.rs）
-cargo test --manifest-path ragcore/Cargo.toml
+cargo test --manifest-path ragcore/Cargo.toml --locked
 
 # 3. 静的解析（unsafe は crate 属性で禁止済み。追加するとコンパイルが通らない）
 cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings -D clippy::undocumented_unsafe_blocks
 
 # 4. CLI の煙テスト（CI と同一のスクリプト。リポジトリ直下から実行）
 bash scripts/ci-smoke.sh
-bash scripts/audit.sh   # 依存の既知脆弱性（cargo-audit 未導入なら案内のみ）
+bash scripts/audit.sh   # 依存の既知脆弱性（未導入なら exit 2 で「未実施」を示す）
 
 # 5. ドキュメント lint
 npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md

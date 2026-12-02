@@ -1,7 +1,7 @@
 //! `ragcore doctor` の読み取り専用診断。
 
 use ragcore::config::Config;
-use ragcore::ingest::{default_checkpoint_path, read_checkpoint};
+use ragcore::ingest::{checkpoint_state, default_checkpoint_path, CheckpointState};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -68,6 +68,28 @@ pub fn resolve_embedding_check_url(
     } else {
         format!("{base}/v1/models")
     })
+}
+
+/// embedding チェック失敗時の案内。クラウドとローカルで原因が違うため分ける。
+fn embedding_failure_hint(cloud_enabled: bool, status: Option<u16>) -> &'static str {
+    if cloud_enabled {
+        match status {
+            Some(401) | Some(403) => {
+                "The cloud endpoint rejected the request; check the API key (OPENCODE_GO_API_KEY / OPENCODE_API_KEY) and RAG_ALLOWED_ENDPOINT_HOSTS."
+            }
+            Some(404) => {
+                "The cloud endpoint path may be wrong; check RAG_CLOUD_BASE_URL and the model name."
+            }
+            Some(_) => {
+                "Check the cloud endpoint: base URL, API key, allowed hosts, and the embedding model name."
+            }
+            None => {
+                "The cloud endpoint is unreachable; check network access, RAG_CLOUD_BASE_URL, and RAG_ALLOW_REMOTE_ENDPOINTS / RAG_ALLOWED_ENDPOINT_HOSTS."
+            }
+        }
+    } else {
+        "Start the local embedding server (llama-server) or fix LLAMA_SERVER_URL."
+    }
 }
 
 /// 表示用パス。リポジトリ配下なら相対、それ以外はファイル名だけにする。
@@ -191,7 +213,10 @@ fn qrels_sources_check(path: &str) -> Check {
 /// 1 チェックを人間向け 1 行にする（`text` 形式）。
 pub fn check_line(check: &Check) -> String {
     let mut line = format!("[{}] {}: {}", check.status, check.name, check.message);
-    if check.status == STATUS_ERROR {
+    // error は必ず、skip は「対応不要」以外のときだけ案内を出す。
+    let show_hint = check.status == STATUS_ERROR
+        || (check.status == STATUS_SKIP && check.suggestion != "No action needed.");
+    if show_hint {
         line.push_str(&format!("\n  hint: {}", check.suggestion));
     }
     line
@@ -539,7 +564,7 @@ pub fn run_checks() -> Vec<Check> {
                             "embedding",
                             STATUS_ERROR,
                             "embedding endpoint is unreachable",
-                            "Start the embedding server or fix the endpoint configuration.",
+                            embedding_failure_hint(config.cloud.enabled, None),
                         )),
                     },
                     Err(_) => checks.push(make_check(
@@ -579,14 +604,26 @@ pub fn run_checks() -> Vec<Check> {
                     "No action needed.",
                 ));
             } else {
-                match read_checkpoint(&path) {
-                    Some(keys) => checks.push(make_check(
+                match checkpoint_state(&path) {
+                    CheckpointState::Readable(count) => checks.push(make_check(
                         "checkpoint",
                         STATUS_OK,
-                        format!("checkpoint is readable ({} chunks tracked)", keys.len()),
+                        format!("checkpoint is readable ({count} chunks tracked)"),
                         "No action needed.",
                     )),
-                    None => checks.push(make_check(
+                    CheckpointState::Outdated => checks.push(make_check(
+                        "checkpoint",
+                        STATUS_SKIP,
+                        "checkpoint was written with an older payload schema; the next ingest re-embeds once",
+                        "No action needed; the next ingest refreshes it automatically.",
+                    )),
+                    CheckpointState::Missing => checks.push(make_check(
+                        "checkpoint",
+                        STATUS_OK,
+                        "no checkpoint yet (the next ingest will embed every chunk)",
+                        "No action needed.",
+                    )),
+                    CheckpointState::Corrupt => checks.push(make_check(
                         "checkpoint",
                         STATUS_ERROR,
                         "checkpoint exists but could not be read or parsed; ingest will fall back to a full re-ingest",

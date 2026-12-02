@@ -13,7 +13,8 @@ cargo-audit が未導入です。次のいずれかで導入してください�
 
 導入後の実行: bash scripts/audit.sh
 EOS
-  exit 0
+  # 「監査できていない」ことを成功と区別する。
+  exit 2
 fi
 
 cd ragcore

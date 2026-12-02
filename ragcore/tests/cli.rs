@@ -253,6 +253,79 @@ fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
 }
 
 #[test]
+fn doctor_rejects_unknown_format() {
+    let output = Command::new(bin())
+        .args(["doctor", "--format", "xml"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&output.stderr).is_empty());
+}
+
+#[test]
+fn doctor_reports_invalid_qrels() {
+    let dir = temp_dir("doctor-qrels");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(&qrels, r#"{"simple_queries":[]}"#).expect("qrels");
+    let output = Command::new(bin())
+        .args([
+            "doctor",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--format",
+            "text",
+        ])
+        .output()
+        .expect("run");
+    // qrels が不正なので error を含み、終了コードは 1。
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("qrels"), "stdout: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_refuses_overwrite_without_force() {
+    let dir = temp_dir("genqrels-force");
+    let out = dir.join("qrels.json");
+    let first = Command::new(bin())
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            &out.to_string_lossy(),
+        ])
+        .output()
+        .expect("first");
+    assert_eq!(first.status.code(), Some(0));
+    let second = Command::new(bin())
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            &out.to_string_lossy(),
+        ])
+        .output()
+        .expect("second");
+    assert_eq!(second.status.code(), Some(1), "must refuse overwrite");
+    let forced = Command::new(bin())
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            &out.to_string_lossy(),
+            "--force",
+        ])
+        .output()
+        .expect("forced");
+    assert_eq!(forced.status.code(), Some(0), "must overwrite with --force");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn query_rejects_unknown_format() {
     let output = Command::new(bin())
         .args(["query", "hello", "--format", "xml"])

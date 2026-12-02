@@ -125,6 +125,41 @@ fn point_checkpoint_key(point: &Value) -> Option<String> {
     Some(checkpoint_key(source, text))
 }
 
+/// チェックポイントの状態（診断用）。`read_checkpoint` の `None` を原因別に分ける。
+#[derive(Debug, PartialEq, Eq)]
+pub enum CheckpointState {
+    /// ファイルが無い（未 ingest の正常状態）。
+    Missing,
+    /// 読めてキー数が分かる。
+    Readable(usize),
+    /// 形式は正しいが payload スキーマ版が古い（次回 1 回だけ全量再投入になる）。
+    Outdated,
+    /// 壊れている・権限が無いなど。
+    Corrupt,
+}
+
+/// チェックポイントの状態を判定する（`doctor` 用。読み取りのみ）。
+pub fn checkpoint_state(path: &Path) -> CheckpointState {
+    let Ok(text) = fs::read_to_string(path) else {
+        return CheckpointState::Corrupt;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return CheckpointState::Corrupt;
+    };
+    if value.get("version").and_then(Value::as_u64) != Some(CHECKPOINT_VERSION) {
+        return CheckpointState::Corrupt;
+    }
+    if value.get("payload_schema_version").and_then(Value::as_u64) != Some(PAYLOAD_SCHEMA_VERSION) {
+        return CheckpointState::Outdated;
+    }
+    match value.get("keys").and_then(Value::as_array) {
+        Some(entries) if entries.iter().all(Value::is_string) => {
+            CheckpointState::Readable(entries.len())
+        }
+        _ => CheckpointState::Corrupt,
+    }
+}
+
 /// チェックポイント JSON を読み、壊れていれば `None`（fail-open＝全量に戻す）。
 /// 失敗の詳細はログに出さない（パス・内容を漏らさないため）。
 /// チェックポイントを読む。壊れていれば `None`（呼び出し側は全量再取り込みへフォールバック）。

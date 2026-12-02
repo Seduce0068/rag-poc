@@ -23,9 +23,19 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`stats` 相当のコレクション確認コマンドが無い** — 根拠 `ragcore/src/main.rs:32` / CY1-B5 / 件数・次元・状態を Qdrant UI なしで見られない
+- [ ] **`evaluate compare`（複数結果の並列比較）が無い** — 根拠 `ragcore/src/main.rs:138` / CY1-B4 / A/B 比較が手作業になる
+- [ ] **検索結果の `--sort` が無い** — 根拠 `ragcore/src/main.rs:752` / CY1-B1 / score 以外（modified/source）で並べ替えできない
+
 ### 優先度: 低
 
+- [ ] **CI に `workflow_dispatch` が無い** — 根拠 `.github/workflows/ci.yml:3` / CY1-C7 / 手動再検証の導線が無い
+- [ ] **`--top-k` がフィルタ後件数を保証しない点の明記** — 根拠 `ragcore/src/main.rs:920` / CY1-B2 / 必要ならオーバーフェッチ
+- [ ] **ingest / doctor / evaluate の巨大関数分割** — 根拠 `ragcore/src/ingest.rs:1012` / CY1-A1..A5 / 保守性のための段階分割
+
 ## 完了
+
+- [x] `init --preset opencode-go` に埋め込み設定を追加、doctor の embedding 提案をクラウド/ローカルで分岐、skip の hint 表示、checkpoint を原因別判定（schema 古い=skip）、doctor/gen-qrels の CLI テスト、ci-smoke の env 隔離、audit.sh の終了コード、CONTRIBUTING の --locked、reference の --repeat 矛盾
 
 - [x] 出力整形の二重実装を解消（jsonl/csv/tsv を共通の `write_hit_rows` に集約）し、`ingest --summary PATH` で機械可読サマリを出力
 
