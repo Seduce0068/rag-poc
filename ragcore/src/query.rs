@@ -69,8 +69,15 @@ pub fn dedupe_hits(hits: Vec<Value>) -> Vec<Value> {
         );
         match seen.get(&key) {
             Some(&index) => {
-                let current = result[index]["score"].as_f64().unwrap_or(f64::MIN);
-                let candidate = hit["score"].as_f64().unwrap_or(f64::MIN);
+                let current = result[index]["score"]
+                    .as_f64()
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(f64::MIN);
+                // NaN は比較が常に false になり優劣を誤るため、非有限は最小値として扱う。
+                let candidate = hit["score"]
+                    .as_f64()
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(f64::MIN);
                 if candidate > current {
                     result[index] = hit;
                 }

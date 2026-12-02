@@ -245,8 +245,9 @@ pub fn rrf_fuse(rankings: &[Vec<Value>], top_k: usize) -> Vec<Value> {
             .partial_cmp(&score_a)
             .unwrap_or(Ordering::Equal)
             .then_with(|| {
-                let id_a = a.get("id").map(Value::to_string).unwrap_or_default();
-                let id_b = b.get("id").map(Value::to_string).unwrap_or_default();
+                // Python の str(id) に合わせ、文字列は引用符を付けずに比較する。
+                let id_a = display_value(a.get("id"));
+                let id_b = display_value(b.get("id"));
                 id_a.cmp(&id_b)
             })
     });
@@ -673,6 +674,21 @@ pub fn rerank_unchanged_status(value: Option<bool>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rrf_tiebreak_uses_plain_id_string() {
+        // score が同点なら str(id) の辞書順。"10" < "2" になること。
+        // 2 つのランキングで 1 位どうし（同点）にし、タイブレークだけを見る。
+        let fused = rrf_fuse(
+            &[
+                vec![json!({"id": "2", "source": "b.md"})],
+                vec![json!({"id": "10", "source": "a.md"})],
+            ],
+            10,
+        );
+        assert_eq!(fused[0]["id"], json!("10"));
+        assert_eq!(fused[1]["id"], json!("2"));
+    }
 
     #[test]
     fn rrf_fuse_uses_k60_and_top_k() {

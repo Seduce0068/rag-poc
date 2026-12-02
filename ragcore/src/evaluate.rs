@@ -217,7 +217,12 @@ pub fn ndcg_at(relevant: &[String], retrieved: &[String], k: usize) -> f64 {
         }
     }
 
-    let ideal = relevant.len().min(k);
+    // 重複した relevant をそのまま数えると IDCG が過大になり nDCG が 1.0 に届かない。
+    // DCG 側の credited と同じキー（小文字化）でユニーク化する。
+    let mut unique: Vec<String> = relevant.iter().map(|value| value.to_lowercase()).collect();
+    unique.sort();
+    unique.dedup();
+    let ideal = unique.len().min(k);
     if ideal == 0 {
         return 0.0;
     }
@@ -1172,6 +1177,17 @@ mod tests {
         assert_eq!(ndcg_at(&relevant, &miss, 3), 0.0);
         let second = ndcg_at(&relevant, &[miss[0].clone(), hit[0].clone()], 2);
         assert!((second - 1.0 / 3.0f64.log2()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ndcg_at_dedupes_relevant_for_ideal() {
+        // 同じ正解が重複していても、完全一致なら 1.0（IDCG を過大にしない）。
+        let relevant = vec!["a.md".to_string(), "a.md".to_string()];
+        let score = ndcg_at(&relevant, &["a.md".into()], 2);
+        assert!((score - 1.0).abs() < 1e-9, "score: {score}");
+        // 大文字小文字違いも同一視する。
+        let relevant = vec!["A.md".to_string(), "a.md".to_string()];
+        assert!((ndcg_at(&relevant, &["a.md".into()], 2) - 1.0).abs() < 1e-9);
     }
 
     #[test]
