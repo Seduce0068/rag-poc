@@ -244,12 +244,32 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path) {
     let Some(entries) = skeleton["heldout_queries"].as_array_mut() else {
         return;
     };
+    let mut filled = 0usize;
+    let mut skipped = 0usize;
     for entry in entries {
+        // 既に手で書かれた値は上書きしない（プレースホルダのみ埋める）。
+        let query_is_placeholder = entry["query"]
+            .as_str()
+            .map(|value| value.contains("<FILL_QUERY>") || value.trim().is_empty())
+            .unwrap_or(true);
+        let expected_is_placeholder = entry["expected"]
+            .as_array()
+            .map(|values| {
+                values.iter().all(|value| {
+                    value
+                        .as_str()
+                        .map(|v| v.contains("<FILL_TERM>"))
+                        .unwrap_or(false)
+                }) || values.is_empty()
+            })
+            .unwrap_or(true);
         let Some(source) = entry["relevant_sources"][0].as_str().map(str::to_string) else {
+            skipped += 1;
             continue;
         };
         let path = root.join(&source);
         let Ok(body) = std::fs::read_to_string(&path) else {
+            skipped += 1;
             continue;
         };
         // 見出し行（# で始まる）を query 候補にし、無ければ先頭行を使う。
@@ -258,8 +278,12 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path) {
             .find(|line| line.trim_start().starts_with('#'))
             .map(|line| line.trim_start_matches('#').trim().to_string())
             .filter(|line| !line.is_empty());
+        let mut did_fill = false;
         if let Some(heading) = heading {
-            entry["query"] = json!(heading);
+            if query_is_placeholder {
+                entry["query"] = json!(heading);
+                did_fill = true;
+            }
         }
         // expected は見出しから作れないため、本文の最頻出ではない先頭の内容語を 1 つ選ぶ。
         if let Some(term) = body
@@ -270,10 +294,19 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path) {
             .find(|word| word.chars().count() >= 2)
             .map(str::to_string)
         {
-            entry["expected"] = json!([term]);
-            entry["auto_filled"] = json!(true);
+            if expected_is_placeholder {
+                entry["expected"] = json!([term]);
+                entry["auto_filled"] = json!(true);
+                did_fill = true;
+            }
+        }
+        if did_fill {
+            filled += 1;
+        } else {
+            skipped += 1;
         }
     }
+    eprintln!("[gen-qrels] auto-fill: filled {filled}, left as-is {skipped}");
 }
 
 /// qrels のスケルトンを書き出す。
@@ -859,6 +892,15 @@ fn run_compare(
     let right = read_json_file(Path::new(right_path))?;
     // query 成果物（hits を持つ）なら、指標ではなくヒットの差分を出す。
     if left.get("hits").is_some() || right.get("hits").is_some() {
+        // しきい値は評価成果物向け。hit 差分に黙って適用しない。
+        if (max_recall_drop - 0.05).abs() > f64::EPSILON
+            || (max_ndcg_drop - 0.05).abs() > f64::EPSILON
+        {
+            return Err(
+                "--max-recall-drop / --max-ndcg-drop apply to evaluation artifacts only; remove them for query hit diffs"
+                    .to_string(),
+            );
+        }
         return compare_hits(&left, &right, format, output);
     }
     let rows = compare_artifacts(&left, &right);
@@ -942,7 +984,16 @@ fn compare_hits(
     let mut left_pos: std::collections::HashMap<String, (usize, f64)> =
         std::collections::HashMap::new();
     for (index, hit) in left_hits.iter().enumerate() {
-        left_pos.insert(key(hit), (index, hit["score"].as_f64().unwrap_or(0.0)));
+        // 同一キーが複数あると差分が誤分類されるため、黙って上書きせず止める。
+        if left_pos
+            .insert(key(hit), (index, hit["score"].as_f64().unwrap_or(0.0)))
+            .is_some()
+        {
+            return Err(format!(
+                "duplicate hit key in --left (id or source): {}; the artifacts are not comparable",
+                key(hit)
+            ));
+        }
     }
     let mut rows: Vec<Value> = Vec::new();
     for (index, hit) in right_hits.iter().enumerate() {
@@ -1269,7 +1320,14 @@ fn rerender_saved(
     let answer = artifact["answer"].as_str();
     let mut out = String::new();
     match format {
-        "json" => out.push_str(&serde_json::to_string_pretty(artifact).map_err(|e| e.to_string())?),
+        "json" => {
+            // 並べ替えを反映するため、hits だけ差し替えた複製を出す。
+            let mut rendered = artifact.clone();
+            if let Some(object) = rendered.as_object_mut() {
+                object.insert("hits".to_string(), Value::Array(hits.clone()));
+            }
+            out.push_str(&serde_json::to_string_pretty(&rendered).map_err(|e| e.to_string())?);
+        }
         "jsonl" | "csv" | "tsv" => {
             write_hit_rows(&mut out, format, &hits, None)?;
         }
@@ -1463,21 +1521,45 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
             ensure_known_format(effective_format)?;
             if let Some(path) = &questions_file {
-                // 一括実行は JSONL 固定（1 質問 1 行）にして後段処理を簡単にする。
+                // 一括実行は JSONL 固定。フィルタ・並べ替え・全モードは単一実行と同じ規則で適用する。
+                if effective_format != "jsonl" {
+                    return Err(
+                        "--questions-file always writes JSONL; do not pass --format/--json"
+                            .to_string(),
+                    );
+                }
                 let body = std::fs::read_to_string(path)
                     .map_err(|error| format!("questions file read failed: {error}"))?;
+                let filters = HitFilters {
+                    source_prefix: &source_prefix,
+                    source_exclude: &source_exclude,
+                    modified_before: &modified_before,
+                    heading_contains: &heading_contains,
+                    modified_after: &modified_after,
+                    min_score,
+                };
                 let mut out = String::new();
                 for line in body.lines().map(str::trim).filter(|line| !line.is_empty()) {
-                    for hit in ragcore::query::search(&config, line, &modes[0], k)?.hits {
-                        let mut row = hit.clone();
-                        if let Some(object) = row.as_object_mut() {
-                            object.insert("question".to_string(), json!(line));
+                    for mode in &modes {
+                        let before = ragcore::query::search(&config, line, mode, k)?.hits;
+                        let kept: Vec<Value> = before
+                            .iter()
+                            .filter(|hit| filters.matches(hit))
+                            .cloned()
+                            .collect();
+                        warn_missing_metadata(&before, &filters, kept.len());
+                        for hit in sort_hits(kept, &sort, &order) {
+                            let mut row = hit.clone();
+                            if let Some(object) = row.as_object_mut() {
+                                object.insert("question".to_string(), json!(line));
+                                object.insert("mode".to_string(), json!(mode));
+                            }
+                            outln!(
+                                out,
+                                "{}",
+                                serde_json::to_string(&row).map_err(|e| e.to_string())?
+                            );
                         }
-                        outln!(
-                            out,
-                            "{}",
-                            serde_json::to_string(&row).map_err(|e| e.to_string())?
-                        );
                     }
                 }
                 return emit(&out, &output);

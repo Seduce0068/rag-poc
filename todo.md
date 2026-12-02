@@ -23,9 +23,17 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **依存更新 PR の受け入れ手順を決める** — 根拠 `.github/dependabot.yml:1` / CY5-B1 / 週次の更新 PR をどう検証・マージするか未定義
+- [ ] **計測の再実行手順とベースライン更新基準** — 根拠 `PENDING.md:243` / CY5-B2 / 単発の計測記録が陳腐化する
+- [ ] **CI/ローカル失敗時の切り分けフロー** — 根拠 `CONTRIBUTING.md:72` / CY5-B3 / 失敗種別ごとの調査順序が無い
+- [ ] **ドキュメント更新マトリクス** — 根拠 `CONTRIBUTING.md:71` / CY5-B4 / コード変更時にどの文書を更新するか未定義
+- [ ] **PENDING の週次チェックリストを正規スクリプトに合わせる** — 根拠 `PENDING.md:59` / CY5-B5 / ci-smoke と重複し audit が抜けている
+
 ### 優先度: 低
 
 ## 完了
+
+- [x] 新機能のバグ 4 件を修正（`--input --sort` の JSON 出力、compare の重複キー・しきい値、questions-file のフィルタ/ソート/JSONL 固定、auto-fill の上書き防止と報告）と CLI テスト 4 件
 
 - [x] `compare` が query 成果物のヒット差分（added/removed/moved/scored）を出せるようにし、`gen-qrels --auto-fill` を追加。キーワード検索は 81 points で 0.00〜0.02 秒と計測し、改善は保留と判断（PENDING に記録）
 

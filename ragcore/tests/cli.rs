@@ -253,6 +253,111 @@ fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
 }
 
 #[test]
+fn gen_qrels_auto_fill_reports_and_fills_placeholders() {
+    let dir = temp_dir("auto-fill");
+    let out = dir.join("qrels.json");
+    let output = Command::new(bin())
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            &out.to_string_lossy(),
+            "--auto-fill",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("auto-fill: filled"), "stderr: {stderr}");
+    let body = std::fs::read_to_string(&out).expect("qrels");
+    let parsed: serde_json::Value = serde_json::from_str(&body).expect("json");
+    let entries = parsed["heldout_queries"].as_array().expect("heldout");
+    assert!(entries
+        .iter()
+        .any(|entry| entry["auto_filled"] == serde_json::json!(true)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn compare_rejects_thresholds_for_query_artifacts() {
+    let dir = temp_dir("compare-hits");
+    let artifact = dir.join("query.json");
+    std::fs::write(
+        &artifact,
+        r#"{"hits":[{"id":1,"source":"a.md","score":0.5}]}"#,
+    )
+    .expect("artifact");
+    let output = Command::new(bin())
+        .args([
+            "compare",
+            "--left",
+            &artifact.to_string_lossy(),
+            "--right",
+            &artifact.to_string_lossy(),
+            "--max-recall-drop",
+            "0",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("evaluation artifacts only"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn query_input_applies_sort_to_json_output() {
+    let dir = temp_dir("input-sort");
+    let artifact = dir.join("query.json");
+    std::fs::write(
+        &artifact,
+        r#"{"hits":[{"id":2,"source":"b.md","score":0.1},{"id":1,"source":"a.md","score":0.9}]}"#,
+    )
+    .expect("artifact");
+    let output = Command::new(bin())
+        .args([
+            "query",
+            "unused",
+            "--input",
+            &artifact.to_string_lossy(),
+            "--format",
+            "json",
+            "--sort",
+            "source",
+            "--order",
+            "asc",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.find("a.md") < stdout.find("b.md"),
+        "sorted json must put a.md first: {stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn questions_file_requires_jsonl() {
+    let dir = temp_dir("questions-file");
+    let questions = dir.join("q.txt");
+    std::fs::write(&questions, "one\ntwo\n").expect("questions");
+    let output = Command::new(bin())
+        .args([
+            "query",
+            "x",
+            "--questions-file",
+            &questions.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("JSONL"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn doctor_rejects_unknown_format() {
     let output = Command::new(bin())
         .args(["doctor", "--format", "xml"])

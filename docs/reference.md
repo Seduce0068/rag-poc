@@ -120,7 +120,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 `--json` は `query` だけの後方互換別名である。`doctor` は `--format text|json`、`evaluate` は JSON 成果物と `--csv` を使う。新しいコマンドに `--json` は追加しない。
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
-| `--questions-file PATH` | 1 行 1 質問のファイルを読み、まとめて検索する。出力は JSONL（各 hit に `question` を付与） |
+| `--questions-file PATH` | 1 行 1 質問のファイルをまとめて検索する。出力は **JSONL 固定**（`--format`/`--json` はエラー）。フィルタ・`--sort`・複数 `--mode` は適用され、各 hit に `question` と `mode` が付く |
 | `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用。`--sort`/`--order` は適用、検索系オプションは無視） |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
@@ -202,7 +202,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--output PATH` | 必須の出力先 |
 | `--heldout-limit N` | 生成する heldout エントリの上限（既定 20） |
 | `--force` | 既存ファイルを上書きする |
-| `--auto-fill` | コーパスから query（見出し）と expected（本文の語）の下書きを埋める。人手確認前提 |
+| `--auto-fill` | コーパスから query（見出し）と expected（本文の語）の下書きを埋める。既存の記入済み値は上書きせず、`filled` / `left as-is` を stderr に出す。人手確認前提 |
 
 `init`:
 
@@ -227,7 +227,8 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--max-ndcg-drop F` | 許容する nDCG@10 低下幅（既定 `0.05`）。超えると終了コード 1 |
 
 入力が `query --output` の成果物（`hits` を持つ JSON）の場合は、指標ではなくヒット差分
-（`added` / `removed` / `moved` / `scored`）を出し、閾値判定は行わない。
+（`added` / `removed` / `moved` / `scored`）を出す。このモードで回帰のしきい値を指定するとエラーになる。
+同一キー（point id、無ければ source）が重複する成果物は比較不能としてエラーにする。
 
 `config`:
 
