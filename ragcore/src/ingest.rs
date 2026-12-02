@@ -1487,6 +1487,15 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("# Title"));
+        // すべてのチャンクが非空で、chunk_index が 0 から連番であること。
+        for point in &points {
+            let piece = point["payload"]["text"].as_str().unwrap();
+            assert!(!piece.is_empty(), "empty chunk in: {points:?}");
+        }
+        // chunk_index が 0 から連番で振られていること（ID 衝突の前提）。
+        for (index, point) in points.iter().enumerate() {
+            assert_eq!(point["payload"]["chunk_index"], json!(index));
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

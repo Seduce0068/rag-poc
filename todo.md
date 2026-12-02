@@ -23,11 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`iter_chunks` の分割境界テストを厳密化** — 根拠 `ragcore/src/ingest.rs:1467` / CY7-A2 / 非空と先頭しか見ていない
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] `iter_chunks` のテストで全チャンク非空と `chunk_index` 連番を検証（分割規則の退行検出を強化）
 
 - [x] doctor の Qdrant エラーを段階別に（構築/接続/読取）、ingest の読取・チャンク化エラーに確認項目、nDCG と latency の指標テスト
 
