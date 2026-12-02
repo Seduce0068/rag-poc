@@ -56,32 +56,31 @@ stale_after: "2026-12-26T00:00:00+09:00"
 HEAD だけでなく全コミットを対象にし、画像を含む場合は OCR も併用する。
 履歴改変後は `.betterleaksignore` の fingerprint を再生成してから再走査する。
 
+`scripts/ci-smoke.sh` と `scripts/audit.sh` が正規のローカルゲートである。
+手動で並べるのではなく、次の順で実行する（重複実行を避け、CI と同じ条件にする）。
+
 ```bash
-echo '--- 1. Betterleaks 全履歴スキャン（ローカル / 公開リポジトリ） ---'
+# 1. 秘密情報スキャン（全履歴）
 betterleaks git
 
-echo '--- 2. ローカル Rust ゲート ---'
-cargo fmt --manifest-path ragcore/Cargo.toml -- --check
-cargo check --manifest-path ragcore/Cargo.toml
-cargo test --manifest-path ragcore/Cargo.toml
-cargo clippy --manifest-path ragcore/Cargo.toml -- -D warnings -D clippy::undocumented_unsafe_blocks
-cargo build --manifest-path ragcore/Cargo.toml --locked
-ragcore/target/debug/ragcore --help
-echo '{"op":"cosine","a":[1.0],"b":[1.0]}' | ragcore/target/debug/ragcore
-echo '{"op":"check_eval_results","paths":["eval-results-baseline.json","eval-results-ruri-subset.json"]}' \
-  | ragcore/target/debug/ragcore
+# 2. ローカルゲート（fmt / build / test / help / init / op 値検証を内包）
+bash scripts/ci-smoke.sh
 
-echo '--- 3. ドキュメント lint ---'
-markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md ragcore/README.md docs/*.md
+# 3. 依存の既知脆弱性（未導入なら exit 2 で「未実施」を示す）
+bash scripts/audit.sh
 
-echo '--- 4. 差分確認 ---'
+# 4. ドキュメント lint
+npx -y markdownlint-cli2@0.18.1 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md
+
+# 5. 空白・差分の確認
 git diff --check
 
-echo '--- 5. push 後の CI ゲート通過確認（GitHub CLI） ---'
-git push
-gh run list --limit 5
-gh run watch --exit-status
+# 6. push 後の CI 通過確認
+gh run watch "$(gh run list --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
+
+手動で追加確認するのは、スクリプトに入らない経路（Qdrant 実接続、クラウド実 API）だけにする。
+依存更新 PR の受け入れ、失敗時の切り分け、計測の再実行は `CONTRIBUTING.md` を参照する。
 
 `gh run watch` が成功するまでマージしない。CI は `rust-gates.yml@v1` の Rust ゲート
 （ローカル 2 相当）と `secret-gates.yml@v1` のシークレットゲートを別ジョブで実行する。

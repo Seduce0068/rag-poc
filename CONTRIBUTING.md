@@ -184,3 +184,48 @@ curl -fsS -X DELETE "http://127.0.0.1:6333/collections/<name>"
 
 `doctor` が `collection` として指しているコレクション（既定 `rag_poc_docs`）は
 削除しないこと。判断に迷う場合は削除せず、名前だけ控えて報告する。
+
+## 依存更新 PR の受け入れ
+
+Dependabot が週次（actions / pre-commit は月次）で PR を出す。次の順で確認する。
+
+1. 種別を確認する（patch / minor / major）。major は破壊的変更の有無をリリースノートで確認する。
+2. ローカルで `bash scripts/ci-smoke.sh` と `bash scripts/audit.sh` を実行する。
+3. CI の rust-gates と secret-scan が成功していることを確認する。
+4. `cargo audit` が警告を出した場合は、更新で解消できるか確認する。解消できない場合は理由と追跡先を PENDING に記録する。
+5. lockfile の差分が想定どおりか（意図しない crate の追加・削除が無いか）を目視する。
+6. マージ後、必要なら `PENDING.md` の依存メモを更新する。
+
+## 失敗時の切り分け
+
+| 症状 | 最初に見る | ローカル再現 |
+| --- | --- | --- |
+| fmt / clippy / test | CI の rust-gates ログ | `bash scripts/ci-smoke.sh` |
+| 既知脆弱性 | audit ジョブ | `bash scripts/audit.sh` |
+| 秘密検知 | secret-scan ジョブ | `betterleaks git` |
+| markdownlint | extra_gates ログ | `npx -y markdownlint-cli2 ...` |
+| 外部起因（ネットワーク等） | 再実行で解消するか | 再実行 |
+
+分類（既存の失敗 / 新規 / 環境起因）を判断し、新規なら原因を直してから再実行する。
+既存の失敗は baseline と区別して報告する。
+
+## ドキュメント更新の対応表
+
+| 変更内容 | 更新する文書 |
+| --- | --- |
+| CLI オプション・サブコマンド | `docs/reference.md`、`README.md`（利用者向け導線）、`ragcore/README.md` |
+| 環境変数・既定値 | `docs/reference.md` の env 表、`README.md` の主要 env |
+| 検証コマンド・CI・スクリプト | `CONTRIBUTING.md`、`PENDING.md` の CI 節 |
+| 計測・ベースライン | `PENDING.md` の計測記録 |
+| セキュリティ方針 | `SECURITY.md` |
+
+## 計測の再実行
+
+性能・品質の計測は次のときに再実行し、`PENDING.md` の「計測記録」を更新する。
+
+- 検索・埋め込み・チャンク設定を変えたとき
+- コーパスの規模が大きく変わったとき（目安: 2 倍以上）
+- 依存の major 更新後
+
+手順: `cargo build --release` → 対象コマンドを 10 回実行して中央値を取る → 条件（コレクション名・ポイント数・ビルド種別）と日付を記録する。
+ベースライン（`eval-results-baseline.json` など）を更新するときは、変更理由を同じコミットメッセージに書く。
