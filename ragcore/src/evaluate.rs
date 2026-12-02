@@ -486,7 +486,7 @@ where
     let retrieval_k = config.top_k.max(10);
     let mut results = Vec::new();
     let mut all_latencies: Vec<f64> = Vec::new();
-    let mut last_usage: Option<Value> = None;
+    let mut usage_total: Option<Value> = None;
     let mut heldout_results = Vec::new();
 
     for query in simple {
@@ -499,6 +499,8 @@ where
                 let started = std::time::Instant::now();
                 let value = search_fn(config, question, mode, retrieval_k)?;
                 latencies.push(started.elapsed().as_secs_f64());
+                // 反復ごとの消費を集計する（最後の 1 回だけでは過小報告になる）。
+                accumulate_usage(&mut usage_total, &value.usage);
                 result = Some(value);
             }
             let result = result.expect("repeat is clamped to at least 1");
@@ -546,7 +548,6 @@ where
                 }),
             }));
             all_latencies.extend(latencies.iter().copied());
-            last_usage = result.usage.clone();
         }
     }
 
@@ -560,6 +561,8 @@ where
                 let started = std::time::Instant::now();
                 let value = search_fn(config, question, mode, retrieval_k)?;
                 latencies.push(started.elapsed().as_secs_f64());
+                // 反復ごとの消費を集計する（最後の 1 回だけでは過小報告になる）。
+                accumulate_usage(&mut usage_total, &value.usage);
                 result = Some(value);
             }
             let result = result.expect("repeat is clamped to at least 1");
@@ -613,7 +616,6 @@ where
                 }),
             }));
             all_latencies.extend(latencies.iter().copied());
-            last_usage = result.usage.clone();
         }
     }
 
@@ -648,7 +650,7 @@ where
             }))
         },
         "summary": {
-            "usage": last_usage,
+            "usage": usage_total,
             "recall_rates": recall_rates_by_mode(&results),
             "heldout_recall_rates": heldout_rates(&heldout_results, "recall_at", 10),
             "heldout_ndcg_rates": heldout_rates(&heldout_results, "ndcg_at", 10),
@@ -708,6 +710,42 @@ pub fn heldout_rates(
             (mode, mean)
         })
         .collect()
+}
+
+/// usage を加算する。数値キーは合算し、`billing_source` は最後に観測した既知値を残す。
+/// 未知キー・非有限値は捨てる（`CloudClient` の `safe()` と同じ方針）。
+fn accumulate_usage(total: &mut Option<Value>, incoming: &Option<Value>) {
+    let Some(Value::Object(from)) = incoming else {
+        return;
+    };
+    let mut adopted = false;
+    let mut merged = serde_json::Map::new();
+    if let Some(Value::Object(existing)) = total.as_ref() {
+        merged = existing.clone();
+    }
+    let target = &mut merged;
+    for (key, value) in from {
+        if key == "billing_source" {
+            if value.is_string() {
+                target.insert(key.clone(), value.clone());
+                adopted = true;
+            }
+            continue;
+        }
+        let Some(number) = value.as_f64() else {
+            continue;
+        };
+        if !number.is_finite() {
+            continue;
+        }
+        let sum = target.get(key).and_then(Value::as_f64).unwrap_or(0.0) + number;
+        target.insert(key.clone(), json!(sum));
+        adopted = true;
+    }
+    // 集計対象が 1 つも無ければ「usage なし」を維持する（空オブジェクトを残さない）。
+    if adopted || !merged.is_empty() {
+        *total = Some(Value::Object(merged));
+    }
 }
 
 pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<String, f64> {
@@ -1318,6 +1356,45 @@ mod tests {
         assert_eq!(ndcg.get("hybrid"), Some(&0.5));
 
         assert!(heldout_rates(&[], "recall_at", 10).is_empty());
+    }
+
+    #[test]
+    fn accumulate_usage_sums_numbers_and_keeps_billing_source() {
+        let mut total = None;
+        accumulate_usage(
+            &mut total,
+            &Some(json!({"prompt_tokens": 10, "cost": 0.5, "billing_source": "free"})),
+        );
+        accumulate_usage(
+            &mut total,
+            &Some(json!({"prompt_tokens": 5, "cost": 0.25, "billing_source": "go"})),
+        );
+        let value = total.expect("usage");
+        assert_eq!(value["prompt_tokens"], json!(15.0));
+        assert_eq!(value["cost"], json!(0.75));
+        // 文字列は加算せず、最後に観測した値を残す。
+        assert_eq!(value["billing_source"], json!("go"));
+    }
+
+    #[test]
+    fn accumulate_usage_ignores_missing_and_invalid_entries() {
+        let mut total = None;
+        accumulate_usage(&mut total, &None);
+        assert!(total.is_none());
+        accumulate_usage(&mut total, &Some(json!({"note": "x", "nan": 1.0})));
+        let value = total.expect("usage");
+        assert!(value.get("note").is_none(), "non-numeric keys are dropped");
+        assert_eq!(value["nan"], json!(1.0));
+    }
+
+    #[test]
+    fn accumulate_usage_keeps_none_when_nothing_adoptable() {
+        let mut total = None;
+        accumulate_usage(&mut total, &Some(json!({"note": "x", "flag": true})));
+        assert!(
+            total.is_none(),
+            "adoptable keys are required to build a total"
+        );
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! `ragcore doctor` の読み取り専用診断。
 
 use ragcore::config::Config;
+use ragcore::ingest::{default_checkpoint_path, read_checkpoint};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -364,7 +365,11 @@ pub fn run_checks() -> Vec<Check> {
                                 checks.push(make_check(
                                     "collection",
                                     STATUS_OK,
-                                    format!("collection exists with vector size {}", dimension),
+                                    format!(
+                                        "collection exists with vector size {}{}",
+                                        dimension,
+                                        collection_summary(&info)
+                                    ),
                                     "No action needed.",
                                 ));
                             }
@@ -373,8 +378,10 @@ pub fn run_checks() -> Vec<Check> {
                                     "collection",
                                     STATUS_ERROR,
                                     format!(
-                                        "collection vector size {} does not match RAG_VECTOR_SIZE {}",
-                                        dimension, config.vector_size
+                                        "collection vector size {} does not match RAG_VECTOR_SIZE {}{}",
+                                        dimension,
+                                        config.vector_size,
+                                        collection_summary(&info)
                                     ),
                                     "Recreate the collection with the configured vector size.",
                                 ));
@@ -520,14 +527,58 @@ pub fn run_checks() -> Vec<Check> {
         ));
     }
 
+    // 4d. checkpoint（差分取り込みの前提が壊れていないか）
+    if let Some(config) = &config {
+        if !config.ingest_checkpoint {
+            checks.push(make_check(
+                "checkpoint",
+                STATUS_SKIP,
+                "checkpoint disabled (RAG_INGEST_CHECKPOINT is off)",
+                "No action needed; every ingest will re-embed the whole corpus.",
+            ));
+        } else {
+            let path = default_checkpoint_path();
+            if !path.exists() {
+                checks.push(make_check(
+                    "checkpoint",
+                    STATUS_OK,
+                    "no checkpoint yet (the next ingest will embed every chunk)",
+                    "No action needed.",
+                ));
+            } else {
+                match read_checkpoint(&path) {
+                    Some(keys) => checks.push(make_check(
+                        "checkpoint",
+                        STATUS_OK,
+                        format!("checkpoint is readable ({} chunks tracked)", keys.len()),
+                        "No action needed.",
+                    )),
+                    None => checks.push(make_check(
+                        "checkpoint",
+                        STATUS_ERROR,
+                        "checkpoint exists but could not be read or parsed; ingest will fall back to a full re-ingest",
+                        "Delete the checkpoint file (or fix its permissions) to restore incremental ingest.",
+                    )),
+                }
+            }
+        }
+    } else {
+        checks.push(make_check(
+            "checkpoint",
+            STATUS_SKIP,
+            "skipped because config check failed",
+            "Fix config first.",
+        ));
+    }
+
     // 5. cloud
     if let Some(config) = &config {
         if !config.cloud.enabled {
             checks.push(make_check(
                 "cloud",
                 STATUS_SKIP,
-                "cloud checks skipped because RAG_CLOUD_ENABLED is not 1",
-                "Set RAG_CLOUD_ENABLED=1 to enable cloud checks.",
+                "cloud checks skipped (cloud is disabled by default)",
+                "No action needed for local-only use; set RAG_CLOUD_ENABLED=1 only if you want cloud checks.",
             ));
         } else {
             match config.cloud_embed_dimension() {
@@ -587,6 +638,23 @@ pub fn parse_collections_response(value: &Value) -> Result<Vec<String>, String> 
         names.push(name.to_string());
     }
     Ok(names)
+}
+
+/// `GET /collections/{name}` の応答から points_count と status を 1 行にまとめる。
+/// 取得できない項目は黙って省く（表示専用で、判定には使わない）。
+fn collection_summary(info: &Value) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(count) = info["result"]["points_count"].as_u64() {
+        parts.push(format!("points_count={count}"));
+    }
+    if let Some(status) = info["result"]["status"].as_str() {
+        parts.push(format!("status={status}"));
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(", {}", parts.join(", "))
+    }
 }
 
 pub fn collection_dimension(value: &Value) -> Option<usize> {
@@ -812,6 +880,17 @@ mod tests {
     fn parse_collections_response_rejects_missing_collections() {
         let value = json!({ "result": {} });
         assert!(parse_collections_response(&value).is_err());
+    }
+
+    #[test]
+    fn collection_summary_includes_points_and_status() {
+        let info = json!({"result": {"points_count": 81, "status": "green"}});
+        assert_eq!(collection_summary(&info), ", points_count=81, status=green");
+        // 片方だけでも出す。
+        let partial = json!({"result": {"points_count": 3}});
+        assert_eq!(collection_summary(&partial), ", points_count=3");
+        // 取得できない場合は空文字（メッセージを汚さない）。
+        assert_eq!(collection_summary(&json!({"result": {}})), "");
     }
 
     #[test]

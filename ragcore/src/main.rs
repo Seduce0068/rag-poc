@@ -478,7 +478,7 @@ fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// 複数モードの比較出力。`--format json` / `text` / `markdown` のみ対応する。
+/// 複数モードの比較出力。`--format` は単一モードと同じ 6 種を受け付ける。
 struct MultiModeRequest<'a> {
     question: &'a str,
     modes: &'a [String],
@@ -506,7 +506,9 @@ fn run_multi_mode(
         format,
         "json" | "text" | "markdown" | "jsonl" | "csv" | "tsv"
     ) {
-        return Err(format!("unknown --format '{format}'"));
+        return Err(format!(
+            "unknown --format '{format}'; use text | json | jsonl | markdown | csv | tsv"
+        ));
     }
     let mut sections = Vec::new();
     let mut first_hits: Option<Vec<Value>> = None;
@@ -652,6 +654,9 @@ fn run_multi_mode(
             }
             if let Some(text) = &answer {
                 outln!(out, "{text}");
+            }
+            if let Some(error) = &answer_error {
+                outln!(out, "\n> answer_error: {error}");
             }
         }
     }
@@ -894,6 +899,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     }
                     if let Some(text) = &answer {
                         outln!(out,"\n{text}");
+                    }
+                    // 回答生成に失敗した理由を黙って捨てない（既定形式が text のため）。
+                    if let Some(err) = &answer_error {
+                        outln!(out,"\n> answer_error: {err}");
                     }
                 }
                 other => {

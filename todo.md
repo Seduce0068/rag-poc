@@ -21,19 +21,13 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **query の text 出力が `answer_error` を表示しない** — 根拠 `ragcore/src/main.rs:891` / R5-VU01 / 既定形式が text のため、chat 失敗時に「回答が出ない理由」が一切表示されない
-
 - [ ] **checkpoint キーに payload スキーマ版を含める** — 根拠 `ragcore/src/ingest.rs:111` / R2-DI05 / 重大度 high / 本文が同じだと `heading`/`modified` 追加後も再 upsert されず、旧スキーマの point が残る（既存 `rag_poc_docs` が実例）
 
 ### 優先度: 中
 
-- [ ] **`evaluate` の `summary.usage` が最後の 1 回分しか集計していない** — 根拠 `ragcore/src/evaluate.rs:651` / R1-ST02 / 全反復の合算に見えるが実態は最終回のみで、コストを過小報告する
 - [ ] **`RAG_KEYWORD_NGRAM` を CLI から指定できない** — 根拠 `ragcore/src/config.rs:359` / R1-ST02 / 実装済みの検索挙動に CLI から到達できず、env を知らないと存在しないように見える
 - [ ] **env 表に `RAG_CLOUD_ENCODING_FORMAT` / `RAG_CHAT_SESSION_ID` が無い** — 根拠 `docs/reference.md:557` / R2-FG01 / 本文にしか登場せず、表から発見できない
 - [ ] **`evaluate` の反復回数を CLI で指定できない** — 根拠 `ragcore/src/main.rs:82` / R2-FG01 / `RAG_EVAL_REPEAT` 専用で、`--repeat` が無い
-- [ ] **`doctor` の cloud SKIP がローカル構成でもクラウド有効化を促す** — 根拠 `ragcore/src/doctor.rs:530` / R5-VU01 / ローカル完結が既定なのに誤った次の一歩を示す
-- [ ] **`doctor` がコレクションの件数・状態を確認しない** — 根拠 `ragcore/src/doctor.rs:420` / R5-VU02 / 存在と次元のみで、points_count や status を見ないため肥大化・空コレクションを検知できない
-- [ ] **`doctor` に checkpoint 健全性チェックが無い** — 根拠 `ragcore/src/doctor.rs:219` / R5-VU02 / 壊れた checkpoint は無言で全量再取り込みになり、実行時間とコストが増える
 - [ ] **出力整形が単一モードと複数モードで二重実装** — 根拠 `ragcore/src/main.rs:812` / R4-DP02 / 形式追加・列変更のたびに 2 箇所を直す必要があり、片側だけ更新されると不整合になる
 - [ ] **`ci-smoke.sh` が `cargo test` を実行しない** — 根拠 `scripts/ci-smoke.sh:7` / R3-TQ01 / ローカル煙テストだけでは単体・統合テストの回帰を検知できない（CI 側は委譲先が実行）
 - [ ] **cloud のリトライ実行経路にテストが無い** — 根拠 `ragcore/src/cloud.rs:941` / R3-TQ02 / 429/5xx の再試行・上限到達・回復判定が未検証
@@ -62,7 +56,6 @@ status: draft
 - [ ] **`drop_blank_points` の doc コメントに checkpoint の説明が混入** — 根拠 `ragcore/src/ingest.rs:194` / R4-DP02 / 関数の責務と無関係な記述が並び、変更時に誤誘導する
 - [ ] **CLI テストの固定 `/tmp` パスを一時ディレクトリへ** — 根拠 `ragcore/tests/cli.rs:140` / R3-TQ01 / 並列実行や残骸で不安定になり得る（他テストは `temp_dir()` を使用）
 
-- [ ] **複数モードの `--format` エラー文言を統一** — 根拠 `ragcore/src/main.rs:509` / R1-AP05 / 許容値一覧が無く、直上のコメントも実装と不一致
 - [ ] **`--json` をサブコマンド横断でどう扱うか方針化** — 根拠 `ragcore/src/main.rs:60` / R1-AP03 / query だけが別名を持つ
 - [ ] **昇格後の検証を「集合一致」まで強化** — 根拠 `ragcore/src/ingest.rs:426` / R2-DI02 / 現在は部分集合のみで欠落を検出できない
 - [ ] **`RAG_CHAT_SESSION_ID` の検証を追加** — 根拠 `ragcore/src/config.rs:360` / R3-IV03 / 長さ・文字種・制御文字が未検証
@@ -74,6 +67,10 @@ status: draft
 - [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
+
+- [x] query の text 出力に `answer_error` を表示（単一・複数モード両方）。`csv`/`tsv`/`jsonl` が回答を含まない仕様も明記
+- [x] `doctor` に件数・状態（points_count/status）、checkpoint 健全性チェックを追加し、cloud SKIP の文言をローカル向けに修正
+- [x] `evaluate` の `summary.usage` を全反復の合算に修正（RAG_EVAL_REPEAT>1 も反映）
 
 - [x] `evaluate --csv` と `--baseline` の併用を実測し、回帰失敗時も JSON/CSV が残る仕様と chat 依存モードの `error` 記録を文書化
 - [x] `evaluate --csv`（クエリ別結果の CSV。simple/heldout 両対応。最小コーパスで実測）

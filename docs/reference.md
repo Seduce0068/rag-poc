@@ -125,6 +125,9 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 `csv` / `tsv` の列は `score, base_score, llm_score, final_score, reranked_by_llm, source, text`。
 
+`csv` / `tsv` / `jsonl` はヒット行だけを出す形式なので、`answer` と `answer_error` を含まない。
+回答生成の成否は `text` / `json` / `markdown` で確認する。
+
 `--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ
 構造化する。範囲外の引用番号が 1 つでもあれば `null` を返し、`answer` 側の検証結果と揃える。
 
@@ -192,10 +195,11 @@ JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も�
 | `config` | `Config::from_env()` と `validate()` が通るか |
 | `corpus` | 解決後のコーパスディレクトリが存在するか（表示はリポジトリ相対、外部はファイル名のみ） |
 | `qdrant` | Qdrant へ接続しコレクション一覧が取れるか |
-| `collection` | 対象コレクションの有無とベクトル次元が `RAG_VECTOR_SIZE` と一致するか |
+| `collection` | 設定コレクションの存在とベクトル次元の一致。`points_count` と `status` も併記する |
 | `collections` | 設定中のコレクションが一覧に存在するか。存在する場合は未使用コレクション名も返す |
 | `embedding` | 埋め込み接続先（local は `LLAMA_SERVER_URL/v1/models`、cloud は `RAG_CLOUD_BASE_URL/models`）へ 1 回だけ問い合わせる |
 | `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
+| `checkpoint` | `RAG_INGEST_CHECKPOINT` 有効時、既定パスの checkpoint が読めるか（キー数も表示）。壊れていると全量再取り込みになるため error |
 | `qrels` | `--qrels` 指定時のみ。スキーマ（`simple_queries` / `heldout_queries`）と各クエリの型を検証。両方が空なら error |
 | `qrels_sources` | `--qrels` 指定時のみ。`relevant_sources` がコーパスに実在するか（先頭 5 件まで表示） |
 

@@ -122,7 +122,10 @@ fn point_checkpoint_key(point: &Value) -> Option<String> {
 
 /// チェックポイント JSON を読み、壊れていれば `None`（fail-open＝全量に戻す）。
 /// 失敗の詳細はログに出さない（パス・内容を漏らさないため）。
-fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
+/// チェックポイントを読む。壊れていれば `None`（呼び出し側は全量再取り込みへフォールバック）。
+///
+/// 診断（`doctor`）からも使うため公開している。形式は内部規約であり互換保証はしない。
+pub fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
     let text = fs::read_to_string(path).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     if value.get("version").and_then(Value::as_u64) != Some(CHECKPOINT_VERSION) {
@@ -208,7 +211,10 @@ fn drop_blank_points(points: &mut Vec<Value>) -> usize {
 }
 
 /// コーパス dir（外部 opt-in の可能性がある）には一切書き込まない。
-fn default_checkpoint_path() -> PathBuf {
+/// チェックポイントの既定パス（リポジトリ内 `target/` 配下）。
+///
+/// 診断（`doctor`）からも使うため公開している。配置は内部規約であり互換保証はしない。
+pub fn default_checkpoint_path() -> PathBuf {
     crate::config::repo_root()
         .join("ragcore")
         .join("target")
