@@ -1091,6 +1091,16 @@ impl Drop for IngestLock {
     }
 }
 
+/// その PID のプロセスが存在するか（Linux は /proc、他は判定不能として生存扱い）。
+fn process_is_alive(pid: u32) -> bool {
+    let proc_root = Path::new("/proc");
+    if !proc_root.is_dir() {
+        // /proc が無い環境では判定できないため、安全側（生存）に倒す。
+        return true;
+    }
+    proc_root.join(pid.to_string()).exists()
+}
+
 /// 同じコレクションへの並行 ingest を排他する（staging 名と checkpoint を共有するため）。
 fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
     // コーパス配下にロックを置くと、存在しないコーパスを暗黙に作ってしまう。
@@ -1107,17 +1117,26 @@ fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
         })
         .collect();
     let path = std::env::temp_dir().join(format!("ragcore-ingest-{safe}.lock"));
-    // 既存ロックが残っている場合は、古い（1 時間超）ときだけ奪う。
+    // 既存ロックが残っている場合は、保持プロセスが消えていれば奪う。
+    // kill -9 等で異常終了すると Drop が走らずロックが残るため、PID の生存を確認する。
     if let Ok(body) = fs::read_to_string(&path) {
-        let stale = fs::metadata(&path)
-            .and_then(|meta| meta.modified())
-            .map(|modified| {
-                modified
-                    .elapsed()
-                    .map(|age| age.as_secs() > 3600)
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false);
+        let holder_alive = body
+            .split_whitespace()
+            .find_map(|field| field.strip_prefix("pid="))
+            .and_then(|pid| pid.parse::<u32>().ok())
+            .map(process_is_alive)
+            // PID が読めないロックは、古さでしか判断できない。
+            .unwrap_or(true);
+        let stale = !holder_alive
+            || fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .map(|modified| {
+                    modified
+                        .elapsed()
+                        .map(|age| age.as_secs() > 3600)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(false);
         if !stale {
             return Err(format!(
                 "another ingest seems to be running for collection '{}' (lock: {}): {}",
@@ -1126,7 +1145,10 @@ fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
                 body.trim()
             ));
         }
-        eprintln!("[ingest] removing stale lock: {}", path.display());
+        // 表示だけでなく実際に消す（消さないと create_new が失敗し続ける）。
+        fs::remove_file(&path)
+            .map_err(|error| format!("stale ingest lock could not be removed: {error}"))?;
+        eprintln!("[ingest] removed stale lock: {}", path.display());
     }
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -1573,26 +1595,20 @@ fn run_with_summary_inner(
     }
 
     let embed_total = embedded.len();
-    let mut embedded_done = 0usize;
-    for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
-        embed_points(&embedder, config, batch)?;
-        embedded_done += batch.len();
-        // 大量コーパスで無出力に見えないよう、バッチごとに進捗を出す（stderr）。
-        eprintln!("[ingest] embedded {embedded_done}/{embed_total}");
-    }
-
     if !recreate {
         if !original.collection_exists()? {
             original.create_collection(vector_size)?;
         }
-        // 未変更チャンクは Qdrant 側に残っているため upsert しない。
-        let upsert_total = embedded.len();
-        let mut upserted = 0usize;
-        for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
+        // 埋め込みと upsert を交互に行う。全件を先に埋めると、
+        // (1) 数十万チャンクではベクトルでメモリを食い尽くし、
+        // (2) 中断時に埋め込み済みの結果がすべて失われる（コストの大半がここ）。
+        let mut done = 0usize;
+        for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
+            embed_points(&embedder, config, batch)?;
             original.upsert(batch)?;
-            upserted += batch.len();
+            done += batch.len();
             if checkpoint_enabled {
-                // 成功した分だけを追記しておく（中断しても次回はここから再開できる）。
+                // 保存できた分だけを追記する（次回はここから再開できる）。
                 let path = checkpoint_path.expect("checkpoint path is required when enabled");
                 let keys = batch.iter().filter_map(|point| {
                     let source = point["payload"]["source"].as_str()?;
@@ -1601,7 +1617,7 @@ fn run_with_summary_inner(
                 });
                 append_journal(path, keys);
             }
-            eprintln!("[ingest] upserted {upserted}/{upsert_total}");
+            eprintln!("[ingest] embedded+upserted {done}/{embed_total}");
         }
         if config.ingest_prune {
             pruned_total += prune_stale_points(&original, &current_ids)?;
@@ -1632,6 +1648,15 @@ fn run_with_summary_inner(
         )?;
         eprintln!("[ingest] done: {total} points");
         return Ok(());
+    }
+
+    // --recreate は staging へ入れてから検証するため、先に全件を埋め込む
+    // （保存ベクトルとの突き合わせにメモリ上のベクトルが要る）。
+    let mut embedded_done = 0usize;
+    for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
+        embed_points(&embedder, config, batch)?;
+        embedded_done += batch.len();
+        eprintln!("[ingest] embedded {embedded_done}/{embed_total}");
     }
 
     promote_staging(PromoteContext {
@@ -2301,6 +2326,33 @@ mod tests {
         assert!(embed_estimate(1).contains("embed_batches=1"));
         assert!(embed_estimate(EMBED_BATCH_SIZE).contains("embed_batches=1"));
         assert!(embed_estimate(EMBED_BATCH_SIZE + 1).contains("embed_batches=2"));
+    }
+
+    /// 保持プロセスが死んでいるロックは奪える（kill -9 後の回復）。
+    #[test]
+    fn stale_lock_is_removed_and_reacquired() {
+        let mut config = test_config();
+        config.collection = format!("stale-lock-test-{}", std::process::id());
+        let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
+        // 存在しない PID を書いたロックを置く。
+        fs::write(&path, "pid=999999 started=x\n").unwrap();
+        let lock = acquire_ingest_lock(&config).expect("stale lock must be reclaimable");
+        assert!(path.exists());
+        drop(lock);
+        assert!(!path.exists(), "lock must be released on drop");
+    }
+
+    /// 生存プロセスのロックは奪わない。
+    #[test]
+    fn live_lock_blocks_a_second_ingest() {
+        let mut config = test_config();
+        config.collection = format!("live-lock-test-{}", std::process::id());
+        let _first = acquire_ingest_lock(&config).expect("first lock");
+        let err = match acquire_ingest_lock(&config) {
+            Ok(_) => panic!("second lock must be rejected"),
+            Err(err) => err,
+        };
+        assert!(err.contains("another ingest"), "err: {err}");
     }
 
     /// コレクションが違えばチェックポイントも分かれる（差分判定の混線を防ぐ）。

@@ -30,5 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--top-k 0` の暗黙フォールバック、`--sort` の未検証、`--json` と `--format` の矛盾
 - プロバイダプリセット（`opencode-go`）の埋め込み設定欠落
 - `--recreate` の完了メッセージが 2 回出る問題
+- 異常終了後の ingest ロックが解放されず、再実行が永久にブロックされる問題
+- 埋め込みと upsert が分離していたため、中断時に埋め込み結果が失われる問題
 
 [Unreleased]: https://github.com/Seduce0068/rag_poc/commits/master

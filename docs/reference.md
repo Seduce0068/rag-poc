@@ -748,7 +748,7 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 | checkpoint なし / `Outdated` | 未投入、または payload スキーマ版が古い | そのまま `ingest`（1 回だけ全量再投入） |
 | checkpoint が壊れている | JSON 不正・権限なし | ファイルを削除して `ingest`（`doctor` が検出） |
 | `__staging` が残っている | `--recreate` が途中で失敗 | `ingest --recreate --yes` を再実行（成功時に staging は消える） |
-| ロックが残っている | 別の ingest が実行中、または異常終了 | 1 時間で stale 扱い。急ぐ場合は該当ロックファイルを削除 |
+| ロックが残っている | 別の ingest が実行中、または異常終了 | 保持 PID のプロセスが消えていれば次回起動時に自動で奪う（`kill -9` 後も再実行するだけで回復） |
 
 `doctor` はこれらを読み取って表示するだけで、遷移は行わない。
 
@@ -831,6 +831,9 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 読めないファイルがあると既定では全体が失敗する（どのファイルかをエラーに含む）。`--skip-unreadable` を
 付けると警告して続行し、末尾に `skipped N unreadable files` を出す。上限に達した場合は
 どの上限かと引き上げ方（環境変数名）をエラーに含める。
+
+通常の ingest は「16 チャンク埋め込み → そのまま upsert」を繰り返す（全件を先に埋めない）。
+数十万チャンクでもベクトルでメモリを圧迫せず、中断時の損失も 1 バッチ分に抑えられる。
 
 大量コーパスでは 1 回の ingest に数時間かかる。upsert が成功したチャンクは
 `<checkpoint>.journal` に 1 行ずつ追記され、**中断しても次回はその続きから再開**する

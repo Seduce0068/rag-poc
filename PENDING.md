@@ -326,3 +326,18 @@ dense / hybrid は llama-server かクラウド埋め込みが必要なため、
 
 この過程で完了メッセージが 2 回出る不具合（`promote_staging` とその呼び出し側の両方）を見つけて修正した。
 `scripts/e2e-local.sh` に recreate ステップを追加し、CI で毎回確認する。
+
+### クラッシュからの再開（実プロセスで検証）
+
+`~/references/browsers`（201,228 チャンク）の ingest を実行中に `kill -9` し、再開を確認した。
+
+1. 30 秒時点で強制終了 → `embedded+upserted 24000/201228`、ジャーナルに 24,000 行
+2. 再実行 → `removed stale lock`（PID 不在を検出）→ `journal: 23136 chunks from a previous run` →
+   `embed=177228 skipped=24000`
+
+この検証で見つけて直したもの:
+
+- **stale ロックが実際には削除されていなかった**（「removing」と表示するだけで `remove_file` が無く、
+  1 時間経過後もブロックされ続けた）。PID 生存確認 + 実削除に修正
+- **埋め込みと upsert が分離していた**ため、埋め込み中の中断で全結果が失われていた。
+  16 チャンクごとに embed → upsert → ジャーナル追記へ変更（メモリ使用も削減）
