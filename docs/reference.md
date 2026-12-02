@@ -748,7 +748,7 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 | checkpoint なし / `Outdated` | 未投入、または payload スキーマ版が古い | そのまま `ingest`（1 回だけ全量再投入） |
 | checkpoint が壊れている | JSON 不正・権限なし | ファイルを削除して `ingest`（`doctor` が検出） |
 | `__staging` が残っている | `--recreate` が途中で失敗 | `ingest --recreate --yes` を再実行（成功時に staging は消える） |
-| ロックが残っている | 別の ingest が実行中、または異常終了 | 保持 PID のプロセスが消えていれば次回起動時に自動で奪う（`kill -9` 後も再実行するだけで回復） |
+| ロックが残っている | 別の ingest が実行中、または異常終了 | ロックには PID・プロセス開始時刻・ホスト名を記録している。PID が消えている、または開始時刻が一致しない（PID 再利用）場合は次回起動時に自動で奪う。`kill -9` 後も再実行するだけで回復する |
 
 `doctor` はこれらを読み取って表示するだけで、遷移は行わない。
 
@@ -836,7 +836,7 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 数十万チャンクでもベクトルでメモリを圧迫せず、中断時の損失も 1 バッチ分に抑えられる。
 
 大量コーパスでは 1 回の ingest に数時間かかる。upsert が成功したチャンクは
-`<checkpoint>.journal` に 1 行ずつ追記され、**中断しても次回はその続きから再開**する
+`<checkpoint>.journal` に 1 行ずつ追記され（先頭行に payload スキーマを記録し、スキーマが変わったジャーナルは無視する）、**中断しても次回はその続きから再開**する
 （`[ingest] journal: N chunks from a previous run` と表示）。正常完了時にチェックポイントへ
 畳み込まれ、ジャーナルは削除される。
 

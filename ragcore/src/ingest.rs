@@ -287,15 +287,31 @@ fn journal_path(checkpoint: &Path) -> PathBuf {
     path
 }
 
-/// ジャーナルからキーを読み、checkpoint のキーと統合する。
+/// ジャーナルの先頭行。payload スキーマが変わったジャーナルは使わない。
+const JOURNAL_HEADER_PREFIX: &str = "#journal schema=";
+
+fn journal_header() -> String {
+    format!("{JOURNAL_HEADER_PREFIX}{PAYLOAD_SCHEMA_VERSION}")
+}
+
+/// ジャーナルからキーを読む。
+///
+/// 先頭行のスキーマが現在の `PAYLOAD_SCHEMA_VERSION` と一致しないジャーナルは無視する。
+/// 古いスキーマで書かれたジャーナルを信じると、payload を更新したのに該当チャンクを
+/// スキップしてしまい、古い payload がコレクションに残る。
 pub fn read_journal(checkpoint: &Path) -> HashSet<String> {
     let mut keys = HashSet::new();
     let Ok(text) = fs::read_to_string(journal_path(checkpoint)) else {
         return keys;
     };
-    for line in text.lines() {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some(journal_header().as_str()) {
+        return keys;
+    }
+    for line in lines {
         let line = line.trim();
-        if !line.is_empty() {
+        // キーは `source\0hash` 形式。空行と壊れた行は捨てる。
+        if !line.is_empty() && line.contains('\0') {
             keys.insert(line.to_string());
         }
     }
@@ -306,16 +322,24 @@ pub fn read_journal(checkpoint: &Path) -> HashSet<String> {
 fn append_journal(checkpoint: &Path, keys: impl Iterator<Item = String>) {
     use std::io::Write as _;
     let path = journal_path(checkpoint);
+    let new_file = !path.exists();
     let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) else {
         return;
     };
+    if new_file {
+        let _ = writeln!(file, "{}", journal_header());
+    }
     for key in keys {
         // キーに改行は含まれない（source + NUL + hash）ため 1 行 1 件で安全。
         if key.contains('\n') || key.contains('\r') {
             continue;
         }
-        let _ = writeln!(file, "{key}");
+        if writeln!(file, "{key}").is_err() {
+            return;
+        }
     }
+    // 末尾の追記を OS へ渡す（プロセスが落ちても読めるようにする）。
+    let _ = file.flush();
 }
 
 /// recreate 昇格に必要な文脈。引数が増えすぎるため構造体で渡す。
@@ -464,9 +488,17 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
 
     if checkpoint_enabled {
         let path = checkpoint_path.expect("checkpoint path is required when enabled");
-        if let Err(err) = write_checkpoint_atomic(path, updated_keys) {
-            eprintln!("[ingest] checkpoint write skipped: {err}");
+        match write_checkpoint_atomic(path, updated_keys) {
+            Ok(()) => {
+                // recreate は全量入れ直しているので、途中経過ジャーナルはもう不要。
+                // 残すと次回の通常 ingest が古いキーで誤ってスキップする。
+                let _ = fs::remove_file(journal_path(path));
+            }
+            Err(err) => eprintln!("[ingest] checkpoint write skipped: {err}"),
         }
+    } else if let Some(path) = checkpoint_path {
+        // チェックポイント無効でも、以前の実行が残したジャーナルは掃除する。
+        let _ = fs::remove_file(journal_path(path));
     }
     write_run_summary(
         summary_path,
@@ -1023,13 +1055,43 @@ impl Drop for IngestLock {
 }
 
 /// その PID のプロセスが存在するか（Linux は /proc、他は判定不能として生存扱い）。
-fn process_is_alive(pid: u32) -> bool {
+fn process_is_alive(pid: u32, expected_start: Option<u64>) -> bool {
     let proc_root = Path::new("/proc");
     if !proc_root.is_dir() {
         // /proc が無い環境では判定できないため、安全側（生存）に倒す。
         return true;
     }
-    proc_root.join(pid.to_string()).exists()
+    let dir = proc_root.join(pid.to_string());
+    if !dir.exists() {
+        return false;
+    }
+    // 同じ PID が別プロセスに再利用されている可能性がある。
+    // ロックに記録したプロセス開始時刻と一致しなければ「別プロセス」とみなす。
+    match (expected_start, process_start_time(pid)) {
+        (Some(expected), Some(actual)) => expected == actual,
+        // 開始時刻が読めない場合は、存在する以上は生存とみなす（安全側）。
+        _ => true,
+    }
+}
+
+/// `/proc/<pid>/stat` の 22 番目（プロセス開始時刻、boot からの tick）。
+fn process_start_time(pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(Path::new("/proc").join(pid.to_string()).join("stat")).ok()?;
+    // 2 番目のフィールド（comm）は括弧を含み空白も入りうるので、最後の ')' 以降を分割する。
+    let tail = &stat[stat.rfind(')')? + 1..];
+    let mut fields = tail.split_whitespace();
+    // ')' の直後は state（3 番目）。開始時刻は 22 番目なので、あと 19 フィールド進む。
+    for _ in 0..19 {
+        fields.next()?;
+    }
+    fields.next()?.parse().ok()
+}
+
+/// このホストの識別子（ロックの持ち主が同じマシンかを判断する）。
+fn host_id() -> String {
+    fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|name| name.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// 同じコレクションへの並行 ingest を排他する（staging 名と checkpoint を共有するため）。
@@ -1051,13 +1113,26 @@ fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
     // 既存ロックが残っている場合は、保持プロセスが消えていれば奪う。
     // kill -9 等で異常終了すると Drop が走らずロックが残るため、PID の生存を確認する。
     if let Ok(body) = fs::read_to_string(&path) {
-        let holder_alive = body
-            .split_whitespace()
-            .find_map(|field| field.strip_prefix("pid="))
-            .and_then(|pid| pid.parse::<u32>().ok())
-            .map(process_is_alive)
+        let field = |name: &str| {
+            body.split_whitespace()
+                .find_map(|part| part.strip_prefix(name))
+                .map(str::to_string)
+        };
+        let holder_host = field("host=").unwrap_or_default();
+        let holder_alive = match field("pid=").and_then(|pid| pid.parse::<u32>().ok()) {
+            Some(pid) => {
+                // 別ホストのロックは /proc で判断できないので、古さだけで判定する。
+                if !holder_host.is_empty() && holder_host != host_id() {
+                    true
+                } else {
+                    let expected_start =
+                        field("start=").and_then(|value| value.parse::<u64>().ok());
+                    process_is_alive(pid, expected_start)
+                }
+            }
             // PID が読めないロックは、古さでしか判断できない。
-            .unwrap_or(true);
+            None => true,
+        };
         let stale = !holder_alive
             || fs::metadata(&path)
                 .and_then(|meta| meta.modified())
@@ -1095,8 +1170,10 @@ fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
     use std::io::Write as _;
     let _ = writeln!(
         file,
-        "pid={} started={}",
+        "pid={} start={} host={} started={}",
         std::process::id(),
+        process_start_time(std::process::id()).unwrap_or(0),
+        host_id(),
         file_modified_rfc3339(&path).unwrap_or_default()
     );
     Ok(IngestLock { path })
@@ -2245,6 +2322,56 @@ mod tests {
         assert!(embed_estimate(1).contains("embed_batches=1"));
         assert!(embed_estimate(EMBED_BATCH_SIZE).contains("embed_batches=1"));
         assert!(embed_estimate(EMBED_BATCH_SIZE + 1).contains("embed_batches=2"));
+    }
+
+    /// ジャーナルは現行スキーマのときだけ読む（古いスキーマは無視）。
+    #[test]
+    fn journal_ignores_mismatched_schema() {
+        let dir = std::env::temp_dir().join("ragcore-journal-schema");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let checkpoint = dir.join("checkpoint.json");
+        let key = checkpoint_key("a.md", "本文");
+        // ヘッダ無し（旧形式）
+        fs::write(journal_path(&checkpoint), format!("{key}\n")).unwrap();
+        assert!(read_journal(&checkpoint).is_empty());
+        // スキーマ不一致
+        fs::write(
+            journal_path(&checkpoint),
+            format!("#journal schema=999\n{key}\n"),
+        )
+        .unwrap();
+        assert!(read_journal(&checkpoint).is_empty());
+        // 現行スキーマ
+        fs::write(
+            journal_path(&checkpoint),
+            format!("#journal schema={PAYLOAD_SCHEMA_VERSION}\n{key}\n"),
+        )
+        .unwrap();
+        assert_eq!(read_journal(&checkpoint).len(), 1);
+        // 追記すると新規ファイルにはヘッダが入る
+        let _ = fs::remove_file(journal_path(&checkpoint));
+        append_journal(&checkpoint, std::iter::once(key.clone()));
+        let text = fs::read_to_string(journal_path(&checkpoint)).unwrap();
+        assert!(text.starts_with(&journal_header()));
+        assert_eq!(read_journal(&checkpoint).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// ロックは PID とプロセス開始時刻とホストを記録する。
+    #[test]
+    fn lock_records_pid_start_and_host() {
+        let mut config = test_config();
+        config.collection = format!("lock-fields-test-{}", std::process::id());
+        let lock = acquire_ingest_lock(&config).expect("lock");
+        let body = fs::read_to_string(
+            std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection)),
+        )
+        .expect("lock body");
+        assert!(body.contains(&format!("pid={}", std::process::id())));
+        assert!(body.contains("host="));
+        assert!(body.contains("start="));
+        drop(lock);
     }
 
     /// 保持プロセスが死んでいるロックは奪える（kill -9 後の回復）。

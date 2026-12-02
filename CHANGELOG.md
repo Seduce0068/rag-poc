@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - プロバイダプリセット（`opencode-go`）の埋め込み設定欠落
 - `--recreate` の完了メッセージが 2 回出る問題
 - 異常終了後の ingest ロックが解放されず、再実行が永久にブロックされる問題
+- 古いスキーマのジャーナルで payload 更新がスキップされる問題（ジャーナルにスキーマを記録）
+- `--recreate` 後にジャーナルが残り、次回の差分投入を誤らせる問題
 - 埋め込みと upsert が分離していたため、中断時に埋め込み結果が失われる問題
 - `--recreate` が全ベクトルをメモリに保持していた問題（埋め込みながら staging へ投入）
 
