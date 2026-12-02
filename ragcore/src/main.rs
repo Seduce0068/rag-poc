@@ -1055,6 +1055,8 @@ fn compare_hits(
         }
     }
     let mut rows: Vec<Value> = Vec::new();
+    // `left_pos` は下のループで消費されるため、件数はここで控える。
+    let left_count = left_pos.len();
     let mut seen_right: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (index, hit) in right_hits.iter().enumerate() {
         let id = key(hit);
@@ -1102,6 +1104,10 @@ fn compare_hits(
         "csv" => {
             let mut body =
                 String::from("change,id,source,left_rank,right_rank,left_score,right_score\n");
+            if rows.is_empty() {
+                // CSV は空だと意味が伝わらないので、注記行を 1 行だけ入れる。
+                body.push_str("# no hit differences\n");
+            }
             for row in &rows {
                 body.push_str(&format!(
                     "{},{},{},{},{},{},{}\n",
@@ -1129,7 +1135,12 @@ fn compare_hits(
             body
         }
         _ => {
-            let mut text = String::new();
+            let mut text = if rows.is_empty() {
+                // 無出力だと自動化側で「実行できたのか」が分からないため明示する。
+                format!("no hit differences ({left_count} hits compared)\n")
+            } else {
+                String::new()
+            };
             for row in &rows {
                 text.push_str(&format!(
                     "{}: {} (rank {} -> {}, score {} -> {})\n",

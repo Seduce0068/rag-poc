@@ -428,6 +428,34 @@ fn ingest_rejects_invalid_scan_limits() {
 
 /// dry-run は「何件がチェックポイントでスキップされるか」も表示する
 /// （キー収集を dry-run で省いた退行の再発防止）。
+/// ヒット差分が無いときは「実行できた」ことが分かる行を出す
+/// （無出力だと自動化側で成否を判断できない）。
+#[test]
+fn compare_reports_no_hit_differences_explicitly() {
+    let dir = temp_dir("compare-no-diff");
+    let artifact = dir.join("q.json");
+    std::fs::write(
+        &artifact,
+        r#"{"hits":[{"id":1,"source":"a.md","score":0.5},{"id":2,"source":"b.md","score":0.4}]}"#,
+    )
+    .expect("write");
+    let output = Command::new(bin())
+        .args([
+            "compare",
+            "--left",
+            &artifact.to_string_lossy(),
+            "--right",
+            &artifact.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("no hit differences"), "stdout: {stdout}");
+    assert!(stdout.contains("2 hits compared"), "stdout: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn ingest_dry_run_reports_skipped_from_checkpoint() {
     let dir = temp_dir("dry-run-skip");

@@ -813,6 +813,23 @@ text 形式では末尾に `> degraded: some search paths failed (see errors in 
 {"error": "...", "error_code": "timeout|connection|auth|invalid_response|validation|unknown", "retryable": true}
 ```
 
+## compare の回帰ゲート
+
+`compare` は評価成果物どうしなら指標の差分を、query 成果物どうしならヒットの差分を表示します。
+
+```bash
+# 指標の劣化を許容幅つきで検査する（超えたら終了コード 1）
+ragcore compare --left before.json --right after.json --max-recall-drop 0.05 --max-ndcg-drop 0.05
+
+# ヒット差分（同一なら明示行が出る）
+ragcore compare --left q1.json --right q2.json
+# → no hit differences (10 hits compared)
+```
+
+- しきい値は評価成果物にだけ適用できます（query 成果物に付けるとエラー）
+- ヒット差分が無いときは `no hit differences (N hits compared)` を出します（CSV は `# no hit differences` 行）
+- 同じ成果物を左右に渡しても「比較は成功した」と分かる出力になります
+
 ## フィルタと件数の関係
 
 メタデータフィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains` /

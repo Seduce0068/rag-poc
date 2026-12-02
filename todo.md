@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `compare` の回帰ゲートを実成果物で検証（劣化 -0.167 に対ししきい値 0.1 で exit 1、0.2 で exit 0、混在入力はエラー）。ヒット差分が無いときに無出力だったのを `no hit differences (N hits compared)` と明示するよう修正
+
 - [x] stdin JSON op モードの全 11 種を検証。`fingerprint` が不正入力を黙って空文字にするバグ（内容がハッシュに反映されない）と、`op` 欠落時の分かりにくいメッセージを修正。`ci-smoke` に全 op のスモークを追加
 
 - [x] rustdoc を警告付きで検証（リンク切れ 1 件修正、`docs/index.md` の未掲載文書を追加）。公開 API の `missing_docs` を 93 → 0 件にし、`#![deny(missing_docs)]` と `ci-smoke` の `cargo doc` で固定

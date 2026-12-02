@@ -648,3 +648,20 @@ lib 251 / bin 36 / CLI 37 で、作業ツリーと同数。
 
 再発防止として `scripts/ci-smoke.sh` に **全 11 op のスモーク**を追加（`ci-smoke: op mode ok`）。
 reference の op 表も `fingerprint` の正しい入力を記載するよう修正した。
+
+### 回帰ゲート（compare）の実成果物検証
+
+`compare` の指標差分・ヒット差分を、実際の成果物で確認した。
+
+| 操作 | 結果 |
+| --- | --- |
+| 同一の評価成果物 | 全モード `+0.000`、exit 0 |
+| 1 クエリの recall を落とした成果物 | `keyword: recall -0.167 (0.667 -> 0.500)` |
+| 同上 + `--max-recall-drop 0.1` | `regression detected: worst recall -0.167 (limit -0.100)` / **exit 1** |
+| 同上 + `--max-recall-drop 0.2` | exit 0（許容内） |
+| `--max-ndcg-drop 0.01` | nDCG の劣化 +0.000 でも recall 側で exit 1 |
+| 評価成果物と query 成果物を混ぜる | `--left has no hits array; not a query artifact` |
+| query 成果物どうし（差分なし） | 修正前は**無出力**、修正後は `no hit differences (10 hits compared)` |
+
+無出力は自動化で「実行できたのか／差分が無いのか」を区別できないため、明示行を足した
+（CSV は `# no hit differences` 行）。回帰テスト `compare_reports_no_hit_differences_explicitly` を追加。
