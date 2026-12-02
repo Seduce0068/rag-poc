@@ -58,3 +58,17 @@ jobs:
           exit 1
       - name: E2E (ingest → query → evaluate → compare)
         run: bash scripts/e2e-local.sh
+
+  # rust-toolchain.toml の MSRV でビルド・テストできることを確認する。
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88"
+      - name: Build and test on MSRV
+        run: |
+          cargo build --manifest-path ragcore/Cargo.toml --locked
+          cargo test --manifest-path ragcore/Cargo.toml --locked

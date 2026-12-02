@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `compare` / `stats` / `config` サブコマンド
+- `query --input`（保存済み JSON の再整形）、`--questions-file`（一括検索）、`--sort` / `--order`
+- `query` / `evaluate` / `stats` の `--collection` 上書き
+- `evaluate --mode`（評価モードの限定）、`evaluate --repeat`
+- `ingest --dry-run` / `--summary`、`gen-qrels --auto-fill`
+- `compare` の回帰ゲート（`--max-recall-drop` / `--max-ndcg-drop`）と query 成果物のヒット差分
+- `query` の JSON に `meta`、致命的エラーに `error_code` / `retryable`
+- 部分失敗を示す `degraded`（hybrid 系）
+- `scripts/e2e-local.sh`（スタブ埋め込み + 実 Qdrant）と CI の `e2e-qdrant` ジョブ
+- `scripts/audit.sh`、Dependabot、`workflow_dispatch`
+
+### Fixed
+
+- nDCG の IDCG が正解の重複で過大になる問題
+- RRF のタイブレークが Python の `str(id)` と一致しない問題
+- 非 UTF-8 パスによる point id 衝突、symlink 経由の読み取り、並行 ingest
+- `--top-k 0` の暗黙フォールバック、`--sort` の未検証、`--json` と `--format` の矛盾
+- プロバイダプリセット（`opencode-go`）の埋め込み設定欠落
+
+[Unreleased]: https://github.com/Seduce0068/rag_poc/commits/master

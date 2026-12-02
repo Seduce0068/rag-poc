@@ -2,9 +2,15 @@
 name = "ragcore"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "AGPL-3.0-or-later"
 description = "RAG PoC の指標計算を unsafe なしで再実装したライブラリ / CLI"
+readme = "README.md"
+repository = "https://github.com/Seduce0068/rag_poc"
+keywords = ["rag", "qdrant", "retrieval", "evaluation", "cli"]
+categories = ["command-line-utilities"]
+# 誤公開を防ぐ（配布するときは publish = false を外す）。
+publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

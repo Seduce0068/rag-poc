@@ -263,3 +263,10 @@ dense / hybrid は llama-server かクラウド埋め込みが必要なため、
 | 記録（cloud/ruri 系） | `eval-results-cloud-*.json`、`eval-results-ruri-full.json` | 過去の計測記録。再生成は `evaluate` で行う |
 
 新しいスナップショットを増やすときは、(1) 命名を `eval-results-<目的>.json` に揃える、(2) 何を測ったかをコミットメッセージに書く、(3) CI の正は増やさない、を守る。
+
+## MSRV の実測（2026-12-03）
+
+`rust-version` は以前 `1.85` と宣言していたが、実際には依存（`icu_*` は 1.88、`ctutils` は 1.87）が
+それ以上を要求しており、**1.85 ではビルドできなかった**。`rust-toolchain.toml` を追加して検証した結果、
+1.88 で `cargo build` / `cargo test` / `cargo clippy -D warnings` が通ることを確認したため、
+`rust-version` と `rust-toolchain.toml` を 1.88 に揃えた。CI の `msrv` ジョブで継続検証する。

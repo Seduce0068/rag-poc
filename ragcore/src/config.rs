@@ -914,7 +914,7 @@ mod tests {
     fn debug_output_redacts_api_key() {
         let mut config = base();
         config.cloud.api_key = Some("DUMMY_SECRET_VALUE".to_string());
-        let text = format!("{:?}", config);
+        let text = format!("{config:?}");
         assert!(!text.contains("DUMMY_SECRET_VALUE"));
         assert!(text.contains("<redacted>"));
     }

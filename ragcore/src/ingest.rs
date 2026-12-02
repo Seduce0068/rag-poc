@@ -1379,7 +1379,7 @@ fn run_with_summary_inner(
             false,
             started.elapsed(),
         )?;
-        eprintln!("[ingest] done: {} points", total);
+        eprintln!("[ingest] done: {total} points");
         return Ok(());
     }
 
@@ -1396,7 +1396,7 @@ fn run_with_summary_inner(
         pruned_total,
         started,
     })?;
-    eprintln!("[ingest] done: {} points (recreated)", total);
+    eprintln!("[ingest] done: {total} points (recreated)");
     Ok(())
 }
 

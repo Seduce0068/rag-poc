@@ -1,0 +1,5 @@
+[toolchain]
+# MSRV（ragcore/Cargo.toml の rust-version と揃える）。
+# 依存（icu 系）が 1.88 を要求するため 1.88 を下限にする。
+channel = "1.88"
+components = ["rustfmt", "clippy"]

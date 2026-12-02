@@ -242,3 +242,14 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 
 決定的な擬似埋め込みを返すスタブを一時的に立て、`ingest` → `query`（dense / hybrid-rerank）→
 `evaluate --mode keyword` → `compare` を通す。Qdrant が無い環境では `skip` して終了する（失敗にしない）。
+
+## リリース手順
+
+1. `CHANGELOG.md` の `Unreleased` を新しいバージョン節に移す。
+2. `ragcore/Cargo.toml` の `version` を更新する（SemVer）。
+3. `cargo build --manifest-path ragcore/Cargo.toml --locked` でビルドを確認する。
+4. `git tag -a vX.Y.Z -m "vX.Y.Z"` して push する。
+5. GitHub Release を作成し、CHANGELOG の該当節を本文に貼る（配布する場合は成果物を添付）。
+
+MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
+引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。

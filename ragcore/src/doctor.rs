@@ -828,7 +828,7 @@ fn percent_encode_segment(value: &str) -> String {
                 output.push(byte as char);
             }
             _ => {
-                let _ = write!(output, "%{:02X}", byte);
+                let _ = write!(output, "%{byte:02X}");
             }
         }
     }

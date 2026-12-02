@@ -270,3 +270,8 @@ betterleaks git
 - `docs/` 配下は旧 Python 実装の設計・実測資料。現行 CLI の仕様は本 README と
   `ragcore/src/` のコードを正とする。
 - `ragcore/src/` — `config` / `llama` / `cloud` / `qdrant` / `search` / `ingest` / `query` / `evaluate`
+
+## ライセンス
+
+[AGPL-3.0-or-later](LICENSE)。ネットワーク経由で提供する場合は AGPL のソース提供義務に注意する。
+変更履歴は [CHANGELOG.md](CHANGELOG.md) を参照。
