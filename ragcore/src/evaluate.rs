@@ -983,6 +983,7 @@ mod tests {
     fn ok_result(source: &str) -> SearchResult {
         SearchResult {
             hits: vec![json!({"source": source, "truncated": false})],
+            degraded: false,
             errors: Vec::new(),
             unchanged: None,
             truncated: false,

@@ -223,10 +223,17 @@ fn push_error_with_attempts(
 pub struct SearchResult {
     pub hits: Vec<Value>,
     pub errors: Vec<SearchError>,
+    /// 一部の検索経路が失敗した（結果は部分的）。hits が空でも「該当なし」と区別できる。
+    pub degraded: bool,
     pub unchanged: Option<bool>,
     pub truncated: bool,
     /// クラウド経路で取得した usage スナップショット（ローカル経路では None）。
     pub usage: Option<Value>,
+}
+
+/// 検索エラーが 0 件かどうか（`degraded` の算出用）。
+fn error_count_is_zero(errors: &[SearchError]) -> bool {
+    errors.is_empty()
 }
 
 fn llm_messages(system: &str, user: &str) -> Vec<Value> {
@@ -409,7 +416,15 @@ pub fn search(
     // 合算できない。rerank 経路のみを対象とすることで契約を単純に保つ。
     let mut usage: Option<Value> = None;
     let (points, truncated) = match mode {
-        "dense" => (dense_points(config, question, top_k)?, false),
+        "dense" => (
+            dense_points(config, question, top_k).map_err(|message| {
+                // 埋め込みが使えないときは、動く代替（keyword）まで案内する。
+                format!(
+                    "{message}; keyword search does not need embeddings — retry with --mode keyword, or start the embedding server / configure cloud"
+                )
+            })?,
+            false,
+        ),
         "keyword" => keyword_points(config, question, top_k)?,
         "hybrid" | "hybrid-rerank" => {
             let dense = match dense_points(config, question, top_k) {
@@ -508,9 +523,12 @@ pub fn search(
             hit["truncated"] = json!(true);
         }
     }
+    // 片側でも失敗していれば部分結果として扱う（move 前に判定する）。
+    let degraded = !error_count_is_zero(&errors);
     Ok(SearchResult {
         hits,
         errors,
+        degraded,
         unchanged,
         truncated,
         usage,
@@ -521,6 +539,31 @@ pub fn search(
 mod tests {
     use super::*;
     use crate::config::CloudConfig;
+
+    #[test]
+    fn degraded_tracks_search_errors() {
+        let clean = SearchResult {
+            hits: Vec::new(),
+            errors: Vec::new(),
+            degraded: false,
+            unchanged: None,
+            truncated: false,
+            usage: None,
+        };
+        assert!(!clean.degraded);
+        assert!(error_count_is_zero(&clean.errors));
+        let partial = SearchResult {
+            hits: vec![json!({"source": "a.md"})],
+            errors: vec![SearchError::new("dense", "hybrid", "boom")],
+            degraded: true,
+            unchanged: None,
+            truncated: false,
+            usage: None,
+        };
+        // hits が空でなくても、片側失敗なら degraded（該当なしと区別できる）。
+        assert!(partial.degraded);
+        assert!(!error_count_is_zero(&partial.errors));
+    }
 
     fn test_config() -> Config {
         Config {
@@ -744,6 +787,7 @@ mod tests {
         // ローカル経路（cloud 無効）の既定では usage は None。
         let result = SearchResult {
             hits: Vec::new(),
+            degraded: false,
             errors: Vec::new(),
             unchanged: None,
             truncated: false,

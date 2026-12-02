@@ -339,6 +339,71 @@ fn query_input_applies_sort_to_json_output() {
 }
 
 #[test]
+fn doctor_reports_config_error_as_a_check() {
+    let output = Command::new(bin())
+        .args(["doctor", "--format", "text"])
+        .env("RAG_VECTOR_SIZE", "abc")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("config"), "stdout: {stdout}");
+    assert!(stdout.contains("hint:"), "stdout: {stdout}");
+}
+
+#[test]
+fn evaluate_mode_filter_rejects_unknown_mode() {
+    let dir = temp_dir("eval-mode");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+            "--mode",
+            "bogus",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown --mode"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn evaluate_rejects_placeholder_qrels() {
+    let dir = temp_dir("eval-placeholder");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"query":"<FILL_QUERY>","expected":["<FILL_TERM>"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("placeholder"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn query_requires_question_only_for_plain_search() {
     let output = Command::new(bin()).args(["query"]).output().expect("run");
     assert_eq!(output.status.code(), Some(1));

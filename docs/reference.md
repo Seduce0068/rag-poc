@@ -777,3 +777,14 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 ```bash
 ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
 ```
+
+## 部分失敗（degraded）の扱い
+
+`hybrid` / `hybrid-rerank` は片側の検索が失敗しても、成功した側の結果を返します。
+その場合 JSON に `"degraded": true` と `errors`（`stage` / `mode` / `type` / `message` / `retryable` / `attempts`）が入ります。
+text 形式では末尾に `> degraded: some search paths failed` を出します。
+
+`hits` が空でも `degraded` が true なら「該当なし」ではなく「一部経路が失敗」です。
+
+`dense` を明示指定して埋め込みが使えない場合（llama-server 停止・クラウド鍵なし）はエラーになります。
+そのメッセージには `--mode keyword` への切り替え案内が含まれます（keyword は Qdrant だけで動くため）。

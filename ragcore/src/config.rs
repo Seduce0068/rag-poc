@@ -665,7 +665,9 @@ impl Config {
         }
         if self.cloud.api_key.is_none() {
             let name = self.cloud.api_key_name.unwrap_or("OPENCODE_GO_API_KEY");
-            return Err(format!("{name} is required for cloud mode"));
+            return Err(format!(
+                "{name} is required because RAG_CLOUD_ENABLED=1; set the key, or unset RAG_CLOUD_ENABLED to stay local-only"
+            ));
         }
         Ok(())
     }

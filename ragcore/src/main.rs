@@ -683,8 +683,10 @@ fn run_multi_mode(
     ensure_known_format(format)?;
     let mut sections = Vec::new();
     let mut first_hits: Option<Vec<Value>> = None;
+    let mut any_degraded = false;
     for mode in modes {
         let result = ragcore::query::search(config, question, mode, k)?;
+        any_degraded |= result.degraded;
         let before = result.hits.clone();
         let hits: Vec<Value> = result
             .hits
@@ -700,6 +702,7 @@ fn run_multi_mode(
             "mode": mode,
             "hits": hits,
             "errors": result.errors,
+            "degraded": result.degraded,
             "truncated": result.truncated,
             "usage": result.usage,
         }));
@@ -771,6 +774,12 @@ fn run_multi_mode(
             }
             if let Some(error) = &answer_error {
                 outln!(out, "\n> answer_error: {error}");
+            }
+            if any_degraded {
+                outln!(
+                    out,
+                    "\n> degraded: some search paths failed (see errors in --format json)"
+                );
             }
         }
     }
@@ -1300,7 +1309,15 @@ fn run_cli(cli: Cli) -> Result<(), String> {
     {
         return run_init(preset, output, *force);
     }
-    let mut config = ragcore::config::Config::from_env()?;
+    // doctor は設定不備を診断するコマンドなので、config エラーでも止めずに理由を出す。
+    let mut config = match ragcore::config::Config::from_env() {
+        Ok(config) => config,
+        Err(error) if matches!(cli.command, Command::Doctor { .. }) => {
+            eprintln!("[error] config: {error}");
+            return Err(format!("config is invalid: {error}"));
+        }
+        Err(error) => return Err(error),
+    };
     match cli.command {
         Command::Ingest {
             corpus_dir,
@@ -1602,6 +1619,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                             None => Some(Vec::new()),
                         },
                         "errors": result.errors,
+                        "degraded": result.degraded,
                         "answer": answer,
                         "sources": sources,
                         "answer_error": answer_error,
