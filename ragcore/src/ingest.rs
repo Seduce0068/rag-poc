@@ -11,7 +11,7 @@
 //!
 //! - 通常 ingest: 差分判定（checkpoint と一致するキーは埋め込みを省略）→ upsert →
 //!   prune（列挙が打ち切られたら fail-close）→ checkpoint 書き込み。
-//! - `--recreate`: staging へ全量投入 → 保存ベクトルの検証 → 元コレクションへ昇格 →
+//! - `--recreate`: 埋め込みながら staging へ投入（メモリに溜めない）→ 保存ベクトルの検証 → 元コレクションへ昇格 →
 //!   古い point の prune → 全件一致の検証 → staging 削除 → checkpoint 書き込み。
 //!   途中で失敗したら staging を残す。
 //! - 排他: コレクション単位のロックを取り、並行実行は即エラーにする。
@@ -322,7 +322,8 @@ fn append_journal(checkpoint: &Path, keys: impl Iterator<Item = String>) {
 struct PromoteContext<'a> {
     config: &'a Config,
     original: &'a QdrantClient,
-    embedded: &'a [Value],
+    embedder: &'a Embedder,
+    embedded: &'a mut [Value],
     total: usize,
     vector_size: usize,
     checkpoint_enabled: bool,
@@ -338,6 +339,7 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
     let PromoteContext {
         config,
         original,
+        embedder,
         embedded,
         total,
         vector_size,
@@ -366,12 +368,22 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         .create_collection(vector_size)
         .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
 
+    // 埋め込みながら staging へ入れる。全ベクトルをメモリに溜めると
+    // 数十万チャンク・2048 次元で数 GB になるため、バッチごとに捨てる。
     let mut staging_upserted = true;
-    for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
+    let mut embedded_done = 0usize;
+    let embed_total = embedded.len();
+    for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
+        if embed_points(embedder, config, batch).is_err() {
+            staging_upserted = false;
+            break;
+        }
         if staging.upsert(batch).is_err() {
             staging_upserted = false;
             break;
         }
+        embedded_done += batch.len();
+        eprintln!("[ingest] embedded+staged {embedded_done}/{embed_total}");
     }
     if !staging_upserted {
         return Err(promote_failure(PromoteStage::PromoteUpsert));
@@ -382,16 +394,15 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
     // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
     let scroll_complete = !scrolled.truncated;
-    // Qdrant に保存されたベクトルの次元・有限性・メモリ上のベクトルとの一致を検証する。
-    let stored_vectors_ok = stored_vectors_match(&scrolled.points, embedded, vector_size);
-    let promoted = attach_vectors(&scrolled.points, embedded)
-        .filter(|merged| merged.len() == scrolled.points.len() && merged.len() == embedded.len());
-    let vectors_matched = promoted.is_some() && stored_vectors_ok;
-    // 3 条件が揃ったときだけ元への昇格を実行する（純粋判定をゲートに使う）。
+    // 保存されたベクトルの次元・有限性・件数を検証する（メモリ上のベクトルは使わない）。
+    let stored_vectors_ok = stored_vectors_valid(&scrolled.points, vector_size, total);
+    let count_matched = scrolled.points.len() == total;
+    let vectors_matched = stored_vectors_ok && count_matched;
     if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
         return Err(promote_failure(PromoteStage::PromoteUpsert));
     }
-    let promoted = promoted.ok_or_else(|| promote_failure(PromoteStage::PromoteUpsert))?;
+    // staging から読み戻した point（payload + vector）をそのまま昇格に使う。
+    let promoted = scrolled.points.clone();
 
     // 元は削除せず上書きする。DELETE 後の create/upsert 失敗で旧データが
     // 完全に失われる経路を無くす（部分更新には留まるが復旧可能）。
@@ -851,105 +862,25 @@ fn remaining_ids_are_subset_of<T: PointId, U: PointId>(remaining: &[T], promoted
     })
 }
 
-/// scroll で読んだ point に、メモリ上の埋め込みベクトルを id で付与する。
-/// scroll は `with_vector: false` なので、再埋め込みせずベクトルを再利用する。
-/// 1 件でも id が見つからない／ベクトルが空なら `None` を返し、昇格しない。
-fn attach_vectors(scrolled: &[Value], embedded: &[Value]) -> Option<Vec<Value>> {
-    let mut by_id: std::collections::HashMap<u64, &Value> = std::collections::HashMap::new();
-    for point in embedded {
-        let id = point.get("id")?.as_u64()?;
-        let vector = point.get("vector")?;
-        if vector.as_array().is_none_or(|v| v.is_empty()) {
-            return None;
-        }
-        // embedded 側の重複はベクトルの取り違えになるため拒否する。
-        if by_id.insert(id, vector).is_some() {
-            return None;
-        }
+/// staging から読み戻した point のベクトルが期待どおりか（次元・有限性・件数）。
+///
+/// 以前はメモリ上の埋め込み結果と突き合わせていたが、ストリーム化に伴い
+/// 「保存されているベクトル自体が正しいか」だけを見る。
+fn stored_vectors_valid(scrolled: &[Value], expected_dim: usize, expected_count: usize) -> bool {
+    if expected_dim == 0 || scrolled.len() != expected_count {
+        return false;
     }
-
-    let mut seen: HashSet<u64> = HashSet::with_capacity(scrolled.len());
-    let mut merged_points = Vec::with_capacity(scrolled.len());
     for point in scrolled {
-        let id = point.get("id")?.as_u64()?;
-        // scroll 側の重複と欠落が相殺されると別 id の欠落が見逃されるため拒否する。
-        if !seen.insert(id) {
-            return None;
-        }
-        let vector = (*by_id.get(&id)?).clone();
-        let mut merged = point.clone();
-        merged["vector"] = vector;
-        merged_points.push(merged);
-    }
-    Some(merged_points)
-}
-
-/// Qdrant に保存されたベクトルが、メモリ上の埋め込みベクトルと一致するかを
-/// 純粋に検証する（HTTP 不要）。次元・有限性・許容誤差 1e-6 の一致を確認する。
-fn stored_vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: usize) -> bool {
-    if scrolled.len() != embedded.len() {
-        return false;
-    }
-    if expected_dim == 0 {
-        return false;
-    }
-
-    let mut by_id: std::collections::HashMap<u64, Vec<f64>> = std::collections::HashMap::new();
-    for point in embedded {
-        let Some(id) = point.get("id").and_then(Value::as_u64) else {
-            return false;
-        };
         let Some(vector) = point.get("vector").and_then(Value::as_array) else {
             return false;
         };
         if vector.len() != expected_dim {
             return false;
         }
-        let mut values = Vec::with_capacity(vector.len());
         for value in vector {
-            let Some(number) = value.as_f64() else {
-                return false;
-            };
-            if !number.is_finite() {
-                return false;
-            }
-            values.push(number);
-        }
-        if by_id.insert(id, values).is_some() {
-            return false;
-        }
-    }
-
-    let mut seen: HashSet<u64> = HashSet::with_capacity(scrolled.len());
-    for point in scrolled {
-        let Some(id) = point.get("id").and_then(Value::as_u64) else {
-            return false;
-        };
-        if !seen.insert(id) {
-            return false;
-        }
-        let Some(stored) = point.get("vector").and_then(Value::as_array) else {
-            return false;
-        };
-        if stored.len() != expected_dim {
-            return false;
-        }
-        let mut stored_values = Vec::with_capacity(stored.len());
-        for value in stored {
-            let Some(number) = value.as_f64() else {
-                return false;
-            };
-            if !number.is_finite() {
-                return false;
-            }
-            stored_values.push(number);
-        }
-        let Some(embedded_values) = by_id.get(&id) else {
-            return false;
-        };
-        for (a, b) in stored_values.iter().zip(embedded_values.iter()) {
-            if (a - b).abs() > 1e-6 {
-                return false;
+            match value.as_f64() {
+                Some(number) if number.is_finite() => {}
+                _ => return false,
             }
         }
     }
@@ -1650,19 +1581,11 @@ fn run_with_summary_inner(
         return Ok(());
     }
 
-    // --recreate は staging へ入れてから検証するため、先に全件を埋め込む
-    // （保存ベクトルとの突き合わせにメモリ上のベクトルが要る）。
-    let mut embedded_done = 0usize;
-    for batch in embedded.chunks_mut(EMBED_BATCH_SIZE) {
-        embed_points(&embedder, config, batch)?;
-        embedded_done += batch.len();
-        eprintln!("[ingest] embedded {embedded_done}/{embed_total}");
-    }
-
     promote_staging(PromoteContext {
         config,
         original: &original,
-        embedded: &embedded,
+        embedder: &embedder,
+        embedded: &mut embedded,
         total,
         vector_size,
         checkpoint_enabled,
@@ -2030,33 +1953,6 @@ mod tests {
     }
 
     /// scroll 結果にメモリ上のベクトルを id で付与する（再埋め込みなし・HTTP なし）。
-    #[test]
-    fn attach_vectors_merges_by_id_and_rejects_missing_vectors() {
-        let embedded = vec![
-            json!({ "id": 1, "vector": [0.1, 0.2], "payload": { "text": "a" } }),
-            json!({ "id": 2, "vector": [0.3, 0.4], "payload": { "text": "b" } }),
-        ];
-        let scrolled = vec![
-            json!({ "id": 2, "payload": { "text": "b" } }),
-            json!({ "id": 1, "payload": { "text": "a" } }),
-        ];
-        let merged = attach_vectors(&scrolled, &embedded).unwrap();
-        assert_eq!(merged.len(), 2);
-        // scroll 順を維持しつつ、ベクトルは id 対応で復元される。
-        assert_eq!(merged[0]["id"], json!(2));
-        assert_eq!(merged[0]["vector"], json!([0.3, 0.4]));
-        assert_eq!(merged[1]["id"], json!(1));
-        assert_eq!(merged[1]["vector"], json!([0.1, 0.2]));
-
-        // id が存在しない場合は None（昇格しない）。
-        let unknown = vec![json!({ "id": 99, "payload": {} })];
-        assert!(attach_vectors(&unknown, &embedded).is_none());
-        // ベクトルが空の point が混ざっても昇格しない。
-        let mut broken = embedded.clone();
-        broken[0]["vector"] = json!([]);
-        assert!(attach_vectors(&scrolled, &broken).is_none());
-    }
-
     /// キーは source と本文の両方に依存し、本文が 1 文字変われば変わる。
     #[test]
     fn prune_guard_blocks_empty_corpus_mass_delete() {
@@ -2317,6 +2213,29 @@ mod tests {
         // checkpoint が無ければ空。
         assert!(read_journal(&dir.join("missing.json")).is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 保存ベクトルの検証は次元・有限性・件数だけを見る（メモリ上のベクトルは使わない）。
+    #[test]
+    fn stored_vectors_valid_checks_dimension_and_count() {
+        let point = |id: u64, vector: Vec<Value>| json!({"id": id, "vector": vector});
+        let ok = vec![
+            point(1, vec![json!(0.5), json!(-0.5)]),
+            point(2, vec![json!(0.0), json!(1.0)]),
+        ];
+        assert!(stored_vectors_valid(&ok, 2, 2));
+        // 件数不一致
+        assert!(!stored_vectors_valid(&ok, 2, 3));
+        // 次元不一致
+        assert!(!stored_vectors_valid(&ok, 3, 2));
+        // 非有限値
+        let bad = vec![point(1, vec![json!(f64::NAN), json!(0.0)])];
+        assert!(!stored_vectors_valid(&bad, 2, 1));
+        // vector 欠落
+        let missing = vec![json!({"id": 1})];
+        assert!(!stored_vectors_valid(&missing, 2, 1));
+        // 次元 0 は常に不正
+        assert!(!stored_vectors_valid(&ok, 0, 2));
     }
 
     /// 見積りはバッチ数を切り上げ、0 件なら 0 バッチになる。

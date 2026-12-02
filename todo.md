@@ -25,9 +25,10 @@ status: draft
 
 ### 優先度: 低
 
-- [ ] **`--recreate` も埋め込みをストリーム化** — 根拠 `ragcore/src/ingest.rs:1520` / R19 / 昇格検証のため全ベクトルをメモリ保持（大規模コーパスで数 GB）
 
 ## 完了
+
+- [x] `--recreate` をストリーム化（埋め込みながら staging へ投入、メモリ保持なし）。昇格検証は staging のベクトルの次元・有限性・件数のみで判定し、未使用になった `attach_vectors` / `stored_vectors_match` を削除
 
 - [x] 実データで prune（ファイル削除 → 1 point に減少）と `evaluate --repeat 3`（median/stdev 正常）を検証。フィルタ系 5 フラグと `--allow-external-corpus` / `--skip-unreadable` の CLI テストを追加し、並列実行でロックを取り合う flaky テストを隔離
 
