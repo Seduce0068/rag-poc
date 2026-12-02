@@ -25,7 +25,6 @@ status: draft
 
 ### 優先度: 低
 
-
 ## 完了
 
 - [x] `--recreate` をストリーム化（埋め込みながら staging へ投入、メモリ保持なし）。昇格検証は staging のベクトルの次元・有限性・件数のみで判定し、未使用になった `attach_vectors` / `stored_vectors_match` を削除
