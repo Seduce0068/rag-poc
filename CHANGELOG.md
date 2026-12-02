@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/e2e-local.sh`（スタブ埋め込み + 実 Qdrant）と CI の `e2e-qdrant` ジョブ
 - `scripts/audit.sh`、Dependabot、`workflow_dispatch`
 
+- `ingest --skip-unreadable` とジャーナルによる中断再開、走査上限・除外の設定
+- `--dry-run` の埋め込みコスト見積り（バッチ数・概算時間）
+
 ### Fixed
 
 - nDCG の IDCG が正解の重複で過大になる問題

@@ -270,6 +270,54 @@ pub fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
     Some(keys)
 }
 
+/// 途中経過ジャーナル。upsert が成功したチャンクのキーを 1 行 1 件で追記する。
+///
+/// 大量コーパス（数十万チャンク）では 1 回の ingest に数時間かかる。完了時にしか
+/// checkpoint を書かないと、中断すると最初から埋め直しになる。ここに追記しておけば、
+/// 次回は追記済みのキーを差分として扱える。
+fn journal_path(checkpoint: &Path) -> PathBuf {
+    let mut path = checkpoint.to_path_buf();
+    let name = format!(
+        "{}.journal",
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("ingest-checkpoint.json")
+    );
+    path.set_file_name(name);
+    path
+}
+
+/// ジャーナルからキーを読み、checkpoint のキーと統合する。
+pub fn read_journal(checkpoint: &Path) -> HashSet<String> {
+    let mut keys = HashSet::new();
+    let Ok(text) = fs::read_to_string(journal_path(checkpoint)) else {
+        return keys;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if !line.is_empty() {
+            keys.insert(line.to_string());
+        }
+    }
+    keys
+}
+
+/// ジャーナルへ 1 バッチ分のキーを追記する（失敗しても ingest は止めない）。
+fn append_journal(checkpoint: &Path, keys: impl Iterator<Item = String>) {
+    use std::io::Write as _;
+    let path = journal_path(checkpoint);
+    let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) else {
+        return;
+    };
+    for key in keys {
+        // キーに改行は含まれない（source + NUL + hash）ため 1 行 1 件で安全。
+        if key.contains('\n') || key.contains('\r') {
+            continue;
+        }
+        let _ = writeln!(file, "{key}");
+    }
+}
+
 /// recreate 昇格に必要な文脈。引数が増えすぎるため構造体で渡す。
 struct PromoteContext<'a> {
     config: &'a Config,
@@ -1422,7 +1470,16 @@ fn run_with_summary_inner(
     let checkpoint = if use_checkpoint {
         // use_checkpoint が真なら path は必ず Some。
         let path = checkpoint_path.expect("checkpoint path is required when enabled");
-        let loaded = read_checkpoint(path);
+        let mut loaded = read_checkpoint(path);
+        // 中断した実行の追記があれば統合する（完了時に畳み込む）。
+        let journaled = read_journal(path);
+        if !journaled.is_empty() {
+            eprintln!(
+                "[ingest] journal: {} chunks from a previous run",
+                journaled.len()
+            );
+            loaded.get_or_insert_with(HashSet::new).extend(journaled);
+        }
         if loaded.is_none() {
             eprintln!("[ingest] checkpoint ignored: full re-ingest");
         }
@@ -1534,6 +1591,16 @@ fn run_with_summary_inner(
         for batch in embedded.chunks(UPSERT_BATCH_SIZE) {
             original.upsert(batch)?;
             upserted += batch.len();
+            if checkpoint_enabled {
+                // 成功した分だけを追記しておく（中断しても次回はここから再開できる）。
+                let path = checkpoint_path.expect("checkpoint path is required when enabled");
+                let keys = batch.iter().filter_map(|point| {
+                    let source = point["payload"]["source"].as_str()?;
+                    let text = point["payload"]["text"].as_str()?;
+                    Some(checkpoint_key(source, text))
+                });
+                append_journal(path, keys);
+            }
             eprintln!("[ingest] upserted {upserted}/{upsert_total}");
         }
         if config.ingest_prune {
@@ -1544,9 +1611,15 @@ fn run_with_summary_inner(
         // prune が成功してからチェックポイントを進める（失敗時に幽霊ヒットを残さない）。
         if checkpoint_enabled {
             let path = checkpoint_path.expect("checkpoint path is required when enabled");
-            if let Err(err) = write_checkpoint_atomic(path, &updated_keys) {
-                // チェックポイントは最適化なので、書き込み失敗で ingest は止めない。
-                eprintln!("[ingest] checkpoint write skipped: {err}");
+            match write_checkpoint_atomic(path, &updated_keys) {
+                // 畳み込んだのでジャーナルは不要になる。
+                Ok(()) => {
+                    let _ = fs::remove_file(journal_path(path));
+                }
+                Err(err) => {
+                    // チェックポイントは最適化なので、書き込み失敗で ingest は止めない。
+                    eprintln!("[ingest] checkpoint write skipped: {err}");
+                }
             }
         }
         write_run_summary(
@@ -2196,6 +2269,29 @@ mod tests {
         assert!(path.components().any(|c| c.as_os_str() == "target"));
         let corpus = crate::config::repo_root().join("docs");
         assert!(!path.starts_with(corpus));
+    }
+
+    /// 中断時に追記されたジャーナルが次回の差分として効き、完了時に畳み込まれる。
+    #[test]
+    fn journal_resumes_interrupted_ingest() {
+        let dir = std::env::temp_dir().join("ragcore-journal-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let checkpoint = dir.join("checkpoint.json");
+        let keys: Vec<String> = (0..3)
+            .map(|index| checkpoint_key(&format!("doc{index}.md"), "本文"))
+            .collect();
+        // 1 件だけ追記（中断を模擬）。
+        append_journal(&checkpoint, std::iter::once(keys[0].clone()));
+        let loaded = read_journal(&checkpoint);
+        assert_eq!(loaded.len(), 1);
+        assert!(loaded.contains(&keys[0]));
+        // 改行を含むキーは書かない（1 行 1 件の前提を壊さない）。
+        append_journal(&checkpoint, std::iter::once("bad\nkey".to_string()));
+        assert_eq!(read_journal(&checkpoint).len(), 1);
+        // checkpoint が無ければ空。
+        assert!(read_journal(&dir.join("missing.json")).is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// 見積りはバッチ数を切り上げ、0 件なら 0 バッチになる。

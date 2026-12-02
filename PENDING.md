@@ -301,3 +301,14 @@ dense / hybrid は llama-server かクラウド埋め込みが必要なため、
 チャンク数が多いのは 1 ファイルあたりの本文が長いためで、分割方針の不具合ではない。
 コストを下げたい場合は `CHUNK_SIZE` を上げる（例: 1200）か、`RAG_SCAN_EXCLUDE` / 対象ディレクトリの絞り込みで
 ファイル数を減らすのが先。`--dry-run` は `embed_batches` と概算時間（300ms/バッチ仮定）を表示する。
+
+### 中断再開の検証
+
+`~/knowledge`（88 チャンク）で実際に中断状態を作って確認した。
+
+1. ingest 完了 → checkpoint に 88 キー
+2. checkpoint を削除し、40 キーだけをジャーナルへ残す（中断を模擬）
+3. 再実行 → `[ingest] journal: 40 chunks from a previous run` / `embed=48 skipped=40`
+4. 完了後、ジャーナルは削除され checkpoint 88 キーに畳み込まれる
+
+432,139 チャンクのコーパスでは 27,009 バッチ（概算 2.3 時間）かかるため、この再開機構が効く。

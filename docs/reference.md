@@ -832,5 +832,10 @@ text 形式では末尾に `> degraded: some search paths failed` を出しま�
 付けると警告して続行し、末尾に `skipped N unreadable files` を出す。上限に達した場合は
 どの上限かと引き上げ方（環境変数名）をエラーに含める。
 
+大量コーパスでは 1 回の ingest に数時間かかる。upsert が成功したチャンクは
+`<checkpoint>.journal` に 1 行ずつ追記され、**中断しても次回はその続きから再開**する
+（`[ingest] journal: N chunks from a previous run` と表示）。正常完了時にチェックポイントへ
+畳み込まれ、ジャーナルは削除される。
+
 チェックポイントは既定でコレクションごとに分かれる（`target/ingest-checkpoint-<collection>.json`）。
 既定コレクション `rag_poc_docs` だけは従来の `target/ingest-checkpoint.json` を使う。
