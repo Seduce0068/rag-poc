@@ -350,6 +350,7 @@ fn ingest_dry_run_does_not_require_existing_collection() {
             "cli-dry-run-missing-collection",
         ])
         .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-dry-run-missing-collection")
         .output()
         .expect("run");
     // 到達できない Qdrant でも、404 由来のメッセージにはならない。
@@ -357,10 +358,67 @@ fn ingest_dry_run_does_not_require_existing_collection() {
     assert!(!stderr.contains("HTTP 404"), "stderr: {stderr}");
 }
 
+/// フィルタ系のオプションは Qdrant 無しでも「引数として通る」ことを確認する
+/// （拒否されるべき組み合わせではないことの回帰防止）。
+#[test]
+fn query_filter_flags_are_accepted() {
+    for flag in [
+        "--source-prefix",
+        "--source-exclude",
+        "--heading-contains",
+        "--modified-before",
+        "--modified-after",
+    ] {
+        let output = Command::new(bin())
+            .args([
+                "query",
+                "x",
+                flag,
+                "2026-01-01",
+                "--format",
+                "json",
+                "--no-answer",
+            ])
+            .env("QDRANT_URL", "http://127.0.0.1:9")
+            .output()
+            .expect("run");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // 引数解釈で落ちていないこと（接続失敗は許容する）。
+        assert!(
+            !stderr.contains("unexpected argument") && !stderr.contains("invalid value"),
+            "flag {flag} rejected: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn ingest_accepts_skip_unreadable_and_external_corpus() {
+    let dir = temp_dir("ingest-flags");
+    std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
+    let output = Command::new(bin())
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &dir.to_string_lossy(),
+            "--allow-external-corpus",
+            "--skip-unreadable",
+            "--dry-run",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        // 他の ingest テストとロックを取り合わないよう、専用コレクションにする。
+        .env("RAG_COLLECTION", "cli-ingest-flags")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("unexpected argument"), "stderr: {stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn ingest_rejects_invalid_scan_limits() {
     let output = Command::new(bin())
         .args(["ingest", "--dry-run"])
+        .env("RAG_COLLECTION", "cli-scan-limits")
         .env("RAG_SCAN_MAX_FILES", "abc")
         .output()
         .expect("run");

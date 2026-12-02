@@ -25,7 +25,11 @@ status: draft
 
 ### 優先度: 低
 
+- [ ] **`--recreate` も埋め込みをストリーム化** — 根拠 `ragcore/src/ingest.rs:1520` / R19 / 昇格検証のため全ベクトルをメモリ保持（大規模コーパスで数 GB）
+
 ## 完了
+
+- [x] 実データで prune（ファイル削除 → 1 point に減少）と `evaluate --repeat 3`（median/stdev 正常）を検証。フィルタ系 5 フラグと `--allow-external-corpus` / `--skip-unreadable` の CLI テストを追加し、並列実行でロックを取り合う flaky テストを隔離
 
 - [x] `ingest --dry-run` に `embed_batches` と概算時間を追加。チャンク数 17.1/ファイルは chunk_size どおり（中央値 316 / 最大 817 文字）と実測して記録し、方針の不具合ではないと判断
 
