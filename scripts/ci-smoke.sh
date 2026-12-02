@@ -45,6 +45,28 @@ else
   exit 1
 fi
 
+# stdin JSON op モードの全 11 種が応答するか（後方互換インターフェースの退行検出）。
+op_cases=(
+  '{"op":"chunk","text":"# H\n本文","chunk_size":50,"overlap":5}'
+  '{"op":"cosine","a":[1,0],"b":[1,0]}'
+  '{"op":"cosine_batch","pairs":[[[1,0],[1,0]]]}'
+  '{"op":"distribution","scores":[1,2]}'
+  '{"op":"recall","relevant":["a"],"retrieved":["a"],"k":1}'
+  '{"op":"ndcg","relevant":["a"],"retrieved":["a"],"k":1}'
+  '{"op":"latency","samples":[0.1]}'
+  '{"op":"fingerprint","paths":[{"path":"a","content":"b"}]}'
+  '{"op":"point_id","source":"a","chunk_index":0}'
+  '{"op":"rrf_fuse","rankings":[["a"]],"top_k":1}'
+  '{"op":"check_eval_results","paths":[]}'
+)
+for case in "${op_cases[@]}"; do
+  if ! printf '%s\n' "$case" | "$BIN" >/dev/null 2>&1; then
+    echo "ci-smoke: op mode failed for: $case" >&2
+    exit 1
+  fi
+done
+echo 'ci-smoke: op mode ok'
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。

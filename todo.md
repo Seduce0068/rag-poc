@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] stdin JSON op モードの全 11 種を検証。`fingerprint` が不正入力を黙って空文字にするバグ（内容がハッシュに反映されない）と、`op` 欠落時の分かりにくいメッセージを修正。`ci-smoke` に全 op のスモークを追加
+
 - [x] rustdoc を警告付きで検証（リンク切れ 1 件修正、`docs/index.md` の未掲載文書を追加）。公開 API の `missing_docs` を 93 → 0 件にし、`#![deny(missing_docs)]` と `ci-smoke` の `cargo doc` で固定
 
 - [x] README のクイックスタートを通しで実行（init→doctor→ingest→query→gen-qrels→evaluate まで完走）。`--corpus-dir` がリポジトリルート基準で `--qrels` と基準が違う罠に対し警告を追加し、README に注意書きを追記

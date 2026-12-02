@@ -633,3 +633,18 @@ lib 251 / bin 36 / CLI 37 で、作業ツリーと同数。
 あわせてドキュメントのリンク切れを 1 件修正（`docs/reference.md` の `../explanation.md` は存在せず、
 正しくは同ディレクトリの `explanation.md`）。`docs/index.md` に未掲載だった
 `design-generalization.md` を追加した。
+
+### stdin JSON op モードの検証
+
+11 種類の op をすべて実行し、応答を確認した（`chunk` / `cosine` / `cosine_batch` / `distribution` /
+`recall` / `ndcg` / `latency` / `fingerprint` / `point_id` / `rrf_fuse` / `check_eval_results`）。
+
+見つけて直したもの:
+
+| 問題 | 症状 | 対応 |
+| --- | --- | --- |
+| `fingerprint` op が不正な要素を黙って空文字にしていた | `{"paths":["a.md"]}` や `[["a.md","hi"]]` が `("","")` として扱われ、**内容に関係なく同じハッシュ**を返していた | 要素は `{"path": ..., "content": ...}` を必須にし、形が違えばエラー。本文の違いがハッシュに反映されることをテストで固定 |
+| `op` 欠落時のメッセージが `unknown op:`（op 名が空） | 原因が分からない | `missing "op" field; see docs/reference.md for the available ops` |
+
+再発防止として `scripts/ci-smoke.sh` に **全 11 op のスモーク**を追加（`ci-smoke: op mode ok`）。
+reference の op 表も `fingerprint` の正しい入力を記載するよう修正した。

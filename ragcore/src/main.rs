@@ -1971,6 +1971,7 @@ fn run_op_mode() {
         "point_id" => run_point_id(&value),
         "check_eval_results" => run_check_eval_results(&value),
         "rrf_fuse" => run_rrf_fuse(&value),
+        "" => Err("missing \"op\" field; see docs/reference.md for the available ops".to_string()),
         other => Err(format!("unknown op: {other}")),
     };
     match result {
@@ -2131,16 +2132,20 @@ fn run_fingerprint(value: &Value) -> Result<String, String> {
         .ok_or_else(|| "missing or invalid array field: paths".to_string())?;
     let mut parsed = Vec::with_capacity(paths.len());
     for item in paths {
+        // 形が違う入力を黙って空文字にすると、意味の無い fingerprint を返してしまう。
         let path = item
             .get("path")
             .and_then(Value::as_str)
-            .unwrap_or_default()
+            .ok_or_else(|| {
+                "paths の各要素は {\"path\": \"...\", \"content\": \"...\"} 形式で指定してください"
+                    .to_string()
+            })?
             .to_string();
         let content = item
             .get("content")
             .and_then(Value::as_str)
             .or_else(|| item.get("text").and_then(Value::as_str))
-            .unwrap_or_default()
+            .ok_or_else(|| "paths の各要素には content（または text）が必要です".to_string())?
             .as_bytes()
             .to_vec();
         parsed.push((path, content));
@@ -2215,7 +2220,7 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
 mod init_tests {
     use serde_json::json;
 
-    use super::{fill_qrels_from_corpus, preset_env};
+    use super::{fill_qrels_from_corpus, preset_env, run_fingerprint};
 
     #[test]
     fn csv_field_quotes_only_when_needed() {
@@ -2480,5 +2485,18 @@ mod init_tests {
             .unwrap()
             .contains("<FILL_QUERY>"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// fingerprint op は形の違う入力を黙って受け付けない。
+    #[test]
+    fn fingerprint_op_rejects_invalid_items() {
+        let err = run_fingerprint(&json!({"paths": ["a.md"]})).expect_err("string item");
+        assert!(err.contains("path"), "err: {err}");
+        let err = run_fingerprint(&json!({"paths": [{"path": "a.md"}]})).expect_err("no content");
+        assert!(err.contains("content"), "err: {err}");
+        // 正しい形なら本文の違いがハッシュに反映される。
+        let a = run_fingerprint(&json!({"paths": [{"path": "a.md", "content": "x"}]})).unwrap();
+        let b = run_fingerprint(&json!({"paths": [{"path": "a.md", "content": "y"}]})).unwrap();
+        assert_ne!(a, b);
     }
 }

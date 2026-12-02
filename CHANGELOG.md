@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- stdin JSON `fingerprint` op が不正な要素を空文字として扱い、内容に関係なく同じハッシュを返していた問題
+
 - nDCG の IDCG が正解の重複で過大になる問題
 - RRF のタイブレークが Python の `str(id)` と一致しない問題
 - 非 UTF-8 パスによる point id 衝突、symlink 経由の読み取り、並行 ingest

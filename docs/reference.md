@@ -602,12 +602,14 @@ printf '%s\n' '{"op":"check_eval_results","paths":["eval-results.json"]}' \
 | `recall` | `relevant`, `retrieved`, `k` | recall@k |
 | `ndcg` | `relevant`, `retrieved`, `k` | nDCG@k |
 | `latency` | `samples`（数値配列） | レイテンシ統計 |
-| `fingerprint` | `paths`（パス配列） | コーパスの fingerprint |
+| `fingerprint` | `paths`（`{"path": "...", "content": "..."}` の配列。`content` は `text` でも可） | コーパスの fingerprint |
 | `point_id` | `source`, `chunk_index` | Qdrant の point ID |
 | `check_eval_results` | `paths`（成果物パス配列） | 検査結果と診断 |
 | `rrf_fuse` | `rankings`（順位配列の配列。要素は `{"id": ...}` か ID そのもの）, `top_k` | 融合後の `{id, score}` 配列 |
 
-未知の op は `{"error": ...}` を stderr に出して終了コード 1 を返す。
+`op` が無い場合は `missing "op" field` を、未知の op は `unknown op: <名前>` を stderr に
+`{"error": ...}` の形で出して終了コード 1 を返す。`paths` の要素の形が違う場合も、黙って空文字で
+埋めずにエラーを返す（意味の無い fingerprint を返さない）。
 
 ## 埋め込み単価
 
