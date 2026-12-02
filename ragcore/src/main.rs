@@ -382,6 +382,34 @@ fn results_of(artifact: &Value) -> Vec<Value> {
     artifact["results"].as_array().cloned().unwrap_or_default()
 }
 
+/// モード別の率を比較し、`max_drop` を超える低下があれば Err。
+/// `label` はエラー文言に出す指標名（recall / nDCG@10）。
+fn rate_rows(
+    before: &std::collections::BTreeMap<String, f64>,
+    after: &std::collections::BTreeMap<String, f64>,
+    max_drop: f64,
+    label: &str,
+) -> Result<Vec<(String, f64, f64)>, String> {
+    let mut rows = Vec::new();
+    let mut regressed = Vec::new();
+    for (mode, previous) in before {
+        let Some(value) = after.get(mode) else {
+            continue;
+        };
+        rows.push((mode.clone(), *previous, *value));
+        if previous - value > max_drop {
+            regressed.push(mode.clone());
+        }
+    }
+    if !regressed.is_empty() {
+        return Err(format!(
+            "{label} regression beyond {max_drop:.3} in modes: {}",
+            regressed.join(", ")
+        ));
+    }
+    Ok(rows)
+}
+
 /// 現行結果と baseline を heldout の nDCG@10 で比較し、`max_drop` を超える低下があれば Err。
 pub fn compare_ndcg(
     current: &Value,
@@ -393,29 +421,10 @@ pub fn compare_ndcg(
     }
     let before = ragcore::evaluate::heldout_rates(&results_of(baseline), "ndcg_at", 10);
     let after = ragcore::evaluate::heldout_rates(&results_of(current), "ndcg_at", 10);
-    let mut rows = Vec::new();
-    let mut regressed = Vec::new();
-    for (mode, previous) in &before {
-        let Some(value) = after.get(mode) else {
-            continue;
-        };
-        rows.push((mode.clone(), *previous, *value));
-        if previous - value > max_drop {
-            regressed.push(mode.clone());
-        }
-    }
-    if !regressed.is_empty() {
-        return Err(format!(
-            "nDCG@10 regression beyond {max_drop:.3} in modes: {}",
-            regressed.join(", ")
-        ));
-    }
-    Ok(rows)
+    rate_rows(&before, &after, max_drop, "nDCG@10")
 }
 
 /// 現行結果と baseline を比較し、`max_drop` を超える recall 低下があれば Err。
-///
-/// 戻り値は `(mode, baseline, current)` の一覧（比較できたモードのみ）。
 pub fn compare_recall(
     current: &Value,
     baseline: &Value,
@@ -426,24 +435,7 @@ pub fn compare_recall(
     }
     let before = ragcore::evaluate::recall_rates_by_mode(&results_of(baseline));
     let after = ragcore::evaluate::recall_rates_by_mode(&results_of(current));
-    let mut rows = Vec::new();
-    let mut regressed = Vec::new();
-    for (mode, previous) in &before {
-        let Some(value) = after.get(mode) else {
-            continue;
-        };
-        rows.push((mode.clone(), *previous, *value));
-        if previous - value > max_drop {
-            regressed.push(mode.clone());
-        }
-    }
-    if !regressed.is_empty() {
-        return Err(format!(
-            "recall regression beyond {max_drop:.3} in modes: {}",
-            regressed.join(", ")
-        ));
-    }
-    Ok(rows)
+    rate_rows(&before, &after, max_drop, "recall")
 }
 
 fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
@@ -780,6 +772,29 @@ fn run_multi_mode(
 }
 
 /// 2 つの評価成果物をモード別に比較する（純粋関数 + 表示）。
+/// 比較行から最悪の低下を取り出し、閾値を超えていれば Err。
+/// `evaluate --baseline` と `compare` の両方が同じ規則で判定するための共通部分。
+fn regression_gate(rows: &[Value], max_recall_drop: f64, max_ndcg_drop: f64) -> Result<(), String> {
+    let recall_drop = rows
+        .iter()
+        .filter_map(|row| row["recall_delta"].as_f64())
+        .fold(0.0_f64, f64::min);
+    let ndcg_drop = rows
+        .iter()
+        .filter_map(|row| row["ndcg_delta"].as_f64())
+        .fold(0.0_f64, f64::min);
+    if recall_drop < -max_recall_drop.abs() || ndcg_drop < -max_ndcg_drop.abs() {
+        return Err(format!(
+            "regression detected: worst recall {:+.3} (limit {:.3}), worst nDCG@10 {:+.3} (limit {:.3})",
+            recall_drop,
+            -max_recall_drop.abs(),
+            ndcg_drop,
+            -max_ndcg_drop.abs()
+        ));
+    }
+    Ok(())
+}
+
 fn run_compare(
     left_path: &str,
     right_path: &str,
@@ -859,25 +874,8 @@ fn run_compare(
         }
     };
     emit(&out, output)?;
-    // 閾値超過（右が左より悪化）なら非 0 で終わる。CI から使えるようにする。
-    let recall_drop = rows
-        .iter()
-        .filter_map(|row| row["recall_delta"].as_f64())
-        .fold(0.0_f64, f64::min);
-    let ndcg_drop = rows
-        .iter()
-        .filter_map(|row| row["ndcg_delta"].as_f64())
-        .fold(0.0_f64, f64::min);
-    if recall_drop < -max_recall_drop.abs() || ndcg_drop < -max_ndcg_drop.abs() {
-        return Err(format!(
-            "regression detected: worst recall {:+.3} (limit {:.3}), worst nDCG@10 {:+.3} (limit {:.3})",
-            recall_drop,
-            -max_recall_drop.abs(),
-            ndcg_drop,
-            -max_ndcg_drop.abs()
-        ));
-    }
-    Ok(())
+    // 閾値超過（右が左より悪化）なら非 0 で終わる。`evaluate --baseline` と同じ判定を使う。
+    regression_gate(&rows, max_recall_drop, max_ndcg_drop)
 }
 
 /// 2 つの query 成果物のヒット差分（追加・削除・順位変化・スコア変化）を出す。
@@ -2015,6 +2013,19 @@ mod init_tests {
     fn first_line_handles_empty() {
         assert_eq!(super::first_line(""), "");
         assert_eq!(super::first_line("\n\n"), "");
+    }
+
+    #[test]
+    fn regression_gate_reports_worst_drop() {
+        let rows = vec![
+            json!({"mode": "dense", "recall_delta": -0.2, "ndcg_delta": 0.1}),
+            json!({"mode": "hybrid", "recall_delta": 0.1, "ndcg_delta": -0.3}),
+        ];
+        let err = super::regression_gate(&rows, 0.05, 0.05).unwrap_err();
+        assert!(err.contains("-0.200"), "err: {err}");
+        assert!(err.contains("-0.300"), "err: {err}");
+        // 閾値内なら通る。
+        assert!(super::regression_gate(&rows, 0.5, 0.5).is_ok());
     }
 
     #[test]

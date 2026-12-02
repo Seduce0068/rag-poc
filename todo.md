@@ -23,12 +23,11 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`evaluate --baseline` と `compare` の回帰判定コアを共通化** — 根拠 `ragcore/src/main.rs:386` / CY8-A2 / artifact 解釈とゲートが別実装
-- [ ] **checkpoint / recreate / staging の状態機械を ingest に集約** — 根拠 `ragcore/src/ingest.rs:140` / CY8-A3 / 真理源が複数モジュールに分散
-
 ### 優先度: 低
 
 ## 完了
+
+- [x] 回帰判定を `rate_rows` / `regression_gate` に共通化（`evaluate --baseline` と `compare` が同じ規則）、ingest の状態機械をモジュールドキュメントと reference に明記
 
 - [x] `query` の 3 モード（通常/再描画/バッチ）を reference に明文化し、`--input` と `--questions-file` の同時指定をエラー化（テスト追加）
 

@@ -737,3 +737,16 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 | バッチ | `query x --questions-file PATH` | 1 行 1 質問をまとめて検索し JSONL で返す（`--format` はエラー） |
 
 `--input` と `--questions-file` の同時指定はエラー。バッチはフィルタと `--sort` を適用し、各 hit に `question` と `mode` を付ける。
+
+## ingest の状態と復旧
+
+ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/ingest.rs` が所有する。
+
+| 状態 | 意味 | 復旧 |
+| --- | --- | --- |
+| checkpoint なし / `Outdated` | 未投入、または payload スキーマ版が古い | そのまま `ingest`（1 回だけ全量再投入） |
+| checkpoint が壊れている | JSON 不正・権限なし | ファイルを削除して `ingest`（`doctor` が検出） |
+| `__staging` が残っている | `--recreate` が途中で失敗 | `ingest --recreate --yes` を再実行（成功時に staging は消える） |
+| ロックが残っている | 別の ingest が実行中、または異常終了 | 1 時間で stale 扱い。急ぐ場合は該当ロックファイルを削除 |
+
+`doctor` はこれらを読み取って表示するだけで、遷移は行わない。

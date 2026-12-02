@@ -1,5 +1,21 @@
 //! コーパスをチャンク化し埋め込み Qdrant へ投入する。
 //! 埋め込み器の選択・呼び出しは共通の `crate::embedder` に委譲する。
+//!
+//! # 状態機械の所有者
+//!
+//! checkpoint / staging / recreate の状態遷移はこのモジュールが所有する。
+//! `doctor` と `main` は公開 API（`checkpoint_state`, `default_checkpoint_path`,
+//! `read_checkpoint`）を読むだけで、遷移を自前で組み立てない。
+//! staging 名の判定は表示用に `doctor` 側で行うが、命名規則
+//! （`<collection>__staging`）はこのモジュールが決める。
+//!
+//! - 通常 ingest: 差分判定（checkpoint と一致するキーは埋め込みを省略）→ upsert →
+//!   prune（列挙が打ち切られたら fail-close）→ checkpoint 書き込み。
+//! - `--recreate`: staging へ全量投入 → 保存ベクトルの検証 → 元コレクションへ昇格 →
+//!   古い point の prune → 全件一致の検証 → staging 削除 → checkpoint 書き込み。
+//!   途中で失敗したら staging を残す。
+//! - 排他: コレクション単位のロックを取り、並行実行は即エラーにする。
+//! - payload スキーマ版が上がったら checkpoint は `Outdated` として扱い、1 回だけ全量再投入する。
 
 use std::collections::HashSet;
 use std::fs;
