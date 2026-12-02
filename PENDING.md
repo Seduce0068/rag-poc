@@ -441,3 +441,13 @@ PID 再利用時に「生存」と誤判定しないこと、別ホストのロ�
 
 この差分検証で **dry-run の `skipped` が常に 0 になる退行**を発見した（キー収集を dry-run で省いたため）。
 チェックポイントが有効なら dry-run でもキーを集めるよう修正し、回帰テストを追加した。
+
+### 差分検証ハーネス（`scripts/diff-behavior.sh`）
+
+前ラウンドの手作業の差分検証を再利用可能なスクリプトにした。2 つのバイナリに同じ CLI を実行させ、
+`config` / `doctor` / `stats` / `query`（json・jsonl・markdown・csv）/ `evaluate` の出力を比較する。
+時刻・レイテンシは正規化し、`RAG_REPO_ROOT` / `RAG_CHECKPOINT_PATH` / `RAG_CORPUS_DIR` は隔離する。
+
+初回実行で `doctor` に差分が出たが、原因は**リポジトリルートが実行ファイルの位置から解決される**こと
+（`/tmp/oldragcore` 配下のバイナリは `./corpus-subset` を見つけられない）。`RAG_REPO_ROOT` を明示すると
+全項目一致した。ハーネスのコメントに理由を残した。

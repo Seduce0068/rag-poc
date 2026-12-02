@@ -265,3 +265,20 @@ MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で�
 `docs/reference.md` の「hits スキーマ」に書いた `query --format json` のトップレベルキーは、
 `scripts/e2e-local.sh` が実出力と突き合わせます（CI の `e2e-qdrant` ジョブで実行）。
 キーを増減したら、同じコミットでドキュメントの一覧も更新してください。
+
+## 振る舞いの差分検証（リファクタ時）
+
+大きめのリファクタでは、変更前のバイナリと変更後のバイナリに**同じ CLI を実行させて出力を比較**する。
+
+```bash
+# 変更前のバイナリを別ディレクトリでビルドしておく
+git stash && cargo build --release --manifest-path ragcore/Cargo.toml && \
+  cp ragcore/target/release/ragcore /tmp/ragcore-old && git stash pop
+
+COLLECTION=<投入済みコレクション> bash scripts/diff-behavior.sh /tmp/ragcore-old ragcore/target/release/ragcore
+```
+
+- 時刻・レイテンシは自動で正規化される
+- `RAG_REPO_ROOT` と `RAG_CHECKPOINT_PATH` と `RAG_CORPUS_DIR` はハーネスが隔離する
+  （リポジトリルートは実行ファイルの位置から解決されるため、片方だけ別ディレクトリでビルドすると誤差分になる）
+- 差分が出たら、まず状態依存（checkpoint・コレクション有無）を疑い、それでも残れば退行として扱う

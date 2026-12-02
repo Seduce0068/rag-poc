@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 差分検証ハーネス `scripts/diff-behavior.sh` を追加（config/doctor/stats/query 各形式/evaluate を 2 バイナリで比較、時刻とレイテンシは正規化、リポジトリルートとチェックポイントは隔離）
+
 - [x] チャンク生成をストリーム化（pass 1 で件数・id・キーのみ収集、pass 2 で 16 件ずつ埋め込み→投入）。432,139 チャンクで RSS 1.07 GB → 90 MB、dry-run 10.2 秒 → 3.4 秒。投入件数の不一致は明示エラーにした
 
 - [x] 実規模の性能測定（`~/references` 25,308 ファイル / 432,139 チャンク → 10.2 秒 / RSS 1.07 GB）を `scripts/bench-scale.sh` で再現可能にし、PENDING に記録
