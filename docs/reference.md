@@ -114,6 +114,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | --- | --- |
 | `QUESTION` | 必須の位置引数。`RAG_QUESTION_MAX_CHARS` 超過は CLI が拒否する |
 | `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`）。カンマ区切りで複数指定するとモード比較出力になる（全 format 対応。`jsonl` は各 hit に `mode`、`csv`/`tsv` は先頭列に `mode` が付く） |
+| `--collection NAME` | コレクションを一時的に上書きする（既定 `RAG_COLLECTION`） |
 | `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う。上限は 1000 |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
@@ -168,13 +169,14 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 | オプション | 動作 |
 | --- | --- |
+| `--collection NAME` | コレクションを一時的に上書きする（既定 `RAG_COLLECTION`） |
 | `--qrels PATH` | 必須の正解ラベルファイル（3 種類の使い分けは[qrels ファイルの使い分け](#qrels-ファイルの使い分け)を参照） |
 | `--output PATH` | 必須の出力先。既存ファイルは上書きし、自動退避はしない |
 | `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1 |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 | `--max-ndcg-drop F` | 許容する heldout nDCG@10 の低下幅（既定 `0.05`、0.0〜1.0） |
 | `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す |
-| `--repeat N` | 各クエリ・モードの計測回数（既定 `RAG_EVAL_REPEAT`、1〜100）。範囲外はエラー |
+| `--repeat N` | 各クエリ・モードの計測回数（既定 `RAG_EVAL_REPEAT`（`evaluate.rs` の `eval_repeat()` が読む）、1〜100）。範囲外はエラー |
 
 `--baseline` による回帰検出で失敗しても、`--output` の JSON と `--csv` の CSV は
 先に書き出される（失敗を後から分析できるようにするため）。
@@ -241,6 +243,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 
 | オプション | 動作 |
 | --- | --- |
+| `--collection NAME` | コレクションを一時的に上書きする（既定 `RAG_COLLECTION`） |
 | `--format FMT` | `text`（既定）/ `json`。コレクション名・`points_count`・`status`・`vector_size` と設定値の一致を表示 |
 | `--output PATH` | 結果をファイルにも書き出す |
 
@@ -335,7 +338,7 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 | `RAG_KEYWORD_NGRAM` | `0` | `1` で日本語の 2-gram を keyword term に追加（opt-in）。既定は現行契約 |
 | `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。payload スキーマ版が変わると自動で全量再投入に切り替わる。壊れたチェックポイントは無視して全量再投入する（fail-open） |
 | `RAG_INGEST_PRUNE` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。コーパスから消えたファイルの chunk を削除する。コレクション一覧が上限で打ち切られた場合、および**コーパスが 0 件でコレクションにデータが残っている場合**は削除せずエラーにする（fail-close） |
-| `RAG_EVAL_REPEAT` | `1` | `evaluate` の計測回数（1〜100 にクランプ） |
+| `RAG_EVAL_REPEAT` | `1` | `evaluate` の計測回数（1〜100 にクランプ）。読むのは `config.rs` ではなく `evaluate.rs` の `eval_repeat()` |
 | `RAG_CLOUD_ENCODING_FORMAT` | 未設定 | 埋め込み要求の `encoding_format`（`base64` / `float`）。未設定ならキーを送らない |
 | `RAG_CHAT_SESSION_ID` | `ragcore-session` | chat 呼び出しの `x-opencode-session`。1〜64 文字の `[A-Za-z0-9._-]` |
 | `RAG_PRESET` | 未設定 | `gemini` / `opencode-go` / `nvidia`。クラウド接続先と `input_type` の既定を埋める（個別 env が優先） |

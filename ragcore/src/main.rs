@@ -1412,7 +1412,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
             }
             // `--json` は `--format json` の別名。複数モードでも同じ解決を使う。
-            let effective_format = if as_json { "json" } else { format.as_str() };
+            // `--json` の解決は render 側の 1 箇所に集約する（再描画経路と同じ規則）。
+            let effective_format = effective_format_of(as_json, &format);
             // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
             ensure_known_format(effective_format)?;
             if let Some(path) = &questions_file {

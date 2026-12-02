@@ -23,9 +23,15 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`evaluate --baseline` と `compare` の回帰判定コアを共通化** — 根拠 `ragcore/src/main.rs:386` / CY8-A2 / artifact 解釈とゲートが別実装
+- [ ] **checkpoint / recreate / staging の状態機械を ingest に集約** — 根拠 `ragcore/src/ingest.rs:140` / CY8-A3 / 真理源が複数モジュールに分散
+- [ ] **`query` の 3 モード（通常/再描画/バッチ）の境界を明文化** — 根拠 `ragcore/src/main.rs:64` / CY8-A4 / 有効フラグがモード依存
+
 ### 優先度: 低
 
 ## 完了
+
+- [x] nDCG の IDCG を正解の重複除去後に計算、RRF のタイブレークを `str(id)` に統一、dedupe の NaN 比較を防御、`--json` 解決を `effective_format_of` に一本化、reference に指標定義と `--collection` 行を追加
 
 - [x] `iter_chunks` のテストで全チャンク非空と `chunk_index` 連番を検証（分割規則の退行検出を強化）
 
