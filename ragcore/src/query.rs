@@ -109,7 +109,22 @@ fn dense_points(config: &Config, question: &str, top_k: usize) -> Result<Vec<Val
         &config.collection,
         config.qdrant_timeout_secs,
     );
-    qdrant.query_dense(&vector, top_k)
+    qdrant
+        .query_dense(&vector, top_k)
+        .map_err(|message| explain_missing_collection(config, message))
+}
+
+/// Qdrant の 404 を「コレクションが無い」という利用者向けの文言に直す。
+///
+/// 生の `HTTP 404` だけだと、`RAG_COLLECTION` の指定ミスや ingest 忘れに気づけない。
+fn explain_missing_collection(config: &Config, message: String) -> String {
+    if !message.contains("HTTP 404") {
+        return message;
+    }
+    format!(
+        "collection '{}' does not exist; run ingest first (or set RAG_COLLECTION to an existing collection)",
+        config.collection
+    )
 }
 
 fn keyword_points(
@@ -122,7 +137,9 @@ fn keyword_points(
         &config.collection,
         config.qdrant_timeout_secs,
     );
-    let scroll = qdrant.scroll_all()?;
+    let scroll = qdrant
+        .scroll_all()
+        .map_err(|message| explain_missing_collection(config, message))?;
     let terms = query_terms_with_ngram(question, config.keyword_ngram);
     let scored: Vec<Value> = scroll
         .points
@@ -816,5 +833,23 @@ mod tests {
         let (answer, err) = generate_answer(&test_config(), "q", &[]);
         assert_eq!(answer, "該当する情報が見つかりませんでした。");
         assert!(err.is_none());
+    }
+
+    /// Qdrant の 404 は「コレクションが無い」と分かる文言に直す。
+    #[test]
+    fn missing_collection_message_is_explained() {
+        let config = test_config();
+        assert_eq!(
+            explain_missing_collection(&config, "Qdrant points scroll に失敗: HTTP 404".to_string()),
+            format!(
+                "collection '{}' does not exist; run ingest first (or set RAG_COLLECTION to an existing collection)",
+                config.collection
+            )
+        );
+        // 404 以外は素通しする（原因を隠さない）。
+        assert_eq!(
+            explain_missing_collection(&config, "connection refused".to_string()),
+            "connection refused"
+        );
     }
 }

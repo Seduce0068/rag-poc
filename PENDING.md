@@ -750,3 +750,27 @@ keyword_ngram: false
 ```
 
 JSON 側も 18 キーになり、秘密値（`api_key`）が含まれないことを確認している。
+
+### コレクション不在時の診断（サイクル 41）
+
+`stats` / `doctor` は「コレクションが無い」と分かるメッセージを出していたが、`query` だけは
+生の `Qdrant points scroll に失敗: HTTP 404` を返していた。`RAG_COLLECTION` の指定ミスや ingest 忘れで
+最初に踏む経路なので、同じ文言に揃えた。
+
+```console
+# 修正前
+{"error":"Qdrant points scroll に失敗: HTTP 404"}
+
+# 修正後
+{"error":"collection 'does_not_exist' does not exist; run ingest first (or set RAG_COLLECTION to an existing collection)"}
+```
+
+`hybrid` では両経路が同じ文言で `errors` に入り `degraded: true` になることも確認:
+
+```console
+dense   | collection 'does_not_exist' does not exist; run ingest first ...
+keyword | collection 'does_not_exist' does not exist; run ingest first ...
+```
+
+404 以外のエラーは素通しする（原因を隠さない）。回帰テスト
+`missing_collection_message_is_explained` を追加。

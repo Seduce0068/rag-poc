@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] コレクション不在時に `query`（dense/keyword/hybrid）が生の `HTTP 404` を返していたのを、`stats`/`doctor` と同じ「run ingest first」文言に統一。hybrid では両経路の errors に反映されることを確認
+
 - [x] 不正な環境変数 15 種で panic が起きないこと（すべて exit 1 で理由付き）を確認。`config` の出力に実際に効く設定（rerank・モデル名・タイムアウト・question_max_chars）を追加し、秘密値を含まないことを確認
 
 - [x] ファイル出力の原子性を全経路で統一（`ragcore::fsutil` に一本化）。一時ファイル → flush → fsync → rename とし、失敗時はパスと OS 理由を添える。6 経路で実測し、一時ファイルが残らないことを確認

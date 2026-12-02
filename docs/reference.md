@@ -797,6 +797,15 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
 ```
 
+## コレクションが無いとき
+
+`query` / `stats` / `doctor` は、指定したコレクションが無い場合に
+`collection '<名前>' does not exist; run ingest first` を返します（Qdrant の生の `HTTP 404` は出しません）。
+`RAG_COLLECTION` の指定ミスか ingest 忘れを切り分けられます。
+
+`hybrid` / `hybrid-rerank` では dense 側と keyword 側の両方が同じ文言で `errors` に記録され、
+`degraded: true` になります。
+
 ## 部分失敗（degraded）の扱い
 
 `hybrid` / `hybrid-rerank` は片側の検索が失敗しても、成功した側の結果を返します。

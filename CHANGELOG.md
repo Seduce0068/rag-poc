@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `query` がコレクション不在時に生の `HTTP 404` を返していたのを、`stats`/`doctor` と同じ文言に統一
+
 - ファイル出力の原子性を全経路で統一（`ragcore::fsutil` に一本化。`query` / `stats` / `config` / `gen-qrels` / `compare` も一時ファイル経由に）
 
 - `--output` / `--csv` の書き込み失敗時に OS の理由が欠けていた問題（`evaluate` は検索前に出力先を検査）
