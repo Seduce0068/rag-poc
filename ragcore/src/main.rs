@@ -158,6 +158,12 @@ enum Command {
         /// 出力形式: text（既定）/ json / csv
         #[arg(long, default_value = "text")]
         format: String,
+        /// 許容する recall 低下幅（超えたら終了コード 1）
+        #[arg(long, default_value_t = 0.05)]
+        max_recall_drop: f64,
+        /// 許容する nDCG@10 低下幅（超えたら終了コード 1）
+        #[arg(long, default_value_t = 0.05)]
+        max_ndcg_drop: f64,
     },
     /// 既存コーパスから qrels のスケルトンを生成する
     GenQrels {
@@ -790,6 +796,8 @@ fn run_compare(
     right_path: &str,
     format: &str,
     output: &Option<String>,
+    max_recall_drop: f64,
+    max_ndcg_drop: f64,
 ) -> Result<(), String> {
     if !matches!(format, "text" | "json" | "csv") {
         return Err(format!(
@@ -839,6 +847,24 @@ fn run_compare(
         }
     };
     emit(&out, output)?;
+    // 閾値超過（右が左より悪化）なら非 0 で終わる。CI から使えるようにする。
+    let recall_drop = rows
+        .iter()
+        .filter_map(|row| row["recall_delta"].as_f64())
+        .fold(0.0_f64, f64::min);
+    let ndcg_drop = rows
+        .iter()
+        .filter_map(|row| row["ndcg_delta"].as_f64())
+        .fold(0.0_f64, f64::min);
+    if recall_drop < -max_recall_drop.abs() || ndcg_drop < -max_ndcg_drop.abs() {
+        return Err(format!(
+            "regression detected: worst recall {:+.3} (limit {:.3}), worst nDCG@10 {:+.3} (limit {:.3})",
+            recall_drop,
+            -max_recall_drop.abs(),
+            ndcg_drop,
+            -max_ndcg_drop.abs()
+        ));
+    }
     Ok(())
 }
 
@@ -1099,6 +1125,19 @@ fn rerender_saved(
     }
     emit(&out, output)?;
     Ok(())
+}
+
+/// 評価結果の要点（モード別 recall と heldout nDCG@10）を 1 行ずつ出す。
+fn print_evaluate_summary(artifact: &Value) {
+    let rates = compare_artifacts(artifact, artifact);
+    for row in rates {
+        let mode = row["mode"].as_str().unwrap_or("-");
+        println!(
+            "{mode}: recall {}, nDCG@10 {}",
+            fmt_rate(row["left_recall"].as_f64()),
+            fmt_rate(row["left_ndcg"].as_f64()),
+        );
+    }
 }
 
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
@@ -1396,7 +1435,16 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             left,
             right,
             format,
-        } => run_compare(&left, &right, &format, &output),
+            max_recall_drop,
+            max_ndcg_drop,
+        } => run_compare(
+            &left,
+            &right,
+            &format,
+            &output,
+            max_recall_drop,
+            max_ndcg_drop,
+        ),
         Command::Stats {
             collection,
             output,
@@ -1450,6 +1498,10 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
             }
             ragcore::evaluate::run(&config, Path::new(&qrels), Path::new(&output), repeat)?;
+            // 結果ファイルを開かなくても要点が分かるよう、要約を stdout に出す。
+            if let Ok(artifact) = read_json_file(Path::new(&output)) {
+                print_evaluate_summary(&artifact);
+            }
             if let Some(csv_path) = &csv {
                 let artifact = read_json_file(Path::new(&output))?;
                 let body = results_csv(&artifact);

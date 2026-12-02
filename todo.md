@@ -25,14 +25,14 @@ status: draft
 
 - [ ] **キーワード検索の全件走査を計測してから改善** — 根拠 `ragcore/src/query.rs:107` / CY4-A1 / 全 point scroll + 毎回 lowercase。まず計測
 - [ ] **`query --questions-file`（複数質問の一括実行）** — 根拠 `ragcore/src/main.rs:58` / CY4-B4 / シェルループを置き換える
-- [ ] **`evaluate` 完了時に要約を stdout へ** — 根拠 `ragcore/src/evaluate.rs:674` / CY4-B1 / 結果を開かないと要点が分からない
-- [ ] **`compare` に回帰ゲート閾値** — 根拠 `ragcore/src/main.rs:148` / CY4-B2 / 保存済み成果物だけで CI 判定できない
 - [ ] **`compare` で query 成果物のヒット差分** — 根拠 `ragcore/src/main.rs:779` / CY4-B3 / 検索条件変更の前後比較ができない
 - [ ] **`gen-qrels --auto-fill`** — 根拠 `ragcore/src/main.rs:219` / CY4-B5 / qrels の下書きが手作業
 
 ### 優先度: 低
 
 ## 完了
+
+- [x] `compare` に回帰ゲート（`--max-recall-drop` / `--max-ndcg-drop`、超過時 exit 1）と `evaluate` 完了時の stdout 要約
 
 - [x] `config --format json` を構造化 JSON に修正、`compare` の CSV 列名統一と差分 `n/a` 表示、`compare`/`config`/`stats` に `--output`、`query --input` で `--sort` を適用
 

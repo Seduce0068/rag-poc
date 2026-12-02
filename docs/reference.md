@@ -221,6 +221,8 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--right PATH` | 比較先の評価結果 JSON |
 | `--format FMT` | `text`（既定）/ `json` / `csv`。モード別の recall と nDCG@10 の差分を出す |
 | `--output PATH` | 結果をファイルにも書き出す |
+| `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`）。超えると終了コード 1 |
+| `--max-ndcg-drop F` | 許容する nDCG@10 低下幅（既定 `0.05`）。超えると終了コード 1 |
 
 `config`:
 
