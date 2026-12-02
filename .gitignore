@@ -24,3 +24,11 @@ eval-results.json
 # ingest の排他ロック
 corpus-subset/.ragcore/
 .ragcore/
+
+# OS / エディタ由来
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

@@ -115,7 +115,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `QUESTION` | 必須の位置引数。`RAG_QUESTION_MAX_CHARS` 超過は CLI が拒否する |
 | `--mode MODE` | `dense` / `keyword` / `hybrid` / `hybrid-rerank`（既定 `hybrid`）。カンマ区切りで複数指定するとモード比較出力になる（全 format 対応。`jsonl` は各 hit に `mode`、`csv`/`tsv` は先頭列に `mode` が付く） |
 | `--collection NAME` | コレクションを一時的に上書きする（既定 `RAG_COLLECTION`） |
-| `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。0 は未指定として扱う。上限は 1000 |
+| `--top-k N` | 取得件数（既定 `RAG_TOP_K`、10）。**1〜1000** の範囲外はエラー（0 を既定値に読み替えない） |
 | `--format FMT` | `text`（既定）/ `json` / `jsonl` / `markdown` / `csv` / `tsv`。`jsonl` は 1 hit 1 行、`markdown` は回答と引用一覧、`csv` は RFC 4180 準拠 |
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
@@ -736,7 +736,8 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 | 再描画 | `query x --input PATH` | 保存済み JSON を読み、検索し直さずに再整形する（`--sort` は適用） |
 | バッチ | `query x --questions-file PATH` | 1 行 1 質問をまとめて検索し JSONL で返す（`--format` はエラー） |
 
-`--input` と `--questions-file` の同時指定はエラー。バッチはフィルタと `--sort` を適用し、各 hit に `question` と `mode` を付ける。
+`--input` と `--questions-file` の同時指定はエラー。両モードでは位置引数 `<質問>` を省略できる。
+`--json` と矛盾する `--format`（例: `--json --format csv`）はエラー。バッチはフィルタと `--sort` を適用し、各 hit に `question` と `mode` を付ける。
 
 ## ingest の状態と復旧
 

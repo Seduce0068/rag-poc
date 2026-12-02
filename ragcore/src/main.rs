@@ -63,7 +63,8 @@ enum Command {
     },
     /// 質問して検索結果を返す
     Query {
-        question: String,
+        /// 質問文。`--input` / `--questions-file` を使うときは省略できる
+        question: Option<String>,
         /// コレクションを一時的に上書きする（既定は RAG_COLLECTION）
         #[arg(long)]
         collection: Option<String>,
@@ -1304,6 +1305,12 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             summary,
             dry_run,
         } => {
+            // --recreate 前提のフラグを単独で渡されたら、効果が無いことを知らせる。
+            if !recreate && (yes || allow_empty) {
+                eprintln!(
+                    "[warn] --yes / --allow-empty only take effect with --recreate; ignoring them"
+                );
+            }
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
             }
@@ -1346,12 +1353,32 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             input,
         } => {
             apply_collection(&mut config, collection.as_deref());
+            // `--input` / `--questions-file` では質問文を使わないので必須にしない。
+            let question = match (&question, input.is_some(), questions_file.is_some()) {
+                (Some(text), _, _) => text.clone(),
+                (None, true, _) | (None, _, true) => String::new(),
+                (None, false, false) => {
+                    return Err(
+                        "question is required unless --input or --questions-file is given"
+                            .to_string(),
+                    )
+                }
+            };
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
                     "question is too long: {} chars (limit {}); shorten the question and retry",
                     question.chars().count(),
                     config.question_max_chars
                 ));
+            }
+            // CLI の --top-k も環境変数と同じ範囲で検証する（0 を既定値に読み替えない）。
+            if let Some(value) = top_k {
+                if !(1..=ragcore::config::MAX_TOP_K).contains(&value) {
+                    return Err(format!(
+                        "--top-k must be between 1 and {}",
+                        ragcore::config::MAX_TOP_K
+                    ));
+                }
             }
             if let Some(value) = min_score {
                 if !value.is_finite() {
@@ -1365,7 +1392,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     ));
                 }
             }
-            let k = top_k.filter(|&value| value > 0).unwrap_or(config.top_k);
+            // 上の検証で 1 以上が保証済み。既定値への読み替えは行わない。
+            let k = top_k.unwrap_or(config.top_k);
             if k > ragcore::config::MAX_TOP_K {
                 return Err(format!(
                     "--top-k must be at most {}; got {k}",
@@ -1390,11 +1418,26 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
             }
             // `--json` は `--format json` の別名。複数モードでも同じ解決を使う。
+            // `--json` は `--format json` の別名。矛盾する同時指定は黙って無視しない。
+            if as_json && format != "text" && format != "json" {
+                return Err(format!(
+                    "--json conflicts with --format {format}; drop one of them"
+                ));
+            }
             // `--json` の解決は render 側の 1 箇所に集約する（再描画経路と同じ規則）。
             let effective_format = effective_format_of(as_json, &format);
             // 検索も回答生成も走らせる前に形式を検証する（無駄な外部呼び出しを避ける）。
             ensure_known_format(effective_format)?;
             // 検索（バッチ）と再描画は排他。両方渡されたら黙って片方を無視しない。
+            // sort/order は全経路で同じ規則で検証する（バッチだけ素通りさせない）。
+            if !matches!(sort.as_str(), "score" | "modified" | "source") {
+                return Err(format!(
+                    "unknown --sort '{sort}'; use score | modified | source"
+                ));
+            }
+            if !matches!(order.as_str(), "asc" | "desc") {
+                return Err(format!("unknown --order '{order}'; use asc | desc"));
+            }
             if input.is_some() && questions_file.is_some() {
                 return Err(
                     "--input and --questions-file cannot be used together; pick one mode"

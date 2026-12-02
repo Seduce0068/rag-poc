@@ -25,7 +25,12 @@ status: draft
 
 ### 優先度: 低
 
+- [ ] **`doctor` の既定 `--format json` を明記** — 根拠 `ragcore/src/main.rs:155` / CY9-A6 / 他コマンドは text 既定
+- [ ] **`eval-results-*.json` の整理と保存先の統一** — 根拠 `.gitignore:1` / CY9-B5 / ルートにスナップショットが併存
+
 ## 完了
+
+- [x] `query` の位置引数を任意化（`--input`/`--questions-file` 時）、`--top-k` の範囲検証、バッチでも `--sort`/`--order` を検証、`--json`×`--format` の矛盾を検出、`--yes`/`--allow-empty` 単独時の警告、未使用ヘルパー削除、`.gitignore` に OS/エディタ由来を追加
 
 - [x] 回帰判定を `rate_rows` / `regression_gate` に共通化（`evaluate --baseline` と `compare` が同じ規則）、ingest の状態機械をモジュールドキュメントと reference に明記
 

@@ -339,6 +339,33 @@ fn query_input_applies_sort_to_json_output() {
 }
 
 #[test]
+fn query_requires_question_only_for_plain_search() {
+    let output = Command::new(bin()).args(["query"]).output().expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("question is required"));
+}
+
+#[test]
+fn query_rejects_out_of_range_top_k() {
+    let output = Command::new(bin())
+        .args(["query", "x", "--top-k", "0"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--top-k must be between"));
+}
+
+#[test]
+fn query_rejects_conflicting_json_and_format() {
+    let output = Command::new(bin())
+        .args(["query", "x", "--json", "--format", "csv"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicts with --format"));
+}
+
+#[test]
 fn query_rejects_input_with_questions_file() {
     let dir = temp_dir("input-and-batch");
     let artifact = dir.join("query.json");

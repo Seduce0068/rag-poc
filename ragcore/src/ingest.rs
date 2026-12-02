@@ -790,18 +790,6 @@ fn stored_vectors_match(scrolled: &[Value], embedded: &[Value], expected_dim: us
     true
 }
 
-/// 昇格可否の純粋判定（保存ベクトル検証を含む別名）。
-#[cfg(test)]
-#[allow(dead_code)]
-fn may_promote(
-    staging_upserted: bool,
-    scroll_complete: bool,
-    vectors_matched: bool,
-    stored_vectors_matched: bool,
-) -> bool {
-    staging_upserted && scroll_complete && vectors_matched && stored_vectors_matched
-}
-
 fn is_heading(line: &str) -> bool {
     line.starts_with(HEADING_RE)
 }
