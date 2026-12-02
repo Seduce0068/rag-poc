@@ -264,7 +264,7 @@ CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |
 | `RAG_QUESTION_MAX_CHARS` | `2000` | 文字。`query` CLI が超過を拒否する |
 | `RAG_KEYWORD_NGRAM` | `0` | `1` で日本語の 2-gram を keyword term に追加（opt-in）。既定は現行契約 |
-| `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。壊れたチェックポイントは無視して全量再投入する（fail-open） |
+| `RAG_INGEST_CHECKPOINT` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。payload スキーマ版が変わると自動で全量再投入に切り替わる。壊れたチェックポイントは無視して全量再投入する（fail-open） |
 | `RAG_INGEST_PRUNE` | 有効 | 既定で有効（opt-out）。`0`/`false`/`no`/`off` で無効化。コーパスから消えたファイルの chunk を削除する。コレクション一覧が上限で打ち切られた場合、および**コーパスが 0 件でコレクションにデータが残っている場合**は削除せずエラーにする（fail-close） |
 | `RAG_EVAL_REPEAT` | `1` | `evaluate` の計測回数（1〜100 にクランプ） |
 | `RAG_PRESET` | 未設定 | `gemini` / `opencode-go` / `nvidia`。クラウド接続先と `input_type` の既定を埋める（個別 env が優先） |

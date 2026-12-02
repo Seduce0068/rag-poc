@@ -74,6 +74,11 @@ const UPSERT_BATCH_SIZE: usize = 64;
 const HEADING_RE: &str = "#";
 const CHECKPOINT_VERSION: u64 = 1;
 
+/// payload スキーマの版。`heading` / `modified` のような payload 項目を増やしたら
+/// ここを上げる。版が変わると既存チェックポイントは無効化され、全チャンクが
+/// 再 upsert される（古い payload のまま残るのを防ぐ）。
+const PAYLOAD_SCHEMA_VERSION: u64 = 2;
+
 /// Markdown 走査の深さ上限（ルートを 0 とし、この値に達した階層は走査しない）。
 /// `gate.rs` の走査上限と同じく、到達時は fail-close で `Err` にする。
 const MAX_MARKDOWN_SCAN_DEPTH: u32 = 16;
@@ -131,6 +136,10 @@ pub fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
     if value.get("version").and_then(Value::as_u64) != Some(CHECKPOINT_VERSION) {
         return None;
     }
+    // payload スキーマが変わっていたら差分投入をやめ、全量を入れ直す。
+    if value.get("payload_schema_version").and_then(Value::as_u64) != Some(PAYLOAD_SCHEMA_VERSION) {
+        return None;
+    }
     let entries = value.get("keys")?.as_array()?;
     let mut keys = HashSet::with_capacity(entries.len());
     for entry in entries {
@@ -147,6 +156,7 @@ fn write_checkpoint_atomic(path: &Path, keys: &HashSet<String>) -> Result<(), St
     let values: Vec<&str> = sorted.iter().map(|key| key.as_str()).collect();
     let text = serde_json::to_string(&json!({
         "version": CHECKPOINT_VERSION,
+        "payload_schema_version": PAYLOAD_SCHEMA_VERSION,
         "keys": values,
     }))
     .map_err(|_| "checkpoint serialization failed".to_string())?;
@@ -1586,10 +1596,43 @@ mod tests {
 
         // 正しいファイルなら既知キーはスキップされる。
         let key = point_checkpoint_key(&point).unwrap();
-        let valid = json!({ "version": CHECKPOINT_VERSION, "keys": [key] });
+        let valid = json!({
+            "version": CHECKPOINT_VERSION,
+            "payload_schema_version": PAYLOAD_SCHEMA_VERSION,
+            "keys": [key]
+        });
         fs::write(&path, valid.to_string()).unwrap();
         let done = read_checkpoint(&path).unwrap();
         assert!(filter_unchanged(&[point], Some(&done)).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// payload スキーマ版が変わったらチェックポイントを捨てる（全量再 upsert）。
+    #[test]
+    fn read_checkpoint_rejects_old_payload_schema() {
+        let dir = std::env::temp_dir().join("ragcore-checkpoint-schema-test");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join(INGEST_CHECKPOINT_FILE);
+        let text = json!({
+            "version": CHECKPOINT_VERSION,
+            "payload_schema_version": PAYLOAD_SCHEMA_VERSION - 1,
+            "keys": ["docs/a.md\0deadbeef"]
+        })
+        .to_string();
+        fs::write(&path, &text).unwrap();
+        assert!(
+            read_checkpoint(&path).is_none(),
+            "old schema must invalidate"
+        );
+
+        let current = json!({
+            "version": CHECKPOINT_VERSION,
+            "payload_schema_version": PAYLOAD_SCHEMA_VERSION,
+            "keys": ["docs/a.md\0deadbeef"]
+        })
+        .to_string();
+        fs::write(&path, &current).unwrap();
+        assert!(read_checkpoint(&path).is_some(), "current schema must load");
         let _ = fs::remove_dir_all(&dir);
     }
 

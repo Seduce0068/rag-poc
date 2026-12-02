@@ -21,8 +21,6 @@ status: draft
 
 ### 優先度: 高
 
-- [ ] **checkpoint キーに payload スキーマ版を含める** — 根拠 `ragcore/src/ingest.rs:111` / R2-DI05 / 重大度 high / 本文が同じだと `heading`/`modified` 追加後も再 upsert されず、旧スキーマの point が残る（既存 `rag_poc_docs` が実例）
-
 ### 優先度: 中
 
 - [ ] **`RAG_KEYWORD_NGRAM` を CLI から指定できない** — 根拠 `ragcore/src/config.rs:359` / R1-ST02 / 実装済みの検索挙動に CLI から到達できず、env を知らないと存在しないように見える
@@ -67,6 +65,8 @@ status: draft
 - [ ] **ホスト許可リストのポート扱いを明記** — 根拠 `ragcore/src/config.rs:455` / R3-AU03 / bare host は任意ポートを許可する
 
 ## 完了
+
+- [x] checkpoint に payload スキーマ版を持たせ、版が変われば全量再投入に切り替わるようにした（`heading`/`modified` 追加後の旧 payload 残留を防ぐ）
 
 - [x] query の text 出力に `answer_error` を表示（単一・複数モード両方）。`csv`/`tsv`/`jsonl` が回答を含まない仕様も明記
 - [x] `doctor` に件数・状態（points_count/status）、checkpoint 健全性チェックを追加し、cloud SKIP の文言をローカル向けに修正
