@@ -1647,7 +1647,7 @@ fn run_with_summary_inner(
         pruned_total,
         started,
     })?;
-    eprintln!("[ingest] done: {total} points (recreated)");
+    // 完了メッセージは promote_staging 側で 1 回だけ出す（二重表示を避ける）。
     Ok(())
 }
 

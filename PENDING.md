@@ -312,3 +312,17 @@ dense / hybrid は llama-server かクラウド埋め込みが必要なため、
 4. 完了後、ジャーナルは削除され checkpoint 88 キーに畳み込まれる
 
 432,139 チャンクのコーパスでは 27,009 バッチ（概算 2.3 時間）かかるため、この再開機構が効く。
+
+## `--recreate` の実地検証（2026-12-03）
+
+壊して困る経路なので、実 Qdrant で 4 パターンを通した。
+
+| 手順 | 結果 |
+| --- | --- |
+| `~/knowledge`（88 チャンク）を投入 → `--recreate --yes` | 88 points のまま、**staging は残らない** |
+| 読めないファイルを含むコーパスで `--recreate --yes` | 走査段階で失敗し、**元コレクションは 88 points のまま無傷**（staging も未作成） |
+| 1 チャンクの小さいコーパスで `--recreate --yes` | 88 → **1 point に置き換わる**（古い point が prune される） |
+| `~/knowledge` で再度 `--recreate --yes` | 1 → 88 points に戻る |
+
+この過程で完了メッセージが 2 回出る不具合（`promote_staging` とその呼び出し側の両方）を見つけて修正した。
+`scripts/e2e-local.sh` に recreate ステップを追加し、CI で毎回確認する。

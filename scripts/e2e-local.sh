@@ -150,6 +150,10 @@ json.dump(data, open(path, "w"), ensure_ascii=False, indent=2)
 PY
 "$BIN" evaluate --qrels "$WORK/qrels.json" --output "$WORK/eval.json" --mode keyword 2>&1 | tail -2
 
+echo '--- recreate (staging → promote) ---'
+"$BIN" ingest --recreate --yes 2>&1 | tail -1
+"$BIN" stats 2>&1 | sed -n '2p'
+
 echo '--- compare (self) ---'
 "$BIN" compare --left "$WORK/eval.json" --right "$WORK/eval.json" 2>&1 | head -2
 

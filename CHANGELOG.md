@@ -29,5 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 非 UTF-8 パスによる point id 衝突、symlink 経由の読み取り、並行 ingest
 - `--top-k 0` の暗黙フォールバック、`--sort` の未検証、`--json` と `--format` の矛盾
 - プロバイダプリセット（`opencode-go`）の埋め込み設定欠落
+- `--recreate` の完了メッセージが 2 回出る問題
 
 [Unreleased]: https://github.com/Seduce0068/rag_poc/commits/master
