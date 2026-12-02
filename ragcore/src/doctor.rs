@@ -223,7 +223,7 @@ pub fn check_line(check: &Check) -> String {
 }
 
 /// `stats` サブコマンド本体。コレクションの件数・状態を表示する（読み取りのみ）。
-pub fn run_stats(format: &str) -> Result<(), String> {
+pub fn run_stats(format: &str, output: Option<&str>) -> Result<(), String> {
     if !matches!(format, "text" | "json") {
         return Err(format!("unknown --format '{format}'; use text | json"));
     }
@@ -268,6 +268,9 @@ pub fn run_stats(format: &str) -> Result<(), String> {
             }
         )
     };
+    if let Some(path) = output {
+        std::fs::write(path, &out).map_err(|_| format!("failed to write {path}"))?;
+    }
     print!("{out}");
     Ok(())
 }

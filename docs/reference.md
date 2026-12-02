@@ -120,7 +120,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 
 `--json` は `query` だけの後方互換別名である。`doctor` は `--format text|json`、`evaluate` は JSON 成果物と `--csv` を使う。新しいコマンドに `--json` は追加しない。
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
-| `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用） |
+| `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用。`--sort`/`--order` は適用、検索系オプションは無視） |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
 | `--source-exclude S` | `source` に `S` を含む hit を除外する |
@@ -220,18 +220,21 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--left PATH` | 比較元の評価結果 JSON |
 | `--right PATH` | 比較先の評価結果 JSON |
 | `--format FMT` | `text`（既定）/ `json` / `csv`。モード別の recall と nDCG@10 の差分を出す |
+| `--output PATH` | 結果をファイルにも書き出す |
 
 `config`:
 
 | オプション | 動作 |
 | --- | --- |
-| `--format FMT` | `text`（既定）/ `json`。解決済みの実効設定を表示する（API キーは `Config` の Debug により伏せられる） |
+| `--format FMT` | `text`（既定）/ `json`。`json` は構造化オブジェクト（`collection` / `corpus_dir` / `vector_size` / `chunk_*` / `top_k` / `keyword_ngram` / `checkpoint` / `prune` / `cloud{...}`）で、秘密値は含まない |
+| `--output PATH` | 結果をファイルにも書き出す |
 
 `stats`:
 
 | オプション | 動作 |
 | --- | --- |
 | `--format FMT` | `text`（既定）/ `json`。コレクション名・`points_count`・`status`・`vector_size` と設定値の一致を表示 |
+| `--output PATH` | 結果をファイルにも書き出す |
 
 `doctor`:
 

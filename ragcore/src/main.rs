@@ -146,6 +146,9 @@ enum Command {
     },
     /// 2 つの評価結果をモード別に並べて比較する
     Compare {
+        /// 結果をこのファイルにも書き出す
+        #[arg(long)]
+        output: Option<String>,
         /// 比較元の評価結果 JSON
         #[arg(long)]
         left: String,
@@ -175,12 +178,18 @@ enum Command {
         /// 出力形式: text（既定）/ json
         #[arg(long, default_value = "text")]
         format: String,
+        /// 結果をこのファイルにも書き出す
+        #[arg(long)]
+        output: Option<String>,
     },
     /// コレクションの件数・状態を表示する
     Stats {
         /// コレクションを一時的に上書きする
         #[arg(long)]
         collection: Option<String>,
+        /// 結果をこのファイルにも書き出す
+        #[arg(long)]
+        output: Option<String>,
         /// 出力形式: text（既定）/ json
         #[arg(long, default_value = "text")]
         format: String,
@@ -776,7 +785,12 @@ fn write_hit_rows(
 }
 
 /// 2 つの評価成果物をモード別に比較する（純粋関数 + 表示）。
-fn run_compare(left_path: &str, right_path: &str, format: &str) -> Result<(), String> {
+fn run_compare(
+    left_path: &str,
+    right_path: &str,
+    format: &str,
+    output: &Option<String>,
+) -> Result<(), String> {
     if !matches!(format, "text" | "json" | "csv") {
         return Err(format!(
             "unknown --format '{format}'; use text | json | csv"
@@ -791,7 +805,7 @@ fn run_compare(left_path: &str, right_path: &str, format: &str) -> Result<(), St
         }
         "csv" => {
             let mut body = String::from(
-                "mode,left_recall,right_recall,delta,left_ndcg,right_ndcg,ndcg_delta\n",
+                "mode,left_recall,right_recall,recall_delta,left_ndcg,right_ndcg,ndcg_delta\n",
             );
             for row in &rows {
                 body.push_str(&format!(
@@ -811,14 +825,12 @@ fn run_compare(left_path: &str, right_path: &str, format: &str) -> Result<(), St
             let mut text = String::new();
             for row in &rows {
                 let mode = row["mode"].as_str().unwrap_or("-");
-                let recall = row["recall_delta"].as_f64().unwrap_or(0.0);
-                let ndcg = row["ndcg_delta"].as_f64().unwrap_or(0.0);
                 text.push_str(&format!(
-                    "{mode}: recall {:+.3} ({} -> {}), nDCG@10 {:+.3} ({} -> {})\n",
-                    recall,
+                    "{mode}: recall {} ({} -> {}), nDCG@10 {} ({} -> {})\n",
+                    fmt_delta(row["recall_delta"].as_f64()),
                     fmt_rate(row["left_recall"].as_f64()),
                     fmt_rate(row["right_recall"].as_f64()),
-                    ndcg,
+                    fmt_delta(row["ndcg_delta"].as_f64()),
                     fmt_rate(row["left_ndcg"].as_f64()),
                     fmt_rate(row["right_ndcg"].as_f64()),
                 ));
@@ -826,8 +838,15 @@ fn run_compare(left_path: &str, right_path: &str, format: &str) -> Result<(), St
             text
         }
     };
-    emit(&out, &None)?;
+    emit(&out, output)?;
     Ok(())
+}
+
+fn fmt_delta(value: Option<f64>) -> String {
+    match value {
+        Some(delta) => format!("{delta:+.3}"),
+        None => "n/a".to_string(),
+    }
 }
 
 fn fmt_rate(value: Option<f64>) -> String {
@@ -979,16 +998,37 @@ fn apply_collection(config: &mut ragcore::config::Config, collection: Option<&st
 }
 
 /// 実効設定を表示する。`Config` の Debug は API キーを redacted にするため、そのまま使う。
-fn run_config_show(config: &ragcore::config::Config, format: &str) -> Result<(), String> {
+fn run_config_show(
+    config: &ragcore::config::Config,
+    format: &str,
+    output: &Option<String>,
+) -> Result<(), String> {
     if !matches!(format, "text" | "json") {
         return Err(format!("unknown --format '{format}'; use text | json"));
     }
-    let debug = format!("{config:#?}");
     let out = if format == "json" {
-        debug.clone()
+        serde_json::to_string_pretty(&json!({
+            "collection": config.collection,
+            "corpus_dir": config.corpus_dir.display().to_string(),
+            "vector_size": config.vector_size,
+            "chunk_size": config.chunk_size,
+            "chunk_overlap": config.chunk_overlap,
+            "top_k": config.top_k,
+            "keyword_ngram": config.keyword_ngram,
+            "checkpoint": config.ingest_checkpoint,
+            "prune": config.ingest_prune,
+            "cloud": {
+                "enabled": config.cloud.enabled,
+                "chat_enabled": config.cloud.chat_enabled,
+                "base_url": config.cloud.base_url,
+                "embed_model": config.cloud.embed_model,
+                "model": config.cloud.model,
+            },
+        }))
+        .map_err(|error| error.to_string())?
     } else {
         format!(
-            "collection: {}\ncorpus_dir: {}\nvector_size: {}\nchunk_size: {} (overlap {})\ntop_k: {}\nkeyword_ngram: {}\ncloud.enabled: {}\ncloud.base_url: {}\ncloud.embed_model: {}\ncloud.model: {}\ncheckpoint: {}\nprune: {}\n{}\n",
+            "collection: {}\ncorpus_dir: {}\nvector_size: {}\nchunk_size: {} (overlap {})\ntop_k: {}\nkeyword_ngram: {}\ncloud.enabled: {}\ncloud.base_url: {}\ncloud.embed_model: {}\ncloud.model: {}\ncheckpoint: {}\nprune: {}\n",
             config.collection,
             config.corpus_dir.display(),
             config.vector_size,
@@ -1002,10 +1042,9 @@ fn run_config_show(config: &ragcore::config::Config, format: &str) -> Result<(),
             config.cloud.model,
             config.ingest_checkpoint,
             config.ingest_prune,
-            debug,
         )
     };
-    emit(&out, &None)?;
+    emit(&out, output)?;
     Ok(())
 }
 
@@ -1019,13 +1058,13 @@ fn effective_format_of(as_json: bool, format: &str) -> &str {
 }
 
 /// 保存済みの query JSON を別形式で描き直す（検索は行わない）。
-fn rerender_saved(artifact: &Value, format: &str, output: &Option<String>) -> Result<(), String> {
+fn rerender_saved(
+    artifact: &Value,
+    format: &str,
+    output: &Option<String>,
+    hits: Vec<Value>,
+) -> Result<(), String> {
     ensure_known_format(format)?;
-    let hits: Vec<Value> = artifact["hits"]
-        .as_array()
-        .cloned()
-        .or_else(|| artifact["modes"][0]["hits"].as_array().cloned())
-        .unwrap_or_default();
     let answer = artifact["answer"].as_str();
     let mut out = String::new();
     match format {
@@ -1142,8 +1181,24 @@ fn run_cli(cli: Cli) -> Result<(), String> {
         } => {
             apply_collection(&mut config, collection.as_deref());
             if let Some(path) = &input {
+                // 再検索はしないが、保存済み hits への並べ替えは適用する（黙って無視しない）。
+                if !matches!(sort.as_str(), "score" | "modified" | "source") {
+                    return Err(format!(
+                        "unknown --sort '{sort}'; use score | modified | source"
+                    ));
+                }
+                if !matches!(order.as_str(), "asc" | "desc") {
+                    return Err(format!("unknown --order '{order}'; use asc | desc"));
+                }
                 let artifact = read_json_file(Path::new(path))?;
-                return rerender_saved(&artifact, effective_format_of(as_json, &format), &output);
+                let hits: Vec<Value> = artifact["hits"].as_array().cloned().unwrap_or_default();
+                let sorted = sort_hits(hits, &sort, &order);
+                return rerender_saved(
+                    &artifact,
+                    effective_format_of(as_json, &format),
+                    &output,
+                    sorted,
+                );
             }
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
@@ -1335,15 +1390,20 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             emit(&out, &output)?;
             Ok(())
         }
-        Command::Config { format } => run_config_show(&config, &format),
+        Command::Config { format, output } => run_config_show(&config, &format, &output),
         Command::Compare {
+            output,
             left,
             right,
             format,
-        } => run_compare(&left, &right, &format),
-        Command::Stats { collection, format } => {
+        } => run_compare(&left, &right, &format, &output),
+        Command::Stats {
+            collection,
+            output,
+            format,
+        } => {
             apply_collection(&mut config, collection.as_deref());
-            doctor::run_stats(&format)
+            doctor::run_stats(&format, output.as_deref())
         }
         Command::GenQrels {
             corpus_dir,
