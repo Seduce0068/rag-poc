@@ -23,9 +23,14 @@ status: draft
 
 ### 優先度: 中
 
+- [ ] **`main.rs` の段階分割（render → cli → commands）** — 根拠 `ragcore/src/main.rs:1` / CY6-C1 / 2,200 行に CLI 定義・実装・整形が同居
+- [ ] **compare_artifacts の欠損モード検証** — 根拠 `ragcore/src/main.rs:877` / CY6-B4 / 片側に無いモードを黙ってスキップ
+
 ### 優先度: 低
 
 ## 完了
+
+- [x] 非 UTF-8 パスを fail-close、compare の入力検証（hits 配列・両側の重複キー）、ingest の排他ロック、README の初回フローと init の次手案内
 
 - [x] 運用ドキュメント: 依存更新 PR の受け入れ手順、失敗時の切り分け表、ドキュメント更新対応表、計測の再実行手順、PENDING の週次チェックリストを ci-smoke/audit 基準へ統一
 

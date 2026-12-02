@@ -18,6 +18,49 @@ stale_after: "2027-02-28T00:00:00+09:00"
 > - **最初のコマンド**: `cargo build --manifest-path ragcore/Cargo.toml` → `ragcore/target/debug/ragcore ingest --corpus-dir <DIR>` → `ragcore/target/debug/ragcore query '質問' --json`
 > - **検証**: `cargo test --manifest-path ragcore/Cargo.toml` と `cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings -D clippy::undocumented_unsafe_blocks`
 
+## 初回の流れ（最短）
+
+```bash
+# 1. 設定ファイルを作る（プリセット: local / gemini / nvidia / opencode-go）
+ragcore/target/release/ragcore init --preset gemini --output .env
+
+# 2. .env を現在のシェルへ読み込む（init はファイルを書くだけで自動読込しない）
+set -a; source .env; set +a
+# <SET_ME> が残っていないか確認する
+grep -n '<SET_ME>' .env
+
+# 3. 設定と接続先を確認する（error があれば hint に従って直し、再実行）
+ragcore/target/release/ragcore doctor --format text
+
+# 4. コーパスを投入する（何が投入されるか先に見たいときは --dry-run）
+ragcore/target/release/ragcore ingest --dry-run
+ragcore/target/release/ragcore ingest
+
+# 5. 検索して確認する
+ragcore/target/release/ragcore query "対象の質問" --format markdown
+
+# 6. 評価する（qrels は雛形。`<FILL_QUERY>` / `<FILL_TERM>` を埋めるか --auto-fill の下書きを確認する）
+ragcore/target/release/ragcore gen-qrels --corpus-dir corpus-subset --output qrels.json --auto-fill
+ragcore/target/release/ragcore evaluate --qrels qrels.json --output eval.json
+```
+
+**doctor が error のとき**は、`--format text` の `hint:` 行を先に確認する。よくある原因は
+Qdrant (`QDRANT_URL`) の未起動、`.env` の読み込み忘れ、埋め込みサーバ (`LLAMA_SERVER_URL`) の未起動、
+クラウド利用時の API キーまたは `RAG_ALLOWED_ENDPOINT_HOSTS` の不足。直したら doctor を再実行し、
+error が消えてから ingest へ進む。
+
+### 生成物の置き場所
+
+| 段階 | 出力先 |
+| --- | --- |
+| `init` | `.env`（`--output` で変更可） |
+| `doctor` | 標準出力のレポート（`--format json` で JSON） |
+| `ingest` | Qdrant コレクション（`RAG_COLLECTION`）。ローカルには `--summary PATH` を指定したときだけ JSON を書く |
+| `query` | 標準出力（`--output PATH` で同一内容をファイルへ） |
+| `evaluate` | `--output` の JSON（`--csv` でクエリ別 CSV） |
+| `compare` | 標準出力（`--output` で ファイルへ） |
+| `gen-qrels` | `--output` の JSON |
+
 ## まず動かす
 
 前提: Qdrant（既定 `http://127.0.0.1:6333`）と、埋め込みを提供する llama-server

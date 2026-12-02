@@ -442,6 +442,9 @@ fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
     }
     std::fs::write(path, body).map_err(|_| format!("failed to write {output}"))?;
     println!("wrote {output} for preset {preset}; replace <SET_ME> with your API key");
+    // 生成物は自動で読み込まれないため、次の 2 手を必ず案内する。
+    println!("next: set -a; source {output}; set +a   # load the env into this shell");
+    println!("then: ragcore doctor --format text       # fix any [error] before ingest");
     Ok(())
 }
 
@@ -972,8 +975,15 @@ fn compare_hits(
     format: &str,
     output: &Option<String>,
 ) -> Result<(), String> {
-    let left_hits = left["hits"].as_array().cloned().unwrap_or_default();
-    let right_hits = right["hits"].as_array().cloned().unwrap_or_default();
+    // 壊れた入力を空として扱うと「差分なし」に見えるため、形は必ず検証する。
+    let left_hits = left["hits"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "--left has no hits array; not a query artifact".to_string())?;
+    let right_hits = right["hits"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "--right has no hits array; not a query artifact".to_string())?;
     // point id があればそれで同一性を判定し、無ければ source で代用する。
     let key = |hit: &Value| -> String {
         match &hit["id"] {
@@ -996,8 +1006,15 @@ fn compare_hits(
         }
     }
     let mut rows: Vec<Value> = Vec::new();
+    let mut seen_right: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (index, hit) in right_hits.iter().enumerate() {
         let id = key(hit);
+        // 右側の重複も、存在しない追加として報告されてしまうため止める。
+        if !seen_right.insert(id.clone()) {
+            return Err(format!(
+                "duplicate hit key in --right (id or source): {id}; the artifacts are not comparable"
+            ));
+        }
         let score = hit["score"].as_f64().unwrap_or(0.0);
         match left_pos.remove(&id) {
             Some((old_index, old_score)) => {

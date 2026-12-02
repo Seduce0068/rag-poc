@@ -889,6 +889,75 @@ fn system_time_to_rfc3339(value: std::time::SystemTime) -> String {
         .unwrap_or_default()
 }
 
+/// 同時 ingest を防ぐためのロック。Drop で解放する。
+struct IngestLock {
+    path: PathBuf,
+}
+
+impl Drop for IngestLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// 同じコレクションへの並行 ingest を排他する（staging 名と checkpoint を共有するため）。
+fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
+    // コーパス配下にロックを置くと、存在しないコーパスを暗黙に作ってしまう。
+    // コレクション単位のロックは一時ディレクトリへ置く（外部コーパスでも同じ扱い）。
+    let safe: String = config
+        .collection
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let path = std::env::temp_dir().join(format!("ragcore-ingest-{safe}.lock"));
+    // 既存ロックが残っている場合は、古い（1 時間超）ときだけ奪う。
+    if let Ok(body) = fs::read_to_string(&path) {
+        let stale = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .map(|modified| {
+                modified
+                    .elapsed()
+                    .map(|age| age.as_secs() > 3600)
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false);
+        if !stale {
+            return Err(format!(
+                "another ingest seems to be running for collection '{}' (lock: {}): {}",
+                config.collection,
+                path.display(),
+                body.trim()
+            ));
+        }
+        eprintln!("[ingest] removing stale lock: {}", path.display());
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|_| {
+            format!(
+                "another ingest is running for collection '{}' (lock: {})",
+                config.collection,
+                path.display()
+            )
+        })?;
+    use std::io::Write as _;
+    let _ = writeln!(
+        file,
+        "pid={} started={}",
+        std::process::id(),
+        file_modified_rfc3339(&path).unwrap_or_default()
+    );
+    Ok(IngestLock { path })
+}
+
 pub fn iter_chunks(
     path: &Path,
     root: &Path,
@@ -897,10 +966,17 @@ pub fn iter_chunks(
 ) -> Result<Vec<Value>, String> {
     let text = fs::read_to_string(path).map_err(|_| read_file_error(1))?;
     let modified = file_modified_rfc3339(path).unwrap_or_default();
-    let source = path
-        .strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
+    // 非 UTF-8 のパスを lossy 変換すると別ファイルが同じ source に潰れ、
+    // point id が衝突して片方が黙って上書きされる。ここで fail-close する。
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let source = relative
+        .to_str()
+        .ok_or_else(|| {
+            format!(
+                "corpus path is not valid UTF-8 (rename the file to ASCII/UTF-8): {}",
+                relative.display()
+            )
+        })?
         .replace('\\', "/");
     let title = text
         .lines()
@@ -1108,6 +1184,8 @@ fn run_with_summary_inner(
     if !corpus_dir.is_dir() {
         return Err("corpus dir not found".to_string());
     }
+    // 入力検証を通った後に排他する（不正な引数でロックを残さない）。
+    let _lock = acquire_ingest_lock(config)?;
 
     // 走査・読み取り・チャンク化は HTTP リクエストより前に完了させる。
     // 失敗した場合は collection 変更も埋め込みも行わない。
@@ -1442,6 +1520,17 @@ mod tests {
         let err = iter_chunks(&path, &dir, 4, 4).unwrap_err();
         assert_eq!(err, "チャンク化に失敗しました（1 件）");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ingest_lock_prevents_concurrent_runs() {
+        let config = test_config();
+        let _first = acquire_ingest_lock(&config).expect("first lock");
+        let err = match acquire_ingest_lock(&config) {
+            Ok(_) => panic!("second lock must be rejected"),
+            Err(err) => err,
+        };
+        assert!(err.contains("another ingest"), "err: {err}");
     }
 
     /// リポジトリ外のディレクトリを構築する（実在しなくてよい）。

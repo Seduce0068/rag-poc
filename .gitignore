@@ -21,3 +21,6 @@ eval-results.json
 .betterleaksignore
 .env
 *.env
+# ingest の排他ロック
+corpus-subset/.ragcore/
+.ragcore/
