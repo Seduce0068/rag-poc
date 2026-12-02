@@ -449,7 +449,8 @@ fn run_gen_qrels(
         fill_qrels_from_corpus(&mut skeleton, &root, &names);
     }
     let text = serde_json::to_string_pretty(&skeleton).map_err(|error| error.to_string())?;
-    std::fs::write(path, format!("{text}\n")).map_err(|_| format!("failed to write {output}"))?;
+    std::fs::write(path, format!("{text}\n"))
+        .map_err(|error| format!("failed to write {output}: {error}"))?;
     let heldout = skeleton["heldout_queries"]
         .as_array()
         .map(Vec::len)
@@ -548,7 +549,7 @@ fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
             "{output} already exists; pass --force to overwrite"
         ));
     }
-    std::fs::write(path, body).map_err(|_| format!("failed to write {output}"))?;
+    std::fs::write(path, body).map_err(|error| format!("failed to write {output}: {error}"))?;
     println!("wrote {output} for preset {preset}; replace <SET_ME> with your API key");
     // 生成物は自動で読み込まれないため、次の 2 手を必ず案内する。
     println!("next: set -a; source {output}; set +a   # load the env into this shell");
@@ -1950,7 +1951,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 let artifact = read_json_file(Path::new(&output))?;
                 let body = results_csv(&artifact);
                 std::fs::write(csv_path, body)
-                    .map_err(|_| format!("failed to write {csv_path}"))?;
+                    .map_err(|error| format!("failed to write {csv_path}: {error}"))?;
             }
             let Some(baseline_path) = baseline else {
                 return Ok(());

@@ -269,7 +269,7 @@ pub fn run_stats(format: &str, output: Option<&str>) -> Result<(), String> {
         )
     };
     if let Some(path) = output {
-        std::fs::write(path, &out).map_err(|_| format!("failed to write {path}"))?;
+        std::fs::write(path, &out).map_err(|error| format!("failed to write {path}: {error}"))?;
     }
     print!("{out}");
     Ok(())

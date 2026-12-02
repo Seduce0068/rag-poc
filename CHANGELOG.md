@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--output` / `--csv` の書き込み失敗時に OS の理由が欠けていた問題（`evaluate` は検索前に出力先を検査）
+
 - `query --input` がフィルタと `--top-k` を黙って無視していた問題
 - `modified` がマルチバイトのときバイト境界スライスで panic しうる問題
 

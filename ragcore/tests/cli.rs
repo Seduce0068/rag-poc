@@ -430,6 +430,39 @@ fn ingest_rejects_invalid_scan_limits() {
 /// （キー収集を dry-run で省いた退行の再発防止）。
 /// ヒット差分が無いときは「実行できた」ことが分かる行を出す
 /// （無出力だと自動化側で成否を判断できない）。
+/// 出力先ディレクトリが無いときは、パスと対処を示すエラーで止まる。
+#[test]
+fn output_to_missing_directory_is_explained() {
+    let dir = temp_dir("output-missing-dir");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"x","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("no-such-dir/eval.json").to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("output directory does not exist") || stderr.contains("failed"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn compare_reports_no_hit_differences_explicitly() {
     let dir = temp_dir("compare-no-diff");

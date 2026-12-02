@@ -700,3 +700,18 @@ $ ragcore query --input /tmp/inp.json --top-k 2 --no-answer --format jsonl | wc 
 
 マルチバイトの `modified`（`"日本語の日付"`）でも panic せず、`--modified-before` で 0 件、
 `--modified-after` で 2 件と、文字列比較として妥当に振る舞うことを確認。
+
+### 出力経路のエラー診断（サイクル 38）
+
+`--output` / `--csv` の失敗時メッセージを全経路で点検した。
+
+| 経路 | 修正前 | 修正後 |
+| --- | --- | --- |
+| `stats` / `config` | `failed to write <path>`（理由なし） | `failed to write <path>: No such file or directory (os error 2)` |
+| `gen-qrels` / `query --output` / `evaluate --csv` | 同上 | OS の理由を添える |
+| `evaluate --output` | `temp output create failed`（パスも理由もなし） | `output directory does not exist: <dir>`（検索前に検査）／書き込み失敗時はパスと OS 理由 |
+| `compare --output` | 既にパス + 理由あり | 変更なし |
+
+`evaluate` は**検索を全部実行した後に**書き込み不能と分かる作りだったので、入口（`run` /
+`run_with_search`）で出力先を検査するようにした。無駄な計算を避け、CI のように Qdrant が無い
+環境でも同じエラーで止まる。
