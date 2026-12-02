@@ -281,6 +281,17 @@ JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も�
 `unsafe` ブロック・関数・トレイトを書くとコンパイルが通らない。
 CI では加えて `-D clippy::undocumented_unsafe_blocks` を指定している。
 
+## `--input`（保存済み成果物の再整形）
+
+`query --input PATH` は検索し直さず、保存済みの `hits` を出力し直します。この経路でも
+**フィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains` /
+`--modified-after` / `--modified-before` / `--min-score`）と `--top-k`、`--sort` は適用**されます。
+
+```bash
+# 保存済み結果から docs/ 配下だけを抜き出して並べ替える
+ragcore query --input saved.json --source-prefix docs/ --sort modified --order desc --format jsonl
+```
+
 ## 終了コード
 
 | コード | 意味 |

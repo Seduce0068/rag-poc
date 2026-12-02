@@ -681,3 +681,22 @@ $ ragcore query --questions-file q.txt --mode keyword --no-answer
 # 14 行の JSONL。question フィールドで内訳が分かる
 {'Rustonomicon': 10, 'tokio': 4}
 ```
+
+### `--input` のフィルタ無視とマルチバイト日付（サイクル 37）
+
+| 症状 | 原因 | 対応 |
+| --- | --- | --- |
+| `query --input saved.json --source-prefix docs/` が**フィルタを黙って無視**し、全ヒットを返す | `--input` 経路は `--sort` だけを適用し、`HitFilters` と `--top-k` を通していなかった | 保存済み hits にもフィルタと top-k を適用（並べ替えは従来どおり） |
+| `modified` がマルチバイトだと `&modified[..10]` で panic しうる | バイト位置でスライスしていた | 先頭 10 **文字**を取る方式に変更 |
+
+実測（`--input` + フィルタ）:
+
+```console
+$ ragcore query --input /tmp/inp.json --source-prefix docs/ --no-answer --format jsonl
+['docs/a.md', 'docs/c.md']      # 修正後は docs/ 配下だけ
+$ ragcore query --input /tmp/inp.json --top-k 2 --no-answer --format jsonl | wc -l
+2
+```
+
+マルチバイトの `modified`（`"日本語の日付"`）でも panic せず、`--modified-before` で 0 件、
+`--modified-after` で 2 件と、文字列比較として妥当に振る舞うことを確認。

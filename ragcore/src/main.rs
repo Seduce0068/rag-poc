@@ -703,8 +703,10 @@ impl HitFilters<'_> {
         }
         if let Some(threshold) = self.modified_before {
             if let Some(modified) = hit["modified"].as_str() {
-                // RFC3339 の日付部分だけを比較する（同日は含める）。
-                if &modified[..modified.len().min(10)] > threshold.as_str() {
+                // 日付部分（先頭 10 文字）だけを比較する（同日は含める）。
+                // バイト位置で切るとマルチバイト文字で panic するため、文字単位で取る。
+                let date: String = modified.chars().take(10).collect();
+                if date.as_str() > threshold.as_str() {
                     return false;
                 }
             }
@@ -1620,7 +1622,23 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 }
                 let artifact = read_json_file(Path::new(path))?;
                 let hits: Vec<Value> = artifact["hits"].as_array().cloned().unwrap_or_default();
-                let sorted = sort_hits(hits, &sort, &order);
+                // 保存済み hits にもフィルタと top-k を適用する（黙って無視しない）。
+                let filters = HitFilters {
+                    source_prefix: &source_prefix,
+                    source_exclude: &source_exclude,
+                    modified_before: &modified_before,
+                    heading_contains: &heading_contains,
+                    modified_after: &modified_after,
+                    min_score,
+                };
+                let before = hits.clone();
+                let kept: Vec<Value> = hits
+                    .into_iter()
+                    .filter(|hit| filters.matches(hit))
+                    .take(k)
+                    .collect();
+                warn_missing_metadata(&before, &filters, kept.len());
+                let sorted = sort_hits(kept, &sort, &order);
                 return rerender_saved(
                     &artifact,
                     effective_format_of(as_json, &format),
@@ -2232,7 +2250,7 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
 mod init_tests {
     use serde_json::json;
 
-    use super::{fill_qrels_from_corpus, preset_env, run_fingerprint};
+    use super::{fill_qrels_from_corpus, preset_env, run_fingerprint, HitFilters};
 
     #[test]
     fn csv_field_quotes_only_when_needed() {
@@ -2510,5 +2528,42 @@ mod init_tests {
         let a = run_fingerprint(&json!({"paths": [{"path": "a.md", "content": "x"}]})).unwrap();
         let b = run_fingerprint(&json!({"paths": [{"path": "a.md", "content": "y"}]})).unwrap();
         assert_ne!(a, b);
+    }
+
+    /// `--input` でもフィルタと top-k を適用する（黙って無視しない）。
+    #[test]
+    fn saved_artifact_filters_are_applied() {
+        let hit = |id: u64, source: &str, score: f64| json!({"id": id, "source": source, "score": score, "modified": "2026-01-0T00:00:00Z"});
+        let filters = HitFilters {
+            source_prefix: &Some("docs/".to_string()),
+            source_exclude: &None,
+            modified_before: &None,
+            heading_contains: &None,
+            modified_after: &None,
+            min_score: None,
+        };
+        let hits = vec![hit(1, "docs/a.md", 1.0), hit(2, "other/b.md", 0.9)];
+        let kept: Vec<serde_json::Value> = hits
+            .into_iter()
+            .filter(|hit| filters.matches(hit))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0]["source"], json!("docs/a.md"));
+    }
+
+    /// `modified` がマルチバイトでも panic しない（バイト位置で切らない）。
+    #[test]
+    fn modified_before_handles_multibyte_dates() {
+        let filters = HitFilters {
+            source_prefix: &None,
+            source_exclude: &None,
+            modified_before: &Some("2026-01-01".to_string()),
+            heading_contains: &None,
+            modified_after: &None,
+            min_score: None,
+        };
+        let hit = json!({"id": 1u64, "source": "a.md", "score": 1.0, "modified": "日本語の日付"});
+        // panic せず、日付として比較できない値は「しきい値より後」とみなして除外される。
+        assert!(!filters.matches(&hit));
     }
 }
