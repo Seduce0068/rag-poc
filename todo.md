@@ -23,16 +23,13 @@ status: draft
 
 ### 優先度: 中
 
-- [ ] **`ingest --dry-run`（差分の事前確認）** — 根拠 `ragcore/src/ingest.rs:399` / CY2-A1 / 埋め込み前に追加・削除件数を確認できない
-- [ ] **`query --questions-file`（複数質問の一括実行）** — 根拠 `ragcore/src/main.rs:55` / CY2-A2 / 1 問ずつしか実行できない
 - [ ] **保存済み query 結果の再整形（`query --input`）** — 根拠 `ragcore/src/main.rs:96` / CY2-A3 / 検索を再実行しないと形式変換できない
-- [ ] **フィルタ拡張（`--modified-before` / `--source-exclude`）** — 根拠 `ragcore/src/main.rs:81` / CY2-A4 / 除外条件が表現できない
-- [ ] **`config show`（実効設定のエクスポート）** — 根拠 `ragcore/src/config.rs:33` / CY2-A5 / 環境差分の切り分けがしづらい
-- [ ] **`query`/`stats`/`evaluate` の `--collection` 上書き** — 根拠 `ragcore/src/main.rs:55` / CY2-A6 / 環境変数を切り替える必要がある
 
 ### 優先度: 低
 
 ## 完了
+
+- [x] `ingest --dry-run`、`config`（実効設定表示）、フィルタ拡張（`--source-exclude` / `--modified-before`）、`query`/`stats`/`evaluate` の `--collection` 上書き
 
 - [x] `compare` の集計フォールバックを平均化、比較不能入力のエラー化、`n/a` 表示、複数モードでも `--sort/--order` と警告を適用。ci-smoke と README に compare/stats を追加
 

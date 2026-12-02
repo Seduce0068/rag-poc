@@ -101,11 +101,12 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | オプション | 動作 |
 | --- | --- |
 | `--corpus-dir DIR` | コーパスディレクトリ（既定 `RAG_CORPUS_DIR`。相対パスは `RAG_REPO_ROOT` 基準） |
-| `--collection NAME` | Qdrant コレクション名（既定 `RAG_COLLECTION`） |
+| `--collection NAME` | Qdrant コレクション名（既定 `RAG_COLLECTION`）。`query` / `stats` / `evaluate` でも上書きできる |
 | `--recreate` | staging コレクションへ全件投入し、読戻しとベクトル照合が成功したときだけ元コレクションへ昇格する。`--yes` が必須 |
 | `--yes` | `--recreate` の明示確認。単独指定では再作成しない |
 | `--allow-empty` | コーパスが 0 件でも `--recreate` を許可する（コレクションを空で置き換える明示操作） |
 | `--summary PATH` | 実行結果（`collection` / `chunks` / `pruned` / `recreated` / `elapsed_ms`）を JSON で書き出す |
+| `--dry-run` | 埋め込みも書き込みもせず、対象件数（chunk / to_embed / skipped / to_prune）だけを表示する |
 
 `query`:
 
@@ -121,10 +122,12 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
+| `--source-exclude S` | `source` に `S` を含む hit を除外する |
 | `--modified-after D` | `modified`（投入元ファイルの更新日時、RFC3339 UTC）が `D`（`YYYY-MM-DD`）以降の hit だけを残す。実在しない日付はエラー |
 | `--min-score F` | この値未満のスコアの hit を捨てる。非有限値はエラー |
 | `--ngram` | キーワード検索で文字 n-gram を使う（`RAG_KEYWORD_NGRAM=1` 相当） |
 | `--no-ngram` | 文字 n-gram を使わない（環境変数より優先。`--ngram` との同時指定はエラー） |
+| `--modified-before D` | `modified` が `D`（`YYYY-MM-DD`）以前の hit だけを残す（メタデータ欠損は残す） |
 | `--sort K` | 結果の並べ替え: `score`（既定）/ `modified` / `source`。`modified` 欠損は末尾 |
 | `--order O` | `desc`（既定）/ `asc` |
 | `--no-answer` | 回答生成（chat）を呼ばず検索結果だけを返す。`answer` は `null`、`citations` は `[]` |
@@ -216,6 +219,12 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--left PATH` | 比較元の評価結果 JSON |
 | `--right PATH` | 比較先の評価結果 JSON |
 | `--format FMT` | `text`（既定）/ `json` / `csv`。モード別の recall と nDCG@10 の差分を出す |
+
+`config`:
+
+| オプション | 動作 |
+| --- | --- |
+| `--format FMT` | `text`（既定）/ `json`。解決済みの実効設定を表示する（API キーは `Config` の Debug により伏せられる） |
 
 `stats`:
 

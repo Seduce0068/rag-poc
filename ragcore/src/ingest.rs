@@ -1034,6 +1034,34 @@ pub fn run_with_checkpoint(
     )
 }
 
+/// `ingest` の実行オプション。引数が増えたため構造体で渡す。
+pub struct IngestOptions<'a> {
+    pub recreate: bool,
+    pub yes: bool,
+    pub checkpoint_path: Option<&'a Path>,
+    pub allow_empty: bool,
+    pub summary_path: Option<&'a Path>,
+    pub dry_run: bool,
+}
+
+/// オプション構造体を受け取る入口。
+pub fn run_with_options(
+    config: &Config,
+    corpus_dir: &Path,
+    options: IngestOptions<'_>,
+) -> Result<(), String> {
+    run_with_summary_inner(
+        config,
+        corpus_dir,
+        options.recreate,
+        options.yes,
+        options.checkpoint_path,
+        options.allow_empty,
+        options.summary_path,
+        options.dry_run,
+    )
+}
+
 /// `summary_path` に機械可読な実行結果（JSON 1 行）を書く版。
 #[allow(clippy::too_many_arguments)]
 pub fn run_with_summary(
@@ -1044,6 +1072,29 @@ pub fn run_with_summary(
     checkpoint_path: Option<&Path>,
     allow_empty: bool,
     summary_path: Option<&Path>,
+) -> Result<(), String> {
+    run_with_summary_inner(
+        config,
+        corpus_dir,
+        recreate,
+        yes,
+        checkpoint_path,
+        allow_empty,
+        summary_path,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_with_summary_inner(
+    config: &Config,
+    corpus_dir: &Path,
+    recreate: bool,
+    yes: bool,
+    checkpoint_path: Option<&Path>,
+    allow_empty: bool,
+    summary_path: Option<&Path>,
+    dry_run: bool,
 ) -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut pruned_total = 0usize;
@@ -1155,6 +1206,42 @@ pub fn run_with_summary(
     };
     let skipped = total - embedded.len();
     eprintln!("[ingest] embed={} skipped={}", embedded.len(), skipped);
+    if dry_run {
+        // 埋め込み API も Qdrant 書き込みも行わず、対象件数だけを返す。
+        let pruned = if config.ingest_prune {
+            let scanned = original.scroll_all()?;
+            if scanned.truncated {
+                return Err(
+                    "dry-run aborted: the collection listing was truncated; re-run or set RAG_INGEST_PRUNE=0"
+                        .to_string(),
+                );
+            }
+            let existing: Vec<u64> = scanned
+                .points
+                .iter()
+                .filter_map(|point| point["id"].as_u64())
+                .collect();
+            prunable_point_ids(&existing, &current_ids).len()
+        } else {
+            0
+        };
+        write_run_summary(
+            summary_path,
+            &config.collection,
+            total,
+            pruned,
+            recreate,
+            started.elapsed(),
+        )?;
+        eprintln!(
+            "[ingest] dry-run: chunks={} to_embed={} skipped={} to_prune={} (no changes made)",
+            total,
+            embedded.len(),
+            skipped,
+            pruned
+        );
+        return Ok(());
+    }
 
     let embed_total = embedded.len();
     let mut embedded_done = 0usize;

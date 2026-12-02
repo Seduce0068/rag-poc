@@ -49,10 +49,16 @@ enum Command {
         /// 実行結果（件数・経過時間）を JSON でも書き出す
         #[arg(long)]
         summary: Option<String>,
+        /// 埋め込み・書き込みを行わず、対象件数だけを表示する
+        #[arg(long)]
+        dry_run: bool,
     },
     /// 質問して検索結果を返す
     Query {
         question: String,
+        /// コレクションを一時的に上書きする（既定は RAG_COLLECTION）
+        #[arg(long)]
+        collection: Option<String>,
         /// 検索モード。カンマ区切りで複数指定すると比較出力になる
         #[arg(long, default_value = "hybrid")]
         mode: String,
@@ -79,12 +85,18 @@ enum Command {
         /// source がこの接頭辞で始まる hit だけを残す
         #[arg(long)]
         source_prefix: Option<String>,
+        /// `source` にこの文字列を含む hit を除外する
+        #[arg(long)]
+        source_exclude: Option<String>,
         /// 見出しにこの文字列を含む hit だけを残す（大文字小文字を無視）
         #[arg(long)]
         heading_contains: Option<String>,
         /// 更新日時がこの日（YYYY-MM-DD, UTC）以降の hit だけを残す
         #[arg(long)]
         modified_after: Option<String>,
+        /// 更新日時がこの日（YYYY-MM-DD, UTC）以前の hit だけを残す
+        #[arg(long)]
+        modified_before: Option<String>,
         /// 回答生成（chat）を呼ばず、検索結果だけを返す
         #[arg(long)]
         no_answer: bool,
@@ -97,6 +109,9 @@ enum Command {
     },
     /// qrels で検索品質を評価する
     Evaluate {
+        /// コレクションを一時的に上書きする
+        #[arg(long)]
+        collection: Option<String>,
         #[arg(long)]
         qrels: String,
         #[arg(long)]
@@ -152,8 +167,17 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// 解決済みの実効設定を表示する（秘密値は伏せる）
+    Config {
+        /// 出力形式: text（既定）/ json
+        #[arg(long, default_value = "text")]
+        format: String,
+    },
     /// コレクションの件数・状態を表示する
     Stats {
+        /// コレクションを一時的に上書きする
+        #[arg(long)]
+        collection: Option<String>,
         /// 出力形式: text（既定）/ json
         #[arg(long, default_value = "text")]
         format: String,
@@ -332,6 +356,7 @@ fn main() {
             | "gen-qrels"
             | "compare"
             | "stats"
+            | "config"
             | "--help"
             | "-h"
             | "help"
@@ -440,6 +465,8 @@ fn warn_missing_metadata(before: &[Value], filters: &HitFilters<'_>, kept: usize
 /// `query` のメタデータフィルタ（検索後に適用する）。
 struct HitFilters<'a> {
     source_prefix: &'a Option<String>,
+    source_exclude: &'a Option<String>,
+    modified_before: &'a Option<String>,
     heading_contains: &'a Option<String>,
     modified_after: &'a Option<String>,
     min_score: Option<f64>,
@@ -447,6 +474,20 @@ struct HitFilters<'a> {
 
 impl HitFilters<'_> {
     fn matches(&self, hit: &Value) -> bool {
+        if let Some(excluded) = self.source_exclude {
+            let source = hit["source"].as_str().unwrap_or("");
+            if source.contains(excluded) {
+                return false;
+            }
+        }
+        if let Some(threshold) = self.modified_before {
+            if let Some(modified) = hit["modified"].as_str() {
+                // RFC3339 の日付部分だけを比較する（同日は含める）。
+                if &modified[..modified.len().min(10)] > threshold.as_str() {
+                    return false;
+                }
+            }
+        }
         let source_ok = match self.source_prefix {
             Some(prefix) => hit["source"]
                 .as_str()
@@ -927,6 +968,44 @@ fn sort_hits(hits: Vec<Value>, key: &str, order: &str) -> Vec<Value> {
     hits
 }
 
+/// CLI の `--collection` を設定へ反映する（環境変数より優先）。
+fn apply_collection(config: &mut ragcore::config::Config, collection: Option<&str>) {
+    if let Some(name) = collection {
+        config.collection = name.to_string();
+    }
+}
+
+/// 実効設定を表示する。`Config` の Debug は API キーを redacted にするため、そのまま使う。
+fn run_config_show(config: &ragcore::config::Config, format: &str) -> Result<(), String> {
+    if !matches!(format, "text" | "json") {
+        return Err(format!("unknown --format '{format}'; use text | json"));
+    }
+    let debug = format!("{config:#?}");
+    let out = if format == "json" {
+        debug.clone()
+    } else {
+        format!(
+            "collection: {}\ncorpus_dir: {}\nvector_size: {}\nchunk_size: {} (overlap {})\ntop_k: {}\nkeyword_ngram: {}\ncloud.enabled: {}\ncloud.base_url: {}\ncloud.embed_model: {}\ncloud.model: {}\ncheckpoint: {}\nprune: {}\n{}\n",
+            config.collection,
+            config.corpus_dir.display(),
+            config.vector_size,
+            config.chunk_size,
+            config.chunk_overlap,
+            config.top_k,
+            config.keyword_ngram,
+            config.cloud.enabled,
+            config.cloud.base_url,
+            config.cloud.embed_model,
+            config.cloud.model,
+            config.ingest_checkpoint,
+            config.ingest_prune,
+            debug,
+        )
+    };
+    emit(&out, &None)?;
+    Ok(())
+}
+
 /// 引用表示用に本文の 1 行目だけを返す（長すぎる場合は切り詰める）。
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
@@ -963,6 +1042,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             yes,
             allow_empty,
             summary,
+            dry_run,
         } => {
             if let Some(dir) = corpus_dir {
                 config.corpus_dir = std::path::PathBuf::from(dir);
@@ -970,18 +1050,22 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             if let Some(name) = collection {
                 config.collection = name;
             }
-            ragcore::ingest::run_with_summary(
+            ragcore::ingest::run_with_options(
                 &config,
                 &config.corpus_dir,
-                recreate,
-                yes,
-                None,
-                allow_empty,
-                summary.as_deref().map(std::path::Path::new),
+                ragcore::ingest::IngestOptions {
+                    recreate,
+                    yes,
+                    checkpoint_path: None,
+                    allow_empty,
+                    summary_path: summary.as_deref().map(std::path::Path::new),
+                    dry_run,
+                },
             )
         }
         Command::Query {
             question,
+            collection,
             mode,
             top_k,
             format,
@@ -991,12 +1075,15 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             order,
             json: as_json,
             source_prefix,
+            source_exclude,
             heading_contains,
             modified_after,
+            modified_before,
             no_answer,
             min_score,
             output,
         } => {
+            apply_collection(&mut config, collection.as_deref());
             if question.chars().count() > config.question_max_chars {
                 return Err(format!(
                     "question is too long: {} chars (limit {}); shorten the question and retry",
@@ -1068,6 +1155,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             if modes.len() > 1 {
                 let filters = HitFilters {
                     source_prefix: &source_prefix,
+                    source_exclude: &source_exclude,
+                    modified_before: &modified_before,
                     heading_contains: &heading_contains,
                     modified_after: &modified_after,
                     min_score,
@@ -1089,6 +1178,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             // メタデータフィルタは検索後に適用する（取得件数 k はフィルタ前の値）。
             let filters = HitFilters {
                 source_prefix: &source_prefix,
+                source_exclude: &source_exclude,
+                modified_before: &modified_before,
                 heading_contains: &heading_contains,
                 modified_after: &modified_after,
                 min_score,
@@ -1183,12 +1274,16 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             emit(&out, &output)?;
             Ok(())
         }
+        Command::Config { format } => run_config_show(&config, &format),
         Command::Compare {
             left,
             right,
             format,
         } => run_compare(&left, &right, &format),
-        Command::Stats { format } => doctor::run_stats(&format),
+        Command::Stats { collection, format } => {
+            apply_collection(&mut config, collection.as_deref());
+            doctor::run_stats(&format)
+        }
         Command::GenQrels {
             corpus_dir,
             output,
@@ -1201,6 +1296,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             run_gen_qrels(&config, &output, heldout_limit, force)
         }
         Command::Evaluate {
+            collection,
             qrels,
             output,
             baseline,
@@ -1218,6 +1314,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     return Err(format!("{name} must be between 0.0 and 1.0"));
                 }
             }
+            apply_collection(&mut config, collection.as_deref());
             if let Some(baseline_path) = &baseline {
                 if std::path::Path::new(baseline_path) == std::path::Path::new(&output) {
                     return Err(
