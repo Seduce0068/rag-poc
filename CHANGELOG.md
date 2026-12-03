@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- reference に「`evaluate` 成果物のスキーマ」（トップレベル 21 キー・行 12 キー）を追加し、キー集合をテストで固定
+
 - `scripts/verify-docs-surface.sh`（doctor 検査名と `error_code` の docs 一致）を CI に追加
 
 - `config` の出力に `allow_external_corpus` / `allow_remote_endpoints` / `allowed_endpoint_hosts` / `chat_session_id` / `cloud.timeout_secs` / `cloud.encoding_format` を追加

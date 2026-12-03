@@ -609,6 +609,43 @@ stderr の警告（`RAG_QDRANT_MAX_SCROLL_PAGES` を上げるかコレクショ�
 | `cloud-local-comparison.json` | 旧 Python のクラウド / ローカル比較 | 現行リポジトリに生成スクリプトはない |
 | `qrels.json` / `qrels-subset.json` / `qrels-alt.json` | 現行 Rust の評価入力 | 人手で作成・管理。`evaluate` は読み取り専用で上書きしない |
 
+### `evaluate` 成果物のスキーマ
+
+`--output` が書く JSON のキー。CI のゲートや可視化から読むときの契約になる。
+
+トップレベル（21 キー）:
+
+| キー | 型 | 内容 |
+| --- | --- | --- |
+| `schema_version` / `qrels_schema_version` | 数値 | 成果物・qrels のスキーマ版 |
+| `tool_version` | 文字列 | 生成した `ragcore` のバージョン |
+| `generated_at` | RFC 3339 | 生成時刻（UTC） |
+| `qrels_label` | 文字列 | 入力 qrels のファイル名。成果物の比較条件 |
+| `collection` / `vector_size` / `embed_model` / `chat_model` | — | 測定条件 |
+| `chunk_size` / `chunk_overlap` / `top_k` / `rerank_max_docs` / `rerank_prompt_style` | — | 測定条件 |
+| `repeat` | 数値 | クエリごとの反復回数 |
+| `modes` | 配列 | 実際に評価したモード |
+| `summary` | オブジェクト | モード別の `recall_rates` / `heldout_recall_rates` / `heldout_ndcg_rates` / `latency_stats` |
+| `results` | 配列 | `simple_queries` の行。1 クエリ × 1 モードが 1 要素 |
+| `heldout` | オブジェクト | `{"results": [...]}`。heldout の行 |
+| `truncated_queries` | 数値 | 走査が打ち切られた行数。0 以外は指標が不完全 |
+| `latency_stats` | オブジェクト | 全体のレイテンシ統計 |
+
+`results` の行（12 キー）:
+
+| キー | 内容 |
+| --- | --- |
+| `query` / `expected` / `mode` | 入力と評価モード |
+| `hits` | 取得件数 |
+| `recall` | `expected` がヒットの `source` に部分一致したか（bool） |
+| `matched_sources` | 一致した `source` の配列 |
+| `sources` | 取得した `source` の配列（順位順） |
+| `error` / `truncated` / `rerank_unchanged` | 部分失敗・打ち切り・順位不変 |
+| `latency_stats` / `usage` | レイテンシ統計とクラウド消費（ローカルは `null`） |
+
+heldout の行（14 キー）は `expected` の代わりに `relevant_sources` / `id` / `recall_at` /
+`ndcg_at` / `retrieval_k` を持つ（`expected` は採点に使わない）。
+
 ### 退避ファイルの比較条件
 
 現行 Rust の出力では `qrels_label` / `collection` / `embed_model` / `chat_model` /

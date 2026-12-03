@@ -1590,6 +1590,100 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 成果物のキー集合を固定する（docs/reference.md のスキーマ表と同じ契約）。
+    /// キーを増減したら reference の表も更新すること。
+    #[test]
+    fn artifact_key_set_is_documented() {
+        let dir = std::env::temp_dir().join(format!("ragcore-schema-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let qrels = dir.join("qrels.json");
+        std::fs::write(
+            &qrels,
+            r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],
+                "heldout_queries":[{"id":"h1","query":"q","relevant_sources":["a.md"]}]}"#,
+        )
+        .unwrap();
+        let output = dir.join("eval.json");
+        let search = |_config: &Config, _question: &str, _mode: &str, _k: usize| {
+            Ok(SearchResult {
+                hits: vec![json!({"source": "a.md", "score": 1.0})],
+                errors: Vec::new(),
+                degraded: false,
+                unchanged: None,
+                truncated: false,
+                usage: None,
+            })
+        };
+        let config = Config {
+            collection: "c".to_string(),
+            ..test_config()
+        };
+        run_with_search(&config, &qrels, &output, Some(1), search).unwrap();
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+
+        let mut top: Vec<&str> = parsed
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        top.sort_unstable();
+        assert_eq!(
+            top,
+            vec![
+                "chat_model",
+                "chunk_overlap",
+                "chunk_size",
+                "collection",
+                "embed_model",
+                "generated_at",
+                "heldout",
+                "latency_stats",
+                "modes",
+                "qrels_label",
+                "qrels_schema_version",
+                "repeat",
+                "rerank_max_docs",
+                "rerank_prompt_style",
+                "results",
+                "schema_version",
+                "summary",
+                "tool_version",
+                "top_k",
+                "truncated_queries",
+                "vector_size",
+            ]
+        );
+
+        let mut row: Vec<&str> = parsed["results"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        row.sort_unstable();
+        assert_eq!(
+            row,
+            vec![
+                "error",
+                "expected",
+                "hits",
+                "latency_stats",
+                "matched_sources",
+                "mode",
+                "query",
+                "recall",
+                "rerank_unchanged",
+                "sources",
+                "truncated",
+                "usage",
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn artifact_counts_truncated_queries() {
         let dir = std::env::temp_dir().join(format!("ragcore-trunc-{}", std::process::id()));

@@ -1264,3 +1264,17 @@ $ `invalid_response` を docs で改名 → "error_code が docs に無い: inva
 | `verify-cli-docs.sh` | CLI フラグ（41 個） |
 | `verify-env-docs.sh` | 環境変数（47 個） |
 | `verify-docs-surface.sh` | doctor 検査名（10）・error_code（6） |
+
+### `evaluate` 成果物のスキーマが未記載だった（サイクル 62）
+
+成果物鍵 21 個（トップレベル）・12 個（`results` 行）・14 個（heldout 行）のうち、
+`results` / `heldout` / `qrels_schema_version` / `matched_sources` は reference のどこにも
+書かれていなかった。CI のゲートや可視化から JSON を読む利用者には契約が見えない状態。
+
+- reference に「`evaluate` 成果物のスキーマ」節を追加（トップレベル 21 キー・行 12 キーの表、
+  heldout 行の差分も明記）
+- `artifact_key_set_is_documented` テストでキー集合を固定。**キーを増減するとテストが落ちる**ので、
+  reference の表を更新する圧力になる
+
+これで「実装 → docs」の drift 検出は、静的な 3 スクリプト（CLI フラグ / 環境変数 / 面）に加えて
+**成果物スキーマのテスト**でも効くようになった。
