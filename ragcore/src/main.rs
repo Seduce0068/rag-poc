@@ -1007,6 +1007,13 @@ fn incomparable_reasons(left: &Value, right: &Value) -> Vec<String> {
             reasons.push(format!("{label} ({l} vs {r})"));
         }
     }
+    // 検索経路の一部が失敗した成果物は、指標が「残った経路だけ」で計算されている。
+    // 正常な成果物と比べると差分が能力差に見えるため、比較不能として扱う。
+    let degraded = |artifact: &Value| -> u64 { artifact["degraded_queries"].as_u64().unwrap_or(0) };
+    let (l, r) = (degraded(left), degraded(right));
+    if l != r {
+        reasons.push(format!("degraded_queries ({l} vs {r})"));
+    }
     reasons
 }
 
@@ -2444,6 +2451,23 @@ mod init_tests {
         // simple 2 件（ok / bad）+ heldout 2 件（h-ok / h-bad）。dense 行は数えない。
         assert_eq!(total, 4, "keyword の行だけ数える");
         assert_eq!(misses, vec!["bad".to_string(), "h-bad".to_string()]);
+    }
+
+    /// 劣化した成果物（degraded_queries > 0）は比較不能として扱う。
+    #[test]
+    fn incomparable_artifacts_report_degraded_queries() {
+        let clean = json!({"qrels_label": "a", "collection": "c", "degraded_queries": 0});
+        let degraded = json!({"qrels_label": "a", "collection": "c", "degraded_queries": 5});
+        let reasons = super::incomparable_reasons(&degraded, &clean);
+        assert!(
+            reasons.iter().any(|r| r.contains("degraded_queries")),
+            "reasons: {reasons:?}"
+        );
+        // 両方とも劣化していれば件数が同じ限り警告しない（同条件）。
+        assert!(super::incomparable_reasons(&degraded, &degraded).is_empty());
+        // 古い成果物（キーなし）は 0 として扱い、誤って咎めない。
+        let old = json!({"qrels_label": "a", "collection": "c"});
+        assert!(super::incomparable_reasons(&old, &clean).is_empty());
     }
 
     #[test]

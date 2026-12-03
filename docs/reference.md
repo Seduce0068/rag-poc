@@ -987,6 +987,10 @@ text 形式では末尾に `> degraded: some search paths failed (see errors in 
 ## compare の回帰ゲート
 
 `compare` は評価成果物どうしなら指標の差分を、query 成果物どうしならヒットの差分を表示します。
+**比較できない組み合わせ**（`qrels_label` / `collection` / `corpus_sha256` が違う、`degraded_queries`
+が違う）では stderr に警告を出します。劣化した成果物は指標が「残った経路だけ」で計算されているため、
+正常な成果物との差分を能力差と誤読しないよう比較不能として扱います（片方に情報が無い古い成果物は
+咎めません）。
 
 ```bash
 # 指標の劣化を許容幅つきで検査する（超えたら終了コード 1）

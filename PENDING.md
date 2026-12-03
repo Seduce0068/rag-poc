@@ -2170,3 +2170,26 @@ degraded_queries: 12
 `degraded_queries` を足した直後、`artifact_key_set_is_documented` が FAILED になった
 （期待リストが 21 キーのままだった）。**テストが設計どおり機能した**例なので記録しておく。
 期待リストに 1 行足すだけで通り、docs の記載チェックも同時に走る。
+
+### 劣化した成果物との比較が「回帰」と判定されていた（サイクル 101）
+
+`evaluate` で `degraded_queries: 12` の成果物（dense が落ちて keyword だけで採点）と正常な成果物を
+`compare` したところ、条件不一致の警告もなく回帰と判定された:
+
+```console
+$ ragcore compare --left degraded.json --right clean.json
+hybrid: recall +0.000 (1.000 -> 1.000), nDCG@10 -0.181 (0.769 -> 0.587)
+{"error":"regression detected: … nDCG@10 -0.181 (limit -0.050)","error_code":"unknown"}
+```
+
+差分の原因は「劣化」であって能力差ではないのに、`--max-ndcg-drop` のゲートを誤って発火させる。
+サイクル 49 で `qrels_label` / `collection` / `corpus_sha256` を比較不能条件にしたのと同じ考えで、
+`degraded_queries` の不一致を追加した:
+
+```console
+[warn] 比較対象の条件が揃っていません: degraded_queries (12 vs 0)。指標の差分は意味を持ちません
+```
+
+- 古い成果物（キーが無い）は 0 として扱い、誤って咎めない
+- 両方とも同じ件数だけ劣化している場合は警告しない（同条件）
+- テスト `incomparable_artifacts_report_degraded_queries` で 3 ケースを固定
