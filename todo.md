@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] CLI テストの環境依存（`source .env` 後・llama-server 稼働時に落ちる）を `bin_command()` で解消（62 箇所）。`--dry-run` の時間見積りを幅表示に変更
+
 - [x] `--questions-file` が 1 件の失敗で全出力を失う問題を修正（per-question/mode で報告して続行、成功分を出してから exit 1）。docs とテストを追加
 
 - [x] README クイックスタートを逐語実行して正常動作を確認。docs の記述 2 件（`summary` が空・text の degraded 行）を実装に合わせて修正／実装を追加

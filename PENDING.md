@@ -2248,3 +2248,33 @@ $ # keyword,dense / 埋め込みサーバ停止中
 docs の `--questions-file` の行に挙動を明記し、CLI テスト
 `questions_file_keeps_partial_output_on_mode_failure` を追加（Qdrant 不在で全件失敗する
 ケースでも、クラッシュせず 1 で終わり理由が出ることを確認）。
+
+### 環境変数がテストに漏れて落ちる（サイクル 105）
+
+`source .env` した状態で `cargo test` すると `ingest_dry_run_does_not_require_existing_collection`
+が落ちた。原因は 2 つ:
+
+1. **`RAG_INGEST_PRUNE=0` が漏れていた** — dry-run は prune 有効時だけコレクション一覧を取りに行くため、
+   prune 無効だと Qdrant 不在でも成功する（テストの前提が崩れる）。
+2. **既定ポート 8090 で本物の llama-server が動いていた** — テストは「埋め込み先が無い」前提だったが、
+   実際は埋め込みが成功していた。
+
+対策:
+
+- `tests/cli.rs` に `bin_command()` を追加し、設定系の環境変数（`RAG_*` / `QDRANT_URL` /
+  `LLAMA_*` / `CHUNK_*` / `OPENCODE_*` など 27 個）を明示的に落としてから実行（62 箇所を置換）
+- 埋め込み先を前提にするテストは `LLAMA_SERVER_URL=http://127.0.0.1:9` を明示
+
+**やらかし**: `Command::new(bin())` の一括置換がヘルパ自身にも当たり、`bin_command()` が
+自分を呼ぶ無限再帰になって CLI テストが `stack overflow` で SIGABRT した。ヘルパ内だけ戻して解決。
+
+`source .env` 後でも `267 / 46 / 53` すべて成功することを確認。
+
+### `ingest --dry-run` の時間見積りが 54 倍ずれていた（サイクル 105）
+
+41,311 チャンクで `est_time~775s`（300ms/バッチ仮定）と表示されるが、実測は **14.3 秒**。
+ローカルの llama-server やスタブでは 1 バッチ数 ms なので、単一値の見積りは「そんなにかかるのか」と
+誤解させる。
+
+`est_time~52s..775s (assumes 20-300ms/batch; local llama-server is fast, cloud is slow.
+not a measurement)` と**幅**で示すようにした（下限 20ms、上限 300ms）。

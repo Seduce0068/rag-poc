@@ -23,16 +23,56 @@ fn temp_dir(name: &str) -> PathBuf {
     path
 }
 
+/// 設定に影響する環境変数を落とした `Command` を作る。
+///
+/// テストは CI でも手元でも同じ結果になるべきだが、`source .env` した状態で
+/// `cargo test` すると RAG_* が漏れて期待と変わる（実際に `RAG_INGEST_PRUNE=0` で
+/// dry-run の出力が変わった）。設定系の変数だけ明示的に落とす。
+fn bin_command() -> Command {
+    let mut command = Command::new(bin());
+    for name in [
+        "QDRANT_URL",
+        "LLAMA_SERVER_URL",
+        "LLAMA_CHAT_URL",
+        "CHUNK_SIZE",
+        "CHUNK_OVERLAP",
+        "CHAT_MODEL",
+        "EMBED_MODEL",
+        "LLAMA_TIMEOUT",
+        "QDRANT_TIMEOUT",
+        "OPENCODE_API_KEY",
+        "OPENCODE_GO_API_KEY",
+        // opt-out フラグは「未設定＝有効」が既定なので、環境から漏れると意味が変わる。
+        "RAG_INGEST_PRUNE",
+        "RAG_INGEST_CHECKPOINT",
+        "RAG_ALLOW_EXTERNAL_CORPUS",
+        "RAG_VECTOR_SIZE",
+        "RAG_TOP_K",
+        "RAG_CHUNK_SIZE",
+        "RAG_CHUNK_OVERLAP",
+        "RAG_CORPUS_DIR",
+        "RAG_ALLOW_REMOTE_ENDPOINTS",
+        "RAG_ALLOWED_ENDPOINT_HOSTS",
+        "RAG_CLOUD_ENABLED",
+        "RAG_CLOUD_CHAT_ENABLED",
+        "RAG_PRESET",
+        "RAG_CHECKPOINT_PATH",
+    ] {
+        command.env_remove(name);
+    }
+    command
+}
+
 #[test]
 fn version_flag_does_not_fall_into_op_mode() {
-    let output = Command::new(bin()).arg("--version").output().expect("run");
+    let output = bin_command().arg("--version").output().expect("run");
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("ragcore"));
 }
 
 #[test]
 fn help_lists_every_subcommand() {
-    let output = Command::new(bin()).arg("--help").output().expect("run");
+    let output = bin_command().arg("--help").output().expect("run");
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     for sub in ["ingest", "query", "evaluate", "doctor", "init", "gen-qrels"] {
@@ -46,7 +86,7 @@ fn init_writes_env_and_refuses_overwrite() {
     let target = dir.join("out.env");
     let shown = target.to_string_lossy().to_string();
 
-    let first = Command::new(bin())
+    let first = bin_command()
         .args(["init", "--preset", "local", "--output", &shown])
         .output()
         .expect("run");
@@ -54,14 +94,14 @@ fn init_writes_env_and_refuses_overwrite() {
     let body = std::fs::read_to_string(&target).expect("env written");
     assert!(body.contains("RAG_CORPUS_DIR=corpus-subset"));
 
-    let second = Command::new(bin())
+    let second = bin_command()
         .args(["init", "--preset", "local", "--output", &shown])
         .output()
         .expect("run");
     assert!(!second.status.success());
     assert!(String::from_utf8_lossy(&second.stderr).contains("already exists"));
 
-    let forced = Command::new(bin())
+    let forced = bin_command()
         .args(["init", "--preset", "gemini", "--output", &shown, "--force"])
         .output()
         .expect("run");
@@ -82,7 +122,7 @@ fn gen_qrels_writes_valid_skeleton() {
     let out = dir.join("qrels.json");
     let shown = out.to_string_lossy().to_string();
 
-    let output = Command::new(bin())
+    let output = bin_command()
         .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
         .args([
             "gen-qrels",
@@ -118,7 +158,7 @@ fn gen_qrels_rejects_empty_corpus() {
     let corpus = dir.join("empty");
     std::fs::create_dir_all(&corpus).expect("corpus");
     let out = dir.join("qrels.json");
-    let output = Command::new(bin())
+    let output = bin_command()
         .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
         .args([
             "gen-qrels",
@@ -148,7 +188,7 @@ fn error_paths_exit_with_code_one() {
         ("unknown op", vec![], Some(r#"{"op":"nope"}"#)),
     ];
     for (name, args, stdin) in cases {
-        let mut cmd = Command::new(bin());
+        let mut cmd = bin_command();
         cmd.args(&args);
         if let Some(payload) = stdin {
             use std::io::Write as _;
@@ -185,7 +225,7 @@ fn error_paths_exit_with_code_one() {
 #[test]
 fn gen_qrels_rejects_zero_heldout_limit() {
     let dir = temp_dir("heldout-limit");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "gen-qrels",
             "--corpus-dir",
@@ -211,7 +251,7 @@ fn evaluate_rejects_qrels_without_queries() {
         r#"{"schema_version":1,"simple_queries":[],"heldout_queries":[]}"#,
     )
     .expect("qrels");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -228,7 +268,7 @@ fn evaluate_rejects_qrels_without_queries() {
 
 #[test]
 fn query_rejects_conflicting_ngram_flags() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["query", "x", "--ngram", "--no-ngram", "--no-answer"])
         .output()
         .expect("run");
@@ -250,7 +290,7 @@ fn evaluate_csv_path_is_checked_before_searching() {
     let output = dir.join("out.json");
     let missing_csv = dir.join("nodir").join("out.csv");
 
-    let bad = Command::new(bin())
+    let bad = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -292,7 +332,7 @@ fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
         vec!["--max-ndcg-drop", "1.5"],
         vec!["--repeat", "0"],
     ] {
-        let mut cmd = Command::new(bin());
+        let mut cmd = bin_command();
         cmd.args([
             "evaluate",
             "--qrels",
@@ -312,7 +352,7 @@ fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
 fn gen_qrels_auto_fill_reports_and_fills_placeholders() {
     let dir = temp_dir("auto-fill");
     let out = dir.join("qrels.json");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "gen-qrels",
             "--corpus-dir",
@@ -344,7 +384,7 @@ fn compare_rejects_thresholds_for_query_artifacts() {
         r#"{"hits":[{"id":1,"source":"a.md","score":0.5}]}"#,
     )
     .expect("artifact");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "compare",
             "--left",
@@ -370,7 +410,7 @@ fn query_input_applies_sort_to_json_output() {
         r#"{"hits":[{"id":2,"source":"b.md","score":0.1},{"id":1,"source":"a.md","score":0.9}]}"#,
     )
     .expect("artifact");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "query",
             "unused",
@@ -398,7 +438,7 @@ fn query_input_applies_sort_to_json_output() {
 fn ingest_dry_run_does_not_require_existing_collection() {
     // Qdrant が無い環境では HTTP で失敗するが、その場合も「404 で落ちる」のではなく
     // 接続エラーとして扱われることを確認する（新規コレクションの扱いの回帰防止）。
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "ingest",
             "--dry-run",
@@ -406,6 +446,9 @@ fn ingest_dry_run_does_not_require_existing_collection() {
             "cli-dry-run-missing-collection",
         ])
         .env("QDRANT_URL", "http://127.0.0.1:9")
+        // 埋め込み先も落としておく（既定ポートで llama-server が動いている環境では
+        // 埋め込みが成功してしまい、この検証の前提が崩れる）。
+        .env("LLAMA_SERVER_URL", "http://127.0.0.1:9")
         .env("RAG_COLLECTION", "cli-dry-run-missing-collection")
         .output()
         .expect("run");
@@ -434,7 +477,7 @@ fn query_filter_flags_are_accepted() {
         "--modified-before",
         "--modified-after",
     ] {
-        let output = Command::new(bin())
+        let output = bin_command()
             .args([
                 "query",
                 "x",
@@ -460,7 +503,7 @@ fn query_filter_flags_are_accepted() {
 fn ingest_accepts_skip_unreadable_and_external_corpus() {
     let dir = temp_dir("ingest-flags");
     std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "ingest",
             "--corpus-dir",
@@ -481,7 +524,7 @@ fn ingest_accepts_skip_unreadable_and_external_corpus() {
 
 #[test]
 fn ingest_rejects_invalid_scan_limits() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["ingest", "--dry-run"])
         .env("RAG_COLLECTION", "cli-scan-limits")
         .env("RAG_SCAN_MAX_FILES", "abc")
@@ -506,7 +549,7 @@ fn ingest_summary_path_is_checked_before_scanning() {
     std::fs::create_dir_all(&corpus).expect("corpus");
     std::fs::write(corpus.join("a.md"), "# A\n本文\n").expect("doc");
     let missing = dir.join("nodir").join("summary.json");
-    let out = Command::new(bin())
+    let out = bin_command()
         .args([
             "ingest",
             "--corpus-dir",
@@ -534,7 +577,7 @@ fn ingest_summary_reports_embedded_and_skipped() {
     std::fs::create_dir_all(dir.join("corpus")).expect("dir");
     std::fs::write(dir.join("corpus/a.md"), "# A\n本文\n").expect("write");
     let summary = dir.join("summary.json");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "ingest",
             "--corpus-dir",
@@ -582,7 +625,7 @@ fn output_to_missing_directory_is_explained() {
         r#"{"simple_queries":[{"id":"s1","query":"x","expected":["a"]}],"heldout_queries":[]}"#,
     )
     .expect("qrels");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -615,7 +658,7 @@ fn compare_output_keys_are_documented() {
         r##"{"summary":{"recall_rates":{"keyword":1.0},"heldout_ndcg_rates":{"keyword":0.5}},"results":[]}"##,
     )
     .expect("artifact");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "compare",
             "--left",
@@ -689,7 +732,7 @@ fn compare_reports_no_hit_differences_explicitly() {
         r#"{"hits":[{"id":1,"source":"a.md","score":0.5},{"id":2,"source":"b.md","score":0.4}]}"#,
     )
     .expect("write");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "compare",
             "--left",
@@ -712,7 +755,7 @@ fn ingest_dry_run_prints_skip_summary() {
     std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
     let collection = format!("cli-dry-skip-{}", std::process::id());
     // 1 回目: コレクションが無いので skipped=0
-    let first = Command::new(bin())
+    let first = bin_command()
         .args([
             "ingest",
             "--corpus-dir",
@@ -756,7 +799,7 @@ fn evaluate_baseline_warns_when_conditions_differ() {
         r#"{"qrels_label":"other.json","collection":"c","results":[]}"#,
     )
     .expect("baseline");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -786,7 +829,7 @@ fn evaluate_baseline_warns_when_conditions_differ() {
 fn truncated_scan_warns_on_stderr() {
     // Qdrant に繋がらないのでこの経路では警告は出ないが、メッセージ体系（環境変数名）が
     // 変わっていないことを固定する。実走査の切り捨ては e2e と大規模コレクションで確認する。
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "query",
             "x",
@@ -814,7 +857,7 @@ fn init_message_matches_preset_needs() {
     let dir = temp_dir("init-message");
     std::fs::create_dir_all(&dir).expect("dir");
     let local = dir.join("local.env");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "init",
             "--preset",
@@ -830,7 +873,7 @@ fn init_message_matches_preset_needs() {
     assert!(stdout.contains("no API key required"), "local: {stdout}");
 
     let cloud = dir.join("cloud.env");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "init",
             "--preset",
@@ -850,7 +893,7 @@ fn init_message_matches_preset_needs() {
 /// 増減したら reference も更新すること。Qdrant が不要な範囲だけを対象にする。
 #[test]
 fn output_json_keys_are_documented() {
-    let config = Command::new(bin())
+    let config = bin_command()
         .args(["config", "--format", "json"])
         .env("OPENCODE_GO_API_KEY", "sk-test-not-a-real-key")
         .output()
@@ -901,7 +944,7 @@ fn output_json_keys_are_documented() {
 fn config_json_reports_effective_settings_without_secrets() {
     // config は「実際に効いている値」を見せる場所なので、キーの存在だけでなく
     // 既定値と型まで確認する（既定の配線が崩れると切り分けが効かなくなる）。
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["config", "--format", "json"])
         .env("OPENCODE_GO_API_KEY", "sk-do-not-leak-123456")
         .output()
@@ -962,7 +1005,7 @@ fn config_json_reports_effective_settings_without_secrets() {
 
 #[test]
 fn fatal_errors_include_code_and_retryable() {
-    let output = Command::new(bin()).args(["query"]).output().expect("run");
+    let output = bin_command().args(["query"]).output().expect("run");
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let parsed: serde_json::Value = serde_json::from_str(stderr.trim()).expect("json error");
@@ -985,7 +1028,7 @@ fn fatal_errors_include_code_and_retryable() {
 
 #[test]
 fn config_rejects_unknown_format() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["config", "--format", "yaml"])
         .output()
         .expect("run");
@@ -1010,7 +1053,7 @@ fn compare_prints_deltas_and_gates_regressions() {
     .expect("worse");
 
     // 改善方向なら exit 0。
-    let ok = Command::new(bin())
+    let ok = bin_command()
         .args([
             "compare",
             "--left",
@@ -1023,7 +1066,7 @@ fn compare_prints_deltas_and_gates_regressions() {
     assert_eq!(ok.status.code(), Some(0));
 
     // 悪化方向は閾値超過で exit 1。
-    let regressed = Command::new(bin())
+    let regressed = bin_command()
         .args([
             "compare",
             "--left",
@@ -1041,7 +1084,7 @@ fn compare_prints_deltas_and_gates_regressions() {
 
 #[test]
 fn stats_reports_unreachable_qdrant() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["stats"])
         .env("QDRANT_URL", "http://127.0.0.1:9")
         .output()
@@ -1053,7 +1096,7 @@ fn stats_reports_unreachable_qdrant() {
 
 #[test]
 fn doctor_reports_config_error_as_a_check() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["doctor", "--format", "text"])
         .env("RAG_VECTOR_SIZE", "abc")
         .output()
@@ -1073,7 +1116,7 @@ fn evaluate_mode_filter_rejects_unknown_mode() {
         r#"{"simple_queries":[{"query":"q","expected":["a"]}],"heldout_queries":[]}"#,
     )
     .expect("qrels");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -1099,7 +1142,7 @@ fn evaluate_rejects_placeholder_qrels() {
         r#"{"simple_queries":[{"query":"<FILL_QUERY>","expected":["<FILL_TERM>"]}],"heldout_queries":[]}"#,
     )
     .expect("qrels");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -1118,7 +1161,7 @@ fn evaluate_rejects_placeholder_qrels() {
 
 #[test]
 fn query_requires_question_only_for_plain_search() {
-    let output = Command::new(bin()).args(["query"]).output().expect("run");
+    let output = bin_command().args(["query"]).output().expect("run");
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("question is required"));
 }
@@ -1149,7 +1192,7 @@ fn query_input_filter_boundaries_are_inclusive() {
         all.push(saved.to_string_lossy().into());
         all.extend(args.iter().map(|s| s.to_string()));
         all.extend(["--format".to_string(), "json".to_string()]);
-        let out = Command::new(bin()).args(&all).output().expect("run");
+        let out = bin_command().args(&all).output().expect("run");
         assert_eq!(
             out.status.code(),
             Some(0),
@@ -1194,7 +1237,7 @@ fn query_input_filter_boundaries_are_inclusive() {
 
 #[test]
 fn query_rejects_out_of_range_top_k() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["query", "x", "--top-k", "0"])
         .output()
         .expect("run");
@@ -1204,7 +1247,7 @@ fn query_rejects_out_of_range_top_k() {
 
 #[test]
 fn query_rejects_conflicting_json_and_format() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["query", "x", "--json", "--format", "csv"])
         .output()
         .expect("run");
@@ -1219,7 +1262,7 @@ fn query_rejects_input_with_questions_file() {
     std::fs::write(&artifact, r#"{"hits":[]}"#).expect("artifact");
     let questions = dir.join("q.txt");
     std::fs::write(&questions, "one\n").expect("questions");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "query",
             "x",
@@ -1249,7 +1292,7 @@ fn questions_file_output_is_jsonl_only() {
     for extra in [vec!["--format", "json"], vec!["--json"]] {
         let mut args = vec!["query", "x", "--questions-file", questions_arg.as_str()];
         args.extend(extra.iter().copied());
-        let output = Command::new(bin()).args(&args).output().expect("run");
+        let output = bin_command().args(&args).output().expect("run");
         assert_eq!(output.status.code(), Some(1), "args: {args:?}");
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("JSONL"),
@@ -1266,7 +1309,7 @@ fn questions_file_keeps_partial_output_on_mode_failure() {
     std::fs::create_dir_all(&dir).expect("dir");
     let questions = dir.join("questions.txt");
     std::fs::write(&questions, "q1\nq2\n").expect("questions");
-    let out = Command::new(bin())
+    let out = bin_command()
         .args([
             "query",
             "--questions-file",
@@ -1296,7 +1339,7 @@ fn questions_file_runs_without_format_flag() {
     std::fs::create_dir_all(&dir).expect("dir");
     let questions = dir.join("q.txt");
     std::fs::write(&questions, "one\n").expect("questions");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "query",
             "--questions-file",
@@ -1319,7 +1362,7 @@ fn doctor_output_writes_report() {
     let dir = temp_dir("doctor-output");
     std::fs::create_dir_all(&dir).expect("dir");
     let report = dir.join("doctor.json");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "doctor",
             "--format",
@@ -1337,7 +1380,7 @@ fn doctor_output_writes_report() {
     assert_eq!(output.status.code(), Some(1));
 
     // 2 回目は上書き警告が出る。
-    let again = Command::new(bin())
+    let again = bin_command()
         .args([
             "doctor",
             "--format",
@@ -1358,7 +1401,7 @@ fn doctor_output_writes_report() {
 
 #[test]
 fn doctor_rejects_unknown_format() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["doctor", "--format", "xml"])
         .output()
         .expect("run");
@@ -1433,7 +1476,7 @@ fn all_output_flags_reject_missing_parent_directories() {
         ),
     ];
     for (command, args) in cases {
-        let out = Command::new(bin())
+        let out = bin_command()
             .arg(command)
             .args(&args)
             .env("QDRANT_URL", "http://127.0.0.1:9")
@@ -1461,7 +1504,7 @@ fn doctor_skips_qrels_sources_when_qrels_is_invalid() {
         r#"{"simple_queries":[{"id":"s1","query":"<FILL_QUERY>","expected":["a"]}],"heldout_queries":[]}"#,
     )
     .expect("qrels");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "doctor",
             "--qrels",
@@ -1493,7 +1536,7 @@ fn doctor_reports_invalid_qrels() {
     let dir = temp_dir("doctor-qrels");
     let qrels = dir.join("qrels.json");
     std::fs::write(&qrels, r#"{"simple_queries":[]}"#).expect("qrels");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "doctor",
             "--qrels",
@@ -1514,7 +1557,7 @@ fn doctor_reports_invalid_qrels() {
 fn gen_qrels_refuses_overwrite_without_force() {
     let dir = temp_dir("genqrels-force");
     let out = dir.join("qrels.json");
-    let first = Command::new(bin())
+    let first = bin_command()
         .args([
             "gen-qrels",
             "--corpus-dir",
@@ -1525,7 +1568,7 @@ fn gen_qrels_refuses_overwrite_without_force() {
         .output()
         .expect("first");
     assert_eq!(first.status.code(), Some(0));
-    let second = Command::new(bin())
+    let second = bin_command()
         .args([
             "gen-qrels",
             "--corpus-dir",
@@ -1536,7 +1579,7 @@ fn gen_qrels_refuses_overwrite_without_force() {
         .output()
         .expect("second");
     assert_eq!(second.status.code(), Some(1), "must refuse overwrite");
-    let forced = Command::new(bin())
+    let forced = bin_command()
         .args([
             "gen-qrels",
             "--corpus-dir",
@@ -1553,7 +1596,7 @@ fn gen_qrels_refuses_overwrite_without_force() {
 
 #[test]
 fn query_rejects_unknown_format() {
-    let output = Command::new(bin())
+    let output = bin_command()
         .args(["query", "hello", "--format", "xml"])
         .output()
         .expect("run");
@@ -1574,7 +1617,7 @@ fn evaluate_rejects_same_baseline_and_output() {
     .expect("qrels");
     let out = dir.join("results.json");
     let shown = out.to_string_lossy().to_string();
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "evaluate",
             "--qrels",
@@ -1606,7 +1649,7 @@ fn query_output_keys_are_documented() {
             "llm_score":null,"reranked_by_llm":false}],"truncated":false}"##,
     )
     .expect("saved");
-    let output = Command::new(bin())
+    let output = bin_command()
         .args([
             "query",
             "--input",

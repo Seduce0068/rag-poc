@@ -724,11 +724,19 @@ fn file_type_error(count: usize) -> String {
 }
 
 /// 埋め込みコストの目安（バッチ数と概算所要時間）を返す。
-/// 時間は 1 バッチあたりの往復を 300ms と仮定した**粗い見積り**（実測ではない）。
+/// 時間は 1 バッチあたりの往復を仮定した**粗い見積り**（実測ではない）。
+///
+/// クラウド埋め込みは 1 バッチ 300ms 程度かかるが、ローカルの llama-server は数十 ms で、
+/// スタブなら数 ms のこともある（41,311 チャンクで 775s 見積りに対し実測 14.3s という例がある）。
+/// 単一値だと「そんなにかかるのか」と誤解されるため、下限と上限の幅で示す。
 fn embed_estimate(to_embed: usize) -> String {
     let batches = to_embed.div_ceil(EMBED_BATCH_SIZE);
-    let seconds = batches as f64 * 0.3;
-    format!("embed_batches={batches} est_time~{seconds:.0}s (assumes 300ms/batch)")
+    let fast = batches as f64 * 0.02;
+    let slow = batches as f64 * 0.3;
+    format!(
+        "embed_batches={batches} est_time~{fast:.0}s..{slow:.0}s \
+(assumes 20-300ms/batch; local llama-server is fast, cloud is slow. not a measurement)"
+    )
 }
 
 /// エラー表示用にコーパスからの相対パスを返す（絶対パスを出さない）。
