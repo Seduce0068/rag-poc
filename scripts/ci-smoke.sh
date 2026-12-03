@@ -89,7 +89,7 @@ bash scripts/verify-docs-surface.sh
 if command -v shellcheck >/dev/null 2>&1; then
   if shellcheck -f gcc scripts/*.sh; then
     # 検査スクリプト自身が壊れた docs を検出できるか（mutation テスト）。
-bash scripts/verify-checks.sh
+BIN="$BIN" bash scripts/verify-checks.sh
 
 echo 'ci-smoke: shellcheck ok'
   else

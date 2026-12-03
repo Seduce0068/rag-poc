@@ -1821,3 +1821,21 @@ $ bash scripts/verify-checks.sh
 
 作る過程で shellcheck の SC2016（シェル展開しない文字列）が 2 件出たので、バッククォートを
 含む行はヒアドキュメントに変えて 0 件に保っている。
+
+### CI だけ落ちた（3 回目）: release バイナリ前提（サイクル 86 の追補）
+
+`verify-checks.sh` を CI に組み込んだら `gates` が落ちた。
+
+```text
+[NG] verify-cli-docs (clean): 正常な docs なのに失敗した
+verify-checks: NG
+```
+
+原因は `verify-cli-docs.sh` の既定 `BIN` が **release** で、CI の `gates` は debug しか
+ビルドしないこと。サイクル 66・67 と**同じ罠を 3 回目**。
+
+- `verify-checks.sh` 側で debug → release の順に解決
+- `ci-smoke.sh` から `BIN="$BIN"` を明示的に渡す
+
+release バイナリを一時退避した状態（debug のみ）で 6 項目すべて ok になることを確認した。
+スクリプトからバイナリを呼ぶときは呼び出し元から受け取る、をさらに徹底する。

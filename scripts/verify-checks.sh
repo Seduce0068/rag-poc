@@ -10,6 +10,14 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 cd "$REPO_ROOT" || exit 1
 
+# verify-cli-docs が使うバイナリ。CI は debug しかビルドしないので debug → release の順に探す。
+if [ -z "${BIN:-}" ]; then
+  for candidate in "$REPO_ROOT/ragcore/target/debug/ragcore" "$REPO_ROOT/ragcore/target/release/ragcore"; do
+    if [ -x "$candidate" ]; then BIN="$candidate"; break; fi
+  done
+fi
+export BIN="${BIN:-$REPO_ROOT/ragcore/target/debug/ragcore}"
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
