@@ -1810,7 +1810,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     return Err(format!("unknown --order '{order}'; use asc | desc"));
                 }
                 let artifact = read_json_file(Path::new(path))?;
-                let hits: Vec<Value> = artifact["hits"].as_array().cloned().unwrap_or_default();
+                // `hits` が無い JSON（評価成果物など）を渡されたら、黙って空として扱わずに断る。
+                let Some(saved_hits) = artifact["hits"].as_array() else {
+                    return Err(format!(
+                        "--input expects a saved query artifact with a `hits` array; {path} has no `hits` (evaluate artifacts use `results`, and compare --left/--right read those)"
+                    ));
+                };
+                let hits: Vec<Value> = saved_hits.clone();
                 // 保存済み hits にもフィルタと top-k を適用する（黙って無視しない）。
                 let filters = HitFilters {
                     source_prefix: &source_prefix,

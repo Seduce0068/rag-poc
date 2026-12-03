@@ -2456,3 +2456,21 @@ docs の各オプション行にも記載。
 
 あわせて `--max-recall-drop` / `--max-ndcg-drop` の範囲検証（0.0〜1.0）が対称に効いていること、
 `--min-score` の型検証が clap 側で効いていることも実測で確認した。
+
+### `--input` に評価成果物を渡すと黙って素通ししていた（サイクル 116）
+
+`query --input eval.json`（`hits` を持たない評価成果物）を渡すと、エラーにならず **評価成果物を
+そのまま整形して出力**していた（`hits` が無いので空配列を挿入）。利用者は「クエリ結果を整形した」
+と誤解する。
+
+```console
+$ ragcore query --input eval.json --format json   # 修正前: exit 0・評価成果物がそのまま出る
+{"error":"--input expects a saved query artifact with a `hits` array; eval.json has no `hits`
+ (evaluate artifacts use `results`, and compare --left/--right read those)"}   # 修正後
+```
+
+エラー文には**代わりに何を使うべきか**（`compare --left/--right` は `results` を読む）も書いた。
+テスト `query_input_requires_hits_array` で固定。
+
+あわせて `--questions-file` 経路にも日付・空フィルタ・`--top-k`・`--sort` の検証が効いていること、
+`--input` 経路で `--top-k 0` がエラーになることを実測で確認した（検証の順序が分岐より前にあるため）。

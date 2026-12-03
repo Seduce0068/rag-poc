@@ -97,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `query --input` に `hits` を持たない JSON（評価成果物など）を渡すと黙って素通ししていたのを、明確なエラーにした
+
 - 空文字のメタデータフィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains`）を拒否（`--source-exclude ""` が全件除外になっていた）
 
 - `--modified-before` に日付検証が無く、ゼロ埋めでない日付が黙って無視されていたのを修正（`--modified-after` と同じ検証に統一）

@@ -1169,6 +1169,36 @@ fn query_requires_question_only_for_plain_search() {
 /// フィルタ境界の仕様を固定する（docs は「以降」「以前」「未満を捨てる」＝すべて等値を含む）。
 /// 日付フィルタは両方向とも `YYYY-MM-DD`（ゼロ埋め）を要求し、`--input` 経路でも検証する。
 /// 空文字のメタデータフィルタは拒否する（`--source-exclude ""` は全件除外になるため）。
+/// `--input` に `hits` の無い JSON（評価成果物など）を渡したら、黙って空にせず断る。
+#[test]
+fn query_input_requires_hits_array() {
+    let dir = temp_dir("input-without-hits");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let evaluate_like = dir.join("eval.json");
+    std::fs::write(
+        &evaluate_like,
+        r##"{"summary":{"recall_rates":{}},"results":[],"heldout":{"results":[]}}"##,
+    )
+    .expect("eval-like");
+    let out = bin_command()
+        .args([
+            "query",
+            "--input",
+            &evaluate_like.to_string_lossy(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("has no `hits`"),
+        "stderr should explain the mismatch: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn empty_metadata_filters_are_rejected() {
     let dir = temp_dir("empty-filters");
