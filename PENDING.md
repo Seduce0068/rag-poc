@@ -1589,3 +1589,21 @@ kill 後の points: 15168
 あわせて 41k 規模で**同時 ingest のロック**も確認: 後発は
 `another ingest seems to be running for collection 'lock_probe' (lock: …): pid=… start=… host=… started=…`
 で即座に拒否され、先行は 41,311 点で正常終了した。
+
+### 検査の有効性を全項目で確認（サイクル 76）
+
+「検査を入れたが効いていない」を 2 回経験したので、CI の検査を mutation で一通り検証した。
+
+| 検査 | 壊し方 | 結果 |
+| --- | --- | --- |
+| `verify-cli-docs.sh`（フラグ） | docs に存在しないフラグを追記 | `--ghost-flag` を検出 |
+| `verify-cli-docs.sh`（help 説明） | 引数の doc コメントを削除 | `evaluate --qrels <QRELS>` を検出 |
+| `verify-env-docs.sh` | docs だけに変数を追記 | `RAG_GHOST_VAR` を検出 |
+| `verify-docs-surface.sh` | doctor 検査名を docs で改名 | `checkpoint` を検出 |
+| `ci-smoke`（シェル例） | `export FOO=<BAR>` を追記 | 検出 |
+| `ci-smoke`（shellcheck） | 未クォート参照を追加 | SC2086 を検出 |
+| rustdoc（`-D warnings`） | 存在しない intra-doc リンクを追記 | `broken-intra-doc-links` で失敗 |
+| `verify-oracles.sh` | 出力を改ざん | `verify-metrics` / `verify-filters` が exit 1 |
+
+新たに **hits スキーマ**の検査を `e2e-local.sh` に追加した（トップレベルのキーは既に見ていたが、
+hits の 10 キーは未検査だった）。期待リストから `text` を落とすと exit 1 になることを確認。

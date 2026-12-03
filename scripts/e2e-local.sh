@@ -165,6 +165,20 @@ if [ "$expected_keys" != "$actual_keys" ]; then
     exit 1
 fi
 echo "query JSON keys match docs/reference.md"
+
+# hits のキーも docs/reference.md の「hits スキーマ」と一致するか確認する。
+expected_hit_keys="base_score final_score heading id llm_score modified reranked_by_llm score source text"
+actual_hit_keys=$("$BIN" query "セキュリティ" --mode keyword --no-answer --format jsonl 2>/dev/null \
+    | head -1 \
+    | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))')
+if [ "$expected_hit_keys" != "$actual_hit_keys" ]; then
+    echo "hit JSON keys differ from docs/reference.md" >&2
+    echo "  expected: $expected_hit_keys" >&2
+    echo "  actual:   $actual_hit_keys" >&2
+    exit 1
+fi
+echo "hit JSON keys match docs/reference.md"
+
 echo '--- query (hybrid-rerank) ---'
 "$BIN" query "セキュリティ" --mode hybrid-rerank --format json 2>/dev/null \
   | python3 -c "import sys,json;d=json.load(sys.stdin);print('hits:',len(d['hits']),'degraded:',d['degraded'],'answer:',d.get('answer'))"

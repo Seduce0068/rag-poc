@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `e2e-local.sh` で hits の JSON キーも `docs/reference.md` と突き合わせるようにした
+
 - `evaluate` の要約に失敗クエリ（最大 3 件）を表示し、改善対象が分かるようにした
 
 - `scripts/verify-all.sh`（fmt〜secrets までの検証を `set -euo pipefail` 付きで一括実行）
