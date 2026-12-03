@@ -88,12 +88,13 @@ pub fn point_id(source: &str, chunk_index: u64) -> u64 {
 const EMBED_BATCH_SIZE: usize = 16;
 const UPSERT_BATCH_SIZE: usize = 64;
 const HEADING_RE: &str = "#";
-const CHECKPOINT_VERSION: u64 = 1;
+// 2: checkpoint キーに chunk_index を含めた（同一本文のチャンクを区別する）。
+const CHECKPOINT_VERSION: u64 = 2;
 
 /// payload スキーマの版。`heading` / `modified` のような payload 項目を増やしたら
 /// ここを上げる。版が変わると既存チェックポイントは無効化され、全チャンクが
 /// 再 upsert される（古い payload のまま残るのを防ぐ）。
-const PAYLOAD_SCHEMA_VERSION: u64 = 2;
+const PAYLOAD_SCHEMA_VERSION: u64 = 3;
 
 /// Markdown 走査の既定上限（環境変数で引き上げられる）。
 const DEFAULT_SCAN_MAX_DEPTH: u32 = 16;
@@ -199,12 +200,15 @@ impl ScanPolicy {
     }
 }
 
-/// チェックポイントのキー = `source + "\0" + 本文 SHA-256 hex`。
-/// `crate::corpus_fingerprint` のハッシュ手順（長さ付き path + 本文）を
-/// 1 エントリに適用して再利用する。本文が 1 文字でも変わればキーが変わる。
-pub fn checkpoint_key(source: &str, text: &str) -> String {
+/// チェックポイントのキー = `source + "\0" + chunk_index + "\0" + 本文 SHA-256 hex`。
+///
+/// 本文だけをキーにすると、同一ファイル内に**同じ本文のチャンクが複数ある**場合に
+/// 1 つに潰れてしまう（空チャンクや定型文で起きる）。潰れた状態で中断 → 再実行すると、
+/// まだ書き込んでいない側が「書き込み済み」と誤判定されて**点が欠落する**。
+/// そのため chunk_index も含めて 1 チャンク 1 キーにする。
+pub fn checkpoint_key(source: &str, chunk_index: u64, text: &str) -> String {
     let fingerprint = crate::corpus_fingerprint(&[(source.to_string(), text.as_bytes().to_vec())]);
-    format!("{source}\0{}", fingerprint.sha256)
+    format!("{source}\0{chunk_index}\0{}", fingerprint.sha256)
 }
 
 /// チェックポイントの状態（診断用）。`read_checkpoint` の `None` を原因別に分ける。
@@ -1542,10 +1546,15 @@ fn run_with_summary_inner(
     };
     // チェックポイントに載っているチャンクか（埋め込みを省略できる）。
     let is_unchanged = |point: &Value| -> bool {
-        match (checkpoint.as_ref(), point["payload"]["source"].as_str()) {
-            (Some(keys), Some(source)) => point["payload"]["text"]
-                .as_str()
-                .is_some_and(|text| keys.contains(&checkpoint_key(source, text))),
+        match (
+            checkpoint.as_ref(),
+            point["payload"]["source"].as_str(),
+            point["payload"]["chunk_index"].as_u64(),
+            point["payload"]["text"].as_str(),
+        ) {
+            (Some(keys), Some(source), Some(index), Some(text)) => {
+                keys.contains(&checkpoint_key(source, index, text))
+            }
             _ => false,
         }
     };
@@ -1582,11 +1591,12 @@ fn run_with_summary_inner(
                         skipped_chunks += 1;
                     }
                     if collect_keys {
-                        if let (Some(source), Some(text)) = (
+                        if let (Some(source), Some(index), Some(text)) = (
                             point["payload"]["source"].as_str(),
+                            point["payload"]["chunk_index"].as_u64(),
                             point["payload"]["text"].as_str(),
                         ) {
-                            updated_keys.insert(checkpoint_key(source, text));
+                            updated_keys.insert(checkpoint_key(source, index, text));
                         }
                     }
                 }
@@ -1858,8 +1868,9 @@ fn flush_ingest_batch(
     if let Some(path) = journal {
         let keys = batch.iter().filter_map(|point| {
             let source = point["payload"]["source"].as_str()?;
+            let index = point["payload"]["chunk_index"].as_u64()?;
             let text = point["payload"]["text"].as_str()?;
-            Some(checkpoint_key(source, text))
+            Some(checkpoint_key(source, index, text))
         });
         append_journal(path, keys);
     }
@@ -2235,20 +2246,42 @@ mod tests {
         assert!(prunable_point_ids(&[], &current).is_empty());
     }
 
+    /// 同一本文のチャンクが複数あっても、再開時に取りこぼさないこと。
+    ///
+    /// キーに chunk_index を含めないと 1 つに潰れ、中断 → 再実行で「書き込み済み」と
+    /// 誤判定されて点が欠落する（空チャンクの多いファイルで実際に起きた）。
+    #[test]
+    fn duplicate_text_chunks_have_distinct_keys() {
+        let source = "docs/dense.md";
+        let keys: std::collections::HashSet<String> = (0..5)
+            .map(|index| checkpoint_key(source, index, ""))
+            .collect();
+        assert_eq!(keys.len(), 5, "同一本文 5 件は 5 キーになる");
+        // 本文が違えば当然別キー。
+        assert_ne!(
+            checkpoint_key(source, 0, "本文"),
+            checkpoint_key(source, 0, "別の本文")
+        );
+    }
+
     #[test]
     fn checkpoint_key_changes_when_body_changes() {
         let source = "docs/a.md";
-        let key = checkpoint_key(source, "本文です");
-        assert_eq!(key, checkpoint_key(source, "本文です"));
+        let key = checkpoint_key(source, 0, "本文です");
+        assert_eq!(key, checkpoint_key(source, 0, "本文です"));
         // 同一本文・別 source は別キー。
-        assert_ne!(key, checkpoint_key("docs/b.md", "本文です"));
+        assert_ne!(key, checkpoint_key("docs/b.md", 0, "本文です"));
         // 本文変更でキーが変わる（差分投入の検出条件）。
-        assert_ne!(key, checkpoint_key(source, "本文でした"));
-        // キーには source と SHA-256 hex（64 文字）が含まれる。
-        let (prefix, digest) = key.split_once('\0').unwrap();
-        assert_eq!(prefix, source);
-        assert_eq!(digest.len(), 64);
-        assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(key, checkpoint_key(source, 0, "本文でした"));
+        // キーは `source\0chunk_index\0sha256hex` の形。
+        let parts: Vec<&str> = key.split('\0').collect();
+        assert_eq!(parts.len(), 3, "key: {key}");
+        assert_eq!(parts[0], source);
+        assert_eq!(parts[1], "0");
+        assert_eq!(parts[2].len(), 64);
+        assert!(parts[2].chars().all(|c| c.is_ascii_hexdigit()));
+        // 同一本文でも chunk_index が違えば別キー（同一ファイル内の重複チャンク対策）。
+        assert_ne!(key, checkpoint_key(source, 1, "本文です"));
     }
 
     /// 壊れたチェックポイントは無視され、全件が再埋め込み対象になる（fail-open）。
@@ -2260,7 +2293,7 @@ mod tests {
         fs::write(&path, "{not valid json").unwrap();
         assert!(read_checkpoint(&path).is_none());
 
-        let key = checkpoint_key("docs/a.md", "本文です");
+        let key = checkpoint_key("docs/a.md", 0, "本文です");
         let valid = json!({
             "version": CHECKPOINT_VERSION,
             "payload_schema_version": PAYLOAD_SCHEMA_VERSION,
@@ -2269,11 +2302,11 @@ mod tests {
         fs::write(&path, valid.to_string()).unwrap();
         let done = read_checkpoint(&path).unwrap();
         assert!(
-            done.contains(&checkpoint_key("docs/a.md", "本文です")),
+            done.contains(&checkpoint_key("docs/a.md", 0, "本文です")),
             "正しいファイルなら既知キーを返す"
         );
         assert!(
-            !done.contains(&checkpoint_key("docs/a.md", "別の本文")),
+            !done.contains(&checkpoint_key("docs/a.md", 0, "別の本文")),
             "本文が変われば別キーになる"
         );
         let _ = fs::remove_dir_all(&dir);
@@ -2429,9 +2462,9 @@ mod tests {
         let dir = std::env::temp_dir().join("ragcore-checkpoint-atomic-test");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("nested").join(INGEST_CHECKPOINT_FILE);
-        let first: HashSet<String> = [checkpoint_key("a.md", "old")].into_iter().collect();
+        let first: HashSet<String> = [checkpoint_key("a.md", 0, "old")].into_iter().collect();
         write_checkpoint_atomic(&path, &first).unwrap();
-        let second: HashSet<String> = [checkpoint_key("a.md", "new")].into_iter().collect();
+        let second: HashSet<String> = [checkpoint_key("a.md", 0, "new")].into_iter().collect();
         write_checkpoint_atomic(&path, &second).unwrap();
         let loaded = read_checkpoint(&path).unwrap();
         assert_eq!(loaded, second);
@@ -2458,7 +2491,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let checkpoint = dir.join("checkpoint.json");
         let keys: Vec<String> = (0..3)
-            .map(|index| checkpoint_key(&format!("doc{index}.md"), "本文"))
+            .map(|index| checkpoint_key(&format!("doc{index}.md"), 0, "本文"))
             .collect();
         // 1 件だけ追記（中断を模擬）。
         append_journal(&checkpoint, std::iter::once(keys[0].clone()));
@@ -2509,7 +2542,7 @@ mod tests {
     /// （キーのユニーク数で数えると件数がずれて誤検知する）。
     #[test]
     fn skipped_count_is_per_chunk_not_per_key() {
-        let key = checkpoint_key("docs/a.md", "同じ本文");
+        let key = checkpoint_key("docs/a.md", 0, "同じ本文");
         let mut keys = HashSet::new();
         keys.insert(key.clone());
         // 同一 (source, text) のチャンクが 2 つ → キーは 1 つ。
@@ -2520,7 +2553,7 @@ mod tests {
         let is_unchanged = |point: &Value| -> bool {
             point["payload"]["text"]
                 .as_str()
-                .is_some_and(|text| keys.contains(&checkpoint_key("docs/a.md", text)))
+                .is_some_and(|text| keys.contains(&checkpoint_key("docs/a.md", 0, text)))
         };
         let skipped = chunks.iter().filter(|point| is_unchanged(point)).count();
         assert_eq!(skipped, 2, "キーは 1 つでもスキップされるチャンクは 2 つ");
@@ -2533,7 +2566,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let checkpoint = dir.join("checkpoint.json");
-        let key = checkpoint_key("a.md", "本文");
+        let key = checkpoint_key("a.md", 0, "本文");
         // ヘッダ無し（旧形式）
         fs::write(journal_path(&checkpoint), format!("{key}\n")).unwrap();
         assert!(read_journal(&checkpoint).is_empty());

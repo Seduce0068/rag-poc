@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 中断 → 再実行で点が欠落する問題（同一ファイル内に同じ本文のチャンクがあると checkpoint キーが衝突していた）。キーに `chunk_index` を含めた（`CHECKPOINT_VERSION=2`）
+
 - 25,600 件（既定の scroll 上限）を超えるコレクションで `ingest --recreate` が必ず失敗していた問題。prune / promote は全件を読み切り、失敗時は理由を stderr に出す
 - `ingest` の進捗表示を間引き（16 チャンクごと → 5 秒 or 倍々の件数しきい値、速度つき）
 

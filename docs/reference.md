@@ -850,11 +850,19 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 | 状態 | 意味 | 復旧 |
 | --- | --- | --- |
 | checkpoint なし / `Outdated` | 未投入、または payload スキーマ版が古い | そのまま `ingest`（1 回だけ全量再投入） |
+| checkpoint のキー形式が古い | 版が違う（`version`） | 全量再投入になる（自動。壊れた扱いにはしない） |
 | checkpoint が壊れている | JSON 不正・権限なし | ファイルを削除して `ingest`（`doctor` が検出） |
 | `__staging` が残っている | `--recreate` が途中で失敗 | `ingest --recreate --yes` を再実行（成功時に staging は消える） |
 | ロックが残っている | 別の ingest が実行中、または異常終了 | ロックには PID・プロセス開始時刻・ホスト名を記録している。PID が消えている、または開始時刻が一致しない（PID 再利用）場合は次回起動時に自動で奪う。`kill -9` 後も再実行するだけで回復する |
 
 `doctor` はこれらを読み取って表示するだけで、遷移は行わない。
+
+### checkpoint のキー
+
+`source` + `chunk_index` + 本文 SHA-256 の 3 要素（`\0` 区切り）。本文だけをキーにすると、
+**同一ファイル内に同じ本文のチャンクが複数ある**場合（空チャンクや定型文）に 1 つへ潰れ、
+中断 → 再実行で書き込み済みと誤判定されて点が欠落する。キー形式を変えたので
+`CHECKPOINT_VERSION=2` より古い checkpoint は全量再投入になる。
 
 ## qrels のフィールドの役割
 
