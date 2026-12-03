@@ -1295,3 +1295,27 @@ $ `invalid_response` を docs で改名 → "error_code が docs に無い: inva
 キーが未記載だったので表に追加した。あわせて `config` のキー集合（22）を CLI テスト
 `output_json_keys_are_documented` で固定し、増減時に docs 更新を促すようにした
 （秘密値の非混入も同じテストで確認）。
+
+### スクリプト 12 本を shellcheck で点検（サイクル 64）
+
+`scripts/*.sh` は 12 本に増えており、CI の主要なゲートになっている。`shellcheck` で点検したところ
+**指摘は 1 件だけ**だった。
+
+```text
+scripts/release-check.sh:18:1: warning: Use 'cd ... || exit' or 'cd ... || return' in case cd fails. [SC2164]
+```
+
+`cd "$REPO_ROOT" || ng "cannot enter $REPO_ROOT"` に直して 0 件に。`ci-smoke.sh` から呼ぶようにし、
+未導入環境では `ci-smoke: shellcheck skipped (not installed)` で飛ばす（CI で落とさない）。
+
+検出できることの確認:
+
+```console
+$ # わざと未クォート参照を入れる
+$ shellcheck -f gcc scripts/bench-scale.sh
+scripts/bench-scale.sh:8:4: note: Double quote to prevent globbing and word splitting. [SC2086]
+$ bash scripts/ci-smoke.sh; echo $?
+1
+```
+
+これで `ci-smoke` は 7 項目（rustdoc / op モード / シェル例 / CLI フラグ / 環境変数 / 面 / shellcheck）。

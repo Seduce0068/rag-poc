@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] スクリプト 12 本を shellcheck で点検（指摘 1 件 → 0 件）。`ci-smoke` に組み込み、未導入環境ではスキップ。検出可能なことも mutation で確認
+
 - [x] `query` / `config` / `stats` / `doctor` の JSON キーを docs と突き合わせ、`stats` の `configured_vector_size` / `matches_configured` と `doctor` の `checks` が未記載だったのを追記。`config` のキー集合 22 件を CLI テストで固定
 
 - [x] `evaluate` 成果物のスキーマ（トップレベル 21 キー・行 12 キー・heldout 行差分）を reference に追加し、`artifact_key_set_is_documented` でキー集合を固定。キー変更時に docs 更新を強制

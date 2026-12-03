@@ -257,6 +257,12 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
 引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。
 
+## シェルスクリプトの静的検査
+
+`scripts/*.sh` は `shellcheck` で検査する（`ci-smoke.sh` から呼ぶ。未導入の環境ではスキップ）。
+現状の指摘は 0 件。`cd` の失敗を無視しない・変数をクォートする、といった基本だけでも
+CI で落ちるようにしてある。
+
 ## CLI とドキュメントのドリフト検出
 
 `bash scripts/verify-cli-docs.sh` は `ragcore --help`（と各サブコマンドの `--help`）に出るフラグと

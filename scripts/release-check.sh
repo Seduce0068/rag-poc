@@ -15,7 +15,7 @@ ng() { printf '[NG] %s\n' "$*" >&2; fail=1; }
 ok() { printf '[ok] %s\n' "$*"; }
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO_ROOT"
+cd "$REPO_ROOT" || ng "cannot enter $REPO_ROOT"
 
 # 1. 作業ツリー
 if [ -z "$(git status --porcelain)" ]; then

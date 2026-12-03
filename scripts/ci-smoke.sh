@@ -87,6 +87,18 @@ bash scripts/verify-env-docs.sh
 # docs と実装の「面」（doctor の検査名 / error_code）のドリフト検出。
 bash scripts/verify-docs-surface.sh
 
+# スクリプトの静的検査（shellcheck がある場合だけ。無い環境では黙って飛ばす）。
+if command -v shellcheck >/dev/null 2>&1; then
+  if shellcheck -f gcc scripts/*.sh; then
+    echo 'ci-smoke: shellcheck ok'
+  else
+    echo 'ci-smoke: shellcheck failed' >&2
+    exit 1
+  fi
+else
+  echo 'ci-smoke: shellcheck skipped (not installed)'
+fi
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。
