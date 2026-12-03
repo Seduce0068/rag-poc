@@ -3077,3 +3077,23 @@ verify-okf: 警告: docs/explanation.md: stale_after（2026-01-01T00:00:00+09:00
 - 回帰あり（summary を 1.0 に細工した baseline）→ `evaluate` exit 1 / `compare` exit 1
 - テスト `baseline_gate_and_compare_agree_on_same_artifacts` で両経路の一致を固定
 - 回帰ゲートの失敗は `error_code: validation`（利用者が直すか閾値を緩める）に分類
+
+### 走査上限の定数が qdrant と doctor で二重定義されていた（サイクル 151）
+
+`qdrant.rs` の `SCROLL_PAGE_SIZE = 256` / `MAX_SCROLL_PAGES = 100` と、`doctor.rs` の
+`keyword_scan_limit()` が**同じ値を別々に持っていた**（doctor は env を独自に parse し、
+`pages * 256` を計算）。ページサイズや既定値を片方だけ変えると、`doctor` の「走査上限 25,600」
+表示と実際の走査件数が**黙ってずれる**。
+
+- `SCROLL_PAGE_SIZE` / `DEFAULT_SCROLL_PAGES` を `pub` にし、`scroll_page_limit()` も公開
+- `doctor` はそれらを使う（env の解釈も 1 箇所に）
+
+確認:
+
+```console
+既定          → [warn] collection: ... above the keyword scan limit 25600
+RAG_QDRANT_MAX_SCROLL_PAGES=50 → above the keyword scan limit 12800
+```
+
+案内文の `count.div_ceil(256)` も共有定数に置き換えた。`doctor.rs` にハードコードされた `256` は
+なくなった。

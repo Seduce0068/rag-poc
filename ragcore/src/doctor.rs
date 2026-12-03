@@ -545,7 +545,9 @@ pub fn run_checks() -> Vec<Check> {
                                             // 「above N」だと N+1 必要に読めるが、実測では N ページで足りる
                                             // （43 万 point で 1689 は成功し 1688 は打ち切られる）。
                                             "keyword/hybrid results may be incomplete. Raise RAG_QDRANT_MAX_SCROLL_PAGES to at least {} or split the collection.",
-                                            count.div_ceil(256)
+                                            count.div_ceil(
+                                                ragcore::qdrant::SCROLL_PAGE_SIZE as u64
+                                            )
                                         ),
                                     )),
                                     _ => checks.push(make_check(
@@ -872,12 +874,13 @@ pub fn parse_collections_response(value: &Value) -> Result<Vec<String>, String> 
 /// これを超えるコレクションでは keyword / hybrid の結果が不完全になり得るため、
 /// doctor で先に知らせる。
 fn keyword_scan_limit() -> u64 {
-    let pages = std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value >= 1)
-        .unwrap_or(100);
-    pages * 256
+    // ページサイズと既定値は qdrant 側の定義を共有する（二重定義すると片方の変更で
+    // 「doctor の上限表示」と実際の走査上限がずれる）。
+    let pages = match ragcore::qdrant::scroll_page_limit() {
+        Ok(pages) => pages,
+        Err(_) => ragcore::qdrant::DEFAULT_SCROLL_PAGES,
+    };
+    (pages as u64) * (ragcore::qdrant::SCROLL_PAGE_SIZE as u64)
 }
 
 /// `GET /collections/{name}` の応答から points_count と status を 1 行にまとめる。

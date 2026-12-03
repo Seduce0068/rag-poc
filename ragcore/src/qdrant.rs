@@ -21,14 +21,16 @@ use serde_json::{json, Value};
 const DEFAULT_TIMEOUT_SECS: f64 = 300.0;
 /// `Duration::from_secs_f64` のオーバーフローを避ける上限（秒）。
 const MAX_TIMEOUT_SECS: f64 = 86_400.0;
-/// scroll の 1 ページ件数。
-const SCROLL_PAGE_SIZE: usize = 256;
-/// scroll の最大ページ数。
-const MAX_SCROLL_PAGES: usize = 100;
+/// scroll の 1 ページ件数（`doctor` の走査上限表示もこの値を使う）。
+pub const SCROLL_PAGE_SIZE: usize = 256;
+/// scroll の最大ページ数の既定値（`RAG_QDRANT_MAX_SCROLL_PAGES` 未設定時）。
+pub const DEFAULT_SCROLL_PAGES: usize = 100;
+/// scroll の最大ページ数（既定値の別名。内部用途）。
+const MAX_SCROLL_PAGES: usize = DEFAULT_SCROLL_PAGES;
 const MAX_SCROLL_PAGES_LIMIT: usize = 10_000;
 
-/// scroll のページ上限。既定 100、不正値・範囲外は既定へフォールバック。
-fn scroll_page_limit() -> Result<usize, String> {
+/// scroll のページ上限（`RAG_QDRANT_MAX_SCROLL_PAGES`）。空文字は既定、不正値・範囲外はエラー。
+pub fn scroll_page_limit() -> Result<usize, String> {
     // 他の数値系 env と同じ規則: 空文字は未設定、解釈できない値・範囲外はエラー
     // （黙って既定へ落とすと「上限を上げたつもりが効いていない」事故になる）。
     match std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES") {
