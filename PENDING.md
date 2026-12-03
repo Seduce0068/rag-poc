@@ -2114,3 +2114,29 @@ code: busy | retryable: True
 この 7 キー（`attempts` / `error_code` / `message` / `mode` / `retryable` / `stage` / `type`）と
 `connection` / `retryable: true` の分類、docs への記載をテスト
 `search_error_row_matches_documented_schema` で固定した。
+
+### 複数モードで 1 つ失敗すると全体が止まっていた（サイクル 99）
+
+`--mode keyword,dense` で埋め込みサーバが落ちていると、keyword は検索できるのに**コマンド全体が
+エラー**になっていた。docs は `modes[].degraded` / `modes[].errors` を用意しており、
+「モード単位で失敗を報告する」設計と矛盾していた。
+
+修正後:
+
+```console
+$ LLAMA_SERVER_URL=http://127.0.0.1:9 ragcore query Rust --mode keyword,dense --no-answer --format json
+exit=0
+degraded: True
+  keyword hits: 10  degraded: False  errors: 0
+  dense   hits: 0   degraded: True   errors: 1
+```
+
+- 1 つでも成功すれば終了コード 0、失敗モードは `hits: []` / `degraded: true` / `errors` 1 件
+- **全モードが失敗**したときだけエラー JSON + 終了コード 1
+- `hybrid` は元々 dense 失敗を keyword へフォールバックする（`degraded: true`）ので挙動は不変
+
+docs に上記の規則を明記し、`e2e-local.sh` に検査を追加（`LLAMA_SERVER_URL` を死んだポートへ
+向けて「keyword の結果が残り、dense は degraded + errors 1 件」を確認）。
+
+なお検査を追加した直後に e2e が落ちたが、原因は**debug バイナリが古かった**こと
+（e2e は debug を使う／release だけ再ビルドしていた）。`cargo build` して再実行したら通った。

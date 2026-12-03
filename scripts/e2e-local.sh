@@ -201,6 +201,25 @@ if [ "$expected_multi_row" != "$actual_multi_row" ]; then
 fi
 echo "multi-mode JSON keys match docs/reference.md"
 
+# モード単位の失敗は全体を止めず、per-mode の errors / degraded に載る。
+if LLAMA_SERVER_URL="http://127.0.0.1:9" "$BIN" query "セキュリティ" --mode keyword,dense --no-answer --format json >"$WORK/multi.json" 2>"$WORK/multi.err"; then
+  python3 - "$WORK/multi.json" <<'CHECK'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["degraded"] is True, data["degraded"]
+by_mode = {m["mode"]: m for m in data["modes"]}
+assert by_mode["keyword"]["hits"], "keyword の結果が失われている"
+assert by_mode["dense"]["degraded"] is True
+assert len(by_mode["dense"]["errors"]) == 1
+print("multi-mode partial failure is reported per mode")
+CHECK
+else
+  echo "multi-mode partial failure run failed" >&2
+  cat "$WORK/multi.err" >&2
+  exit 1
+fi
+
+
 
 echo '--- query (hybrid-rerank) ---'
 "$BIN" query "セキュリティ" --mode hybrid-rerank --format json 2>/dev/null \

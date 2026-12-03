@@ -828,9 +828,30 @@ fn run_multi_mode(
     let mut sections = Vec::new();
     let mut first_hits: Option<Vec<Value>> = None;
     let mut any_degraded = false;
+    // モード単位の失敗は握りつぶさず per-mode の errors / degraded に載せる
+    // （1 つのモードが使えなくても、他のモードの結果は返す）。
+    let mut failures: Vec<String> = Vec::new();
+    let mut succeeded = 0usize;
     for mode in modes {
         // フィルタがあるときは候補を多めに取り、フィルタ後に top_k へ絞る。
-        let result = ragcore::query::search(config, question, mode, filters.candidate_k(k))?;
+        let result = match ragcore::query::search(config, question, mode, filters.candidate_k(k)) {
+            Ok(result) => result,
+            Err(error) => {
+                let masked = ragcore::cloud::mask_error_message(&error);
+                failures.push(masked.clone());
+                any_degraded = true;
+                sections.push(serde_json::json!({
+                    "mode": mode,
+                    "hits": Vec::<Value>::new(),
+                    "errors": [ragcore::query::SearchError::new(mode, mode, &masked)],
+                    "degraded": true,
+                    "truncated": false,
+                    "usage": Value::Null,
+                }));
+                continue;
+            }
+        };
+        succeeded += 1;
         warn_truncated(mode, result.truncated);
         any_degraded |= result.degraded;
         let before = result.hits.clone();
@@ -925,6 +946,13 @@ fn run_multi_mode(
             }
             if let Some(error) = &answer_error {
                 outln!(out, "\n> answer_error: {error}");
+            }
+            if succeeded == 0 {
+                // どのモードも検索できなかった＝コマンドとしては失敗。
+                return Err(failures
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| "all modes failed".to_string()));
             }
             if any_degraded {
                 outln!(

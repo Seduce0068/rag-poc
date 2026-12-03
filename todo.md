@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 複数モードで 1 つ失敗すると全体がエラーになっていたのを修正（per-mode の degraded/errors に載せ、他モードの結果は返す。全失敗時のみ exit 1）。docs 追記と e2e 検査を追加
+
 - [x] `errors[]` の 7 キー・分類（connection/retryable）・マスク・docs 記載をテストで固定。degraded 時の実出力も docs どおりであることを実測
 
 - [x] 主要エラー経路を総点検し、`unknown` に落ちていた 3 件（JSON 不正・不明 op・日本語の次元不一致）を validation に分類。日本語メッセージが分類パターンから漏れる問題も解消

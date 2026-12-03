@@ -168,6 +168,11 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 ```
 
 `modes[]` のキーは `mode` / `hits` / `errors`（配列）/ `degraded` / `truncated` / `usage`。
+
+**モード単位の失敗**は全体を止めない: 1 つのモードが失敗しても他が成功すれば終了コード 0 で、
+失敗したモードは `hits: []` / `degraded: true` / `errors` に 1 件、トップレベル `degraded` が true になる
+（`--mode keyword,dense` で埋め込みサーバが落ちている場合など）。**全モードが失敗**したときだけ
+エラー JSON と終了コード 1 を返す。
 トップレベルは 7 キーで、`any_truncated` は各モードの `truncated` の OR、`degraded` も同様。
 `meta` は `collection` / `modes` / `tool` / `version` の 4 キー。
 各 `modes[].hits` は単一モードと同じ hit 形式（`score` / `source` / `text` ほか）。
