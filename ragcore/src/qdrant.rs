@@ -195,14 +195,39 @@ impl QdrantClient {
         self.scroll_all_with_vectors_flag(with_vector)
     }
 
+    /// 内部の保守処理（prune / promote）向け: 終端まで読み切る。
+    ///
+    /// 検索と違い「全件揃わないと危険」な用途なので、既定のページ上限を課さない
+    /// （空ページまたは offset 終端で自然に止まる）。
+    pub fn scroll_all_unbounded(&self) -> Result<ScrollResult, String> {
+        self.scroll_with_pages(false, MAX_SCROLL_PAGES_LIMIT)
+    }
+
+    /// 全 point を取得する。`min_pages` を指定すると、既定の上限より大きいページ数まで読む。
+    ///
+    /// 昇格（`--recreate`）は全件揃わないと fail-close するため、件数から必要なページ数を
+    /// 見積もって渡す。検索は既定の上限（環境変数で調整）のまま。
+    pub fn scroll_all_with_vector_pages(
+        &self,
+        with_vector: bool,
+        min_pages: usize,
+    ) -> Result<ScrollResult, String> {
+        let pages = scroll_page_limit().max(min_pages.clamp(1, MAX_SCROLL_PAGES_LIMIT));
+        self.scroll_with_pages(with_vector, pages)
+    }
+
     /// scroll API をページングして全 point を返す（フラグ別名）。
     pub fn scroll_all_with_vectors_flag(&self, with_vector: bool) -> Result<ScrollResult, String> {
+        self.scroll_with_pages(with_vector, scroll_page_limit())
+    }
+
+    fn scroll_with_pages(&self, with_vector: bool, pages: usize) -> Result<ScrollResult, String> {
         let url = format!("{}/points/scroll", self.collection_url());
         let mut offset: Option<Value> = None;
         let mut points = Vec::new();
         // ループ最後の offset 状態だけが truncated 判定に使う値。
         let mut final_offset: Option<Value> = None;
-        for _ in 0..scroll_page_limit() {
+        for _ in 0..pages {
             let body = scroll_body_with_vector(offset.as_ref(), with_vector);
             let data = self
                 .send(Method::POST, &url, Some(&body), "points scroll")?

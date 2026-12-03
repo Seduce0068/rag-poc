@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 25,600 件（既定の scroll 上限）を超えるコレクションで `ingest --recreate` が必ず失敗していた問題。prune / promote は全件を読み切り、失敗時は理由を stderr に出す
+- `ingest` の進捗表示を間引き（16 チャンクごと → 5 秒 or 倍々の件数しきい値、速度つき）
+
 - `ci-smoke.sh` が release バイナリ前提で `verify-cli-docs.sh` をスキップしており、CI（debug のみ）で CLI/ドキュメントのドリフト検査が一度も走っていなかったのを修正
 
 - 独立検証スクリプト（`verify-metrics.py` / `verify-filters.py`）が実際に不一致を検出することを mutation で確認（docs に手順を追加）

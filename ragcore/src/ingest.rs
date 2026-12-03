@@ -385,10 +385,10 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
     // 前回失敗の残骸を消してから作り直す（元コレクションには触れない）。
     staging
         .delete_collection()
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+        .map_err(|error| promote_failure_with(PromoteStage::CleanupStaging, &error))?;
     staging
         .create_collection(vector_size)
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+        .map_err(|error| promote_failure_with(PromoteStage::CreateStaging, &error))?;
 
     // 埋め込みながら staging へ入れる。全ベクトルをメモリに溜めると
     // 数十万チャンク・2048 次元で数 GB になるため、バッチごとに捨てる。
@@ -407,9 +407,13 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         for point in chunks {
             batch.push(point);
             if batch.len() >= EMBED_BATCH_SIZE {
-                if embed_points(embedder, config, &mut batch).is_err()
-                    || staging.upsert(&batch).is_err()
-                {
+                if let Err(error) = embed_points(embedder, config, &mut batch) {
+                    eprintln!("[ingest] staging embed failed: {error}");
+                    staging_upserted = false;
+                    break 'outer;
+                }
+                if let Err(error) = staging.upsert(&batch) {
+                    eprintln!("[ingest] staging upsert failed: {error}");
                     staging_upserted = false;
                     break 'outer;
                 }
@@ -419,9 +423,13 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
             }
         }
         if !batch.is_empty() {
-            if embed_points(embedder, config, &mut batch).is_err()
-                || staging.upsert(&batch).is_err()
-            {
+            if let Err(error) = embed_points(embedder, config, &mut batch) {
+                eprintln!("[ingest] staging embed failed: {error}");
+                staging_upserted = false;
+                break;
+            }
+            if let Err(error) = staging.upsert(&batch) {
+                eprintln!("[ingest] staging upsert failed: {error}");
                 staging_upserted = false;
                 break;
             }
@@ -434,9 +442,12 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         return Err(promote_failure(PromoteStage::PromoteUpsert));
     }
 
+    // 全件を読み切る必要があるので、件数からページ数を見積もる
+    // （既定の 100 ページ = 25,600 件で打ち切られると大きなコーパスで必ず失敗する）。
+    let needed_pages = total.div_ceil(256) + 8;
     let scrolled = staging
-        .scroll_all_with_vector(true)
-        .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
+        .scroll_all_with_vector_pages(true, needed_pages)
+        .map_err(|error| promote_failure_with(PromoteStage::PromoteUpsert, &error))?;
     // ページ上限で打ち切られた場合は全件揃っていないので昇格しない。
     let scroll_complete = !scrolled.truncated;
     // 保存されたベクトルの次元・有限性・件数を検証する（メモリ上のベクトルは使わない）。
@@ -444,6 +455,12 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
     let count_matched = scrolled.points.len() == total;
     let vectors_matched = stored_vectors_ok && count_matched;
     if !may_delete_original(staging_upserted, scroll_complete, vectors_matched) {
+        // どの条件で止めたのかを出す（件数・打ち切り・ベクトル検証）。
+        eprintln!(
+            "[ingest] promote aborted: upserted={staging_upserted} scroll_complete={scroll_complete} \
+vectors_ok={stored_vectors_ok} count_matched={count_matched} (expected={total}, got={})",
+            scrolled.points.len()
+        );
         return Err(promote_failure(PromoteStage::PromoteUpsert));
     }
     // staging から読み戻した point（payload + vector）をそのまま昇格に使う。
@@ -471,11 +488,16 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         .filter_map(|point| point.get("id").and_then(Value::as_u64))
         .collect();
     let original_scrolled = original
-        .scroll_all()
-        .map_err(|_| promote_failure(PromoteStage::PruneObsolete))?;
+        .scroll_all_unbounded()
+        .map_err(|error| promote_failure_with(PromoteStage::PruneObsolete, &error))?;
     // 元コレクションの列挙が打ち切られていると古い point を取り残すため、
     // 削除を実行せず staging を残して失敗させる（安全側に倒す）。
     if original_scrolled.truncated {
+        // 上限まで読んでも終端に届かない異常事態。削除はしない。
+        eprintln!(
+            "[ingest] promote aborted: original listing was truncated at {} points",
+            original_scrolled.points.len()
+        );
         return Err(promote_failure(PromoteStage::PruneObsolete));
     }
     let original_ids: Vec<u64> = original_scrolled
@@ -490,9 +512,10 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
     // 削除後に元コレクションを再度 scroll し、全件取得できたことと
     // 残存 ID が昇格済み ID のサブセットであることを検証する。
     // 1 件でも昇格に含まれない ID が残ったら staging を残して Err にする。
+    // 削除後の全件確認も終端まで読む（既定の上限で打ち切られると必ず不合格になる）。
     let after_delete = original
-        .scroll_all()
-        .map_err(|_| promote_failure(PromoteStage::VerifyRemaining))?;
+        .scroll_all_unbounded()
+        .map_err(|error| promote_failure_with(PromoteStage::VerifyRemaining, &error))?;
     // 数値 ID だけでなく文字列 ID も検証対象にするため Value のまま渡す。
     let remaining_ids: Vec<&Value> = after_delete.points.iter().collect();
     // 残存が「昇格済みの部分集合」だけでは欠落を見逃すため、集合一致まで確認する。
@@ -500,6 +523,12 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         || !remaining_ids_are_subset_of(&remaining_ids, &promoted_ids)
         || remaining_ids.len() != promoted_ids.len()
     {
+        eprintln!(
+            "[ingest] promote aborted: verify_remaining truncated={} remaining={} promoted={}",
+            after_delete.truncated,
+            remaining_ids.len(),
+            promoted_ids.len()
+        );
         return Err(promote_failure(PromoteStage::VerifyRemaining));
     }
     // 昇格が完了した後にのみ staging を片付ける。
@@ -730,6 +759,7 @@ fn staging_failure_error() -> String {
 /// 昇格処理の段階名（固定列挙）。HTTP の値・URL・本文は一切含めない。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PromoteStage {
+    CreateStaging,
     PromoteUpsert,
     PruneObsolete,
     VerifyRemaining,
@@ -740,6 +770,7 @@ impl PromoteStage {
     /// ログに出す固定の段階名。
     fn name(self) -> &'static str {
         match self {
+            Self::CreateStaging => "create_staging",
             Self::PromoteUpsert => "promote_upsert",
             Self::PruneObsolete => "prune_obsolete",
             Self::VerifyRemaining => "verify_remaining",
@@ -752,6 +783,13 @@ impl PromoteStage {
 /// エラー文言は変更せず、値・URL・レスポンス本文は出力しない。
 fn promote_failure(stage: PromoteStage) -> String {
     eprintln!("[ingest] promote stage failed: {}", stage.name());
+    eprintln!("[ingest] staging が残っている可能性があるので再実行で回復できる場合があります");
+    staging_failure_error()
+}
+
+/// 失敗の理由も残す版。原因が分からないと利用者が対処できないので、stderr に詳細を出す。
+fn promote_failure_with(stage: PromoteStage, error: &str) -> String {
+    eprintln!("[ingest] promote stage failed: {}: {error}", stage.name());
     eprintln!("[ingest] staging が残っている可能性があるので再実行で回復できる場合があります");
     staging_failure_error()
 }
@@ -832,7 +870,8 @@ fn prune_stale_points(
     original: &QdrantClient,
     current_ids: &HashSet<u64>,
 ) -> Result<usize, String> {
-    let scanned = original.scroll_all()?;
+    // prune は全件の一覧が無いと「消してよいか」を判断できないので、終端まで読む。
+    let scanned = original.scroll_all_unbounded()?;
     if scanned.truncated {
         // 全体像が掴めないまま削除すると取りこぼすため、成功扱いにせず中断する。
         return Err(
@@ -1657,6 +1696,7 @@ fn run_with_summary_inner(
         let journal = checkpoint_enabled
             .then(|| checkpoint_path.expect("checkpoint path is required when enabled"));
         let mut batch: Vec<Value> = Vec::with_capacity(EMBED_BATCH_SIZE);
+        let mut progress = Progress::new();
         let mut done = 0usize;
         for path in &readable_files {
             let chunks = iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap)?;
@@ -1671,14 +1711,28 @@ fn run_with_summary_inner(
                 batch.push(point);
                 if batch.len() >= EMBED_BATCH_SIZE {
                     done += flush_ingest_batch(
-                        &mut batch, &embedder, config, &original, journal, done, to_embed,
+                        &mut batch,
+                        &embedder,
+                        config,
+                        &original,
+                        journal,
+                        done,
+                        to_embed,
+                        &mut progress,
                     )?;
                 }
             }
         }
         if !batch.is_empty() {
             done += flush_ingest_batch(
-                &mut batch, &embedder, config, &original, journal, done, to_embed,
+                &mut batch,
+                &embedder,
+                config,
+                &original,
+                journal,
+                done,
+                to_embed,
+                &mut progress,
             )?;
         }
         if done != to_embed {
@@ -1741,6 +1795,48 @@ fn run_with_summary_inner(
 /// バッチを埋め込み → upsert → ジャーナル追記まで行い、投入件数を返す。
 ///
 /// `batch` は処理後に空になる（本文を保持し続けないための契約）。
+/// 進捗行の間引き（チャンクごとに出さず、時間と件数で絞る）。
+///
+/// 16 チャンクごとに 1 行出すと 40 万チャンクで 2 万行を超え、端末も CI ログも埋まる。
+struct Progress {
+    started: std::time::Instant,
+    last_report: std::time::Instant,
+    next_count: usize,
+}
+
+impl Progress {
+    /// 次の報告までの目標件数。最初は 1,000 件、以降は倍々で粗くする。
+    const FIRST_COUNT: usize = 1_000;
+
+    fn new() -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            started: now,
+            last_report: now,
+            next_count: Self::FIRST_COUNT,
+        }
+    }
+
+    /// 報告すべきか（5 秒経過、目標件数到達、または完了時）。
+    fn should_report(&mut self, done: usize, expected: usize, force: bool) -> bool {
+        if done == expected || force {
+            return true;
+        }
+        let elapsed = self.last_report.elapsed();
+        if elapsed.as_secs_f64() >= 5.0 || done >= self.next_count {
+            self.last_report = std::time::Instant::now();
+            // 件数しきい値は倍々に伸ばす（ログの総量を対数に抑える）。
+            self.next_count = done.saturating_mul(2).max(Self::FIRST_COUNT);
+            return true;
+        }
+        false
+    }
+
+    fn elapsed_secs(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+}
+
 fn flush_ingest_batch(
     batch: &mut Vec<Value>,
     embedder: &Embedder,
@@ -1749,6 +1845,7 @@ fn flush_ingest_batch(
     journal: Option<&Path>,
     done_before: usize,
     expected: usize,
+    progress: &mut Progress,
 ) -> Result<usize, String> {
     if batch.is_empty() {
         return Ok(0);
@@ -1765,11 +1862,15 @@ fn flush_ingest_batch(
     }
     let inserted = batch.len();
     batch.clear();
-    eprintln!(
-        "[ingest] embedded+upserted {}/{}",
-        done_before + inserted,
-        expected
-    );
+    let done = done_before + inserted;
+    let finished = done >= expected;
+    if progress.should_report(done, expected, finished) {
+        eprintln!(
+            "[ingest] embedded+upserted {done}/{expected} ({:.1}s, {:.0} chunks/s)",
+            progress.elapsed_secs(),
+            done as f64 / progress.elapsed_secs().max(0.001)
+        );
+    }
     Ok(inserted)
 }
 

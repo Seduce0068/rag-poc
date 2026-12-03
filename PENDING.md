@@ -1483,3 +1483,24 @@ keyword: recall 0.333, nDCG@10 -  (miss 2/3: tokio, セキュリティ)
 
 単体テスト `evaluate_misses_lists_failed_queries` で、モード絞り込みと simple/heldout の
 両方を見ることを固定（最初は分母を 3 と書いて 4 が正しいと分かり、テストが誤りを捕まえた）。
+
+### 25,600 件を超えると `--recreate` が必ず失敗していた（サイクル 71）
+
+41,311 チャンクのコーパスで `ingest --recreate --yes` を実行すると失敗した。当初は
+`promote_upsert` としか出ず原因が分からなかった（**エラー内容を捨てていたのが最初のバグ**）。
+
+順に原因を潰した:
+
+| 段階 | 症状 | 原因 | 対応 |
+| --- | --- | --- | --- |
+| promote_upsert | 全件検証で不合格 | staging の scroll が既定 100 ページ = **25,600 件**で打ち切り | 件数から必要ページ数を見積もる `scroll_all_with_vector_pages` |
+| prune_obsolete | 元コレクションの列挙が打ち切り | 同じ上限 | 保守処理用に `scroll_all_unbounded`（終端まで読む） |
+| verify_remaining | 削除後の確認が打ち切り | 同じ上限 | 同上 |
+| 完了 | `done: 41311 points (recreated)` | — | — |
+
+検索はコスト上限が欲しいので既定のまま（`RAG_QDRANT_MAX_SCROLL_PAGES` で調整）、
+**prune / promote は全件揃わないと危険なので上限を課さない**という区別にした。
+打ち切り時は削除せず失敗する（安全側）挙動は維持し、失敗理由を stderr に出すようにした。
+
+あわせて進捗表示を間引いた: 16 チャンクごとに 1 行（41k で 2,582 行）だったのを、
+5 秒 or 倍々の件数しきい値で **7 行**に。速度（chunks/s）も出す。

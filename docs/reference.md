@@ -482,6 +482,10 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 | `query --mode keyword` | 41,311 points | 450 ms |
 | `query --mode hybrid` | 41,311 points | 432 ms |
 
+`--recreate`（staging → promote）と prune は**全件の一覧が必要**なので、この上限を課さず
+終端まで読み切る（空ページまたは offset 終端で自然に停止）。検索だけが既定の上限に従う。
+したがって 25,600 件を超えるコレクションでも `--recreate` は動く。
+
 `doctor` は点数がこの上限を超えると `warn` で知らせる（終了コードは 0 のまま。失敗ではなく
 「結果が不完全になり得る」注意）。`RAG_QDRANT_MAX_SCROLL_PAGES` を上げれば `ok` に戻る。
 
