@@ -2766,3 +2766,23 @@ suggestion: keyword/hybrid results may be incomplete.
 
 文言を `to at least 1689` に修正し、境界の実測（1688 → 打ち切り / 1689 → 完全）を
 コードコメントと docs に残した。この値は `points_count.div_ceil(256)` で計算している。
+
+### ファイル名にバッククォートがあると Markdown が壊れていた（サイクル 133）
+
+`query --format markdown` は `source` をインラインコードで描くが、名前にバッククォートが入ると
+コードスパンが途中で閉じ、後続が崩れる。
+
+```console
+修正前: 1. `weird`name.md` (score 0.9) — body     # name.md が素のテキストになる
+修正後: 1. `` weird`name.md `` (score 0.9) — body
+```
+
+`md_code()` を追加し（バッククォートを含むときだけ二重で囲み、前後に空白を入れる）、
+query の markdown 出力 2 箇所と複数モード出力 1 箇所を経由させた。テスト
+`md_code_handles_backticks` で 3 ケース固定。
+
+あわせて CSV / TSV のエスケープも実測した（カンマ・引用符・改行を含む値）:
+
+- `csv`: `"a,comma.md"` / `"line1
+line2, ""quoted"""` → Python の `csv` で 7 列として正しく読める
+- `tsv`: 改行を空白に畳んで 1 行を保つ（意図どおり）

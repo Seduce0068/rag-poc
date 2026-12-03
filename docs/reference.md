@@ -144,6 +144,9 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 `hybrid-rerank` 以外では `llm_score` は `null`、`reranked_by_llm` は `false`。
 
 `csv` / `tsv` の列は `score, base_score, llm_score, final_score, reranked_by_llm, source, text`。
+`csv` は RFC 4180 に従って引用・二重化し、`text` 内の改行はそのまま保持する（`tsv` は 1 行を保つため
+改行を空白に畳む）。`markdown` は `source` をインラインコードで描くが、名前にバッククォートが
+含まれる場合は `` `` `` で囲んで壊れないようにする。
 
 `csv` / `tsv` / `jsonl` はヒット行だけを出す形式なので、`answer` と `answer_error` を含まない。
 回答生成の成否は `text` / `json` / `markdown` で確認する。

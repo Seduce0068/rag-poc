@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] markdown 出力でバッククォート入りファイル名が壊れる問題を修正（`md_code()`、3 箇所）。CSV/TSV のエスケープも実測確認
+
 - [x] `doctor` の走査上限案内「above N」を「to at least N」に修正。43 万 point で 1688 打ち切り / 1689 完全の境界を実測し記録
 
 - [x] `evaluate` の要約に走査打ち切りの警告行を追加（43 万 point で dense 1.000 / keyword 0.000 という実例を docs に記録）

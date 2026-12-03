@@ -644,6 +644,18 @@ fn is_iso_date(value: &str) -> bool {
             .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
 }
 
+/// Markdown のインラインコードとして安全に描画する。
+///
+/// ファイル名にバッククォートが含まれると `` `a`b.md` `` のようにコードスパンが途中で閉じ、
+/// 後続のテキストが壊れる。含む場合は二重のバッククォートで囲み、前後に空白を入れる。
+fn md_code(text: &str) -> String {
+    if text.contains('`') {
+        format!("`` {text} ``")
+    } else {
+        format!("`{text}`")
+    }
+}
+
 /// 見出しに `needle` を含むか（大文字小文字を無視）。見出しが無い hit は除外する。
 fn heading_matches(hit: &Value, needle: &str) -> bool {
     hit["heading"]
@@ -908,8 +920,8 @@ fn run_multi_mode(
                     for hit in hits {
                         outln!(
                             out,
-                            "- `{}` (score {})",
-                            hit["source"].as_str().unwrap_or("-"),
+                            "- {} (score {})",
+                            md_code(hit["source"].as_str().unwrap_or("-")),
                             hit["score"]
                         );
                     }
@@ -1512,9 +1524,9 @@ fn rerender_saved(
             for (index, hit) in hits.iter().enumerate() {
                 outln!(
                     out,
-                    "{}. `{}` (score {}) — {}",
+                    "{}. {} (score {}) — {}",
                     index + 1,
-                    hit["source"].as_str().unwrap_or("-"),
+                    md_code(hit["source"].as_str().unwrap_or("-")),
                     hit["score"],
                     first_line(hit["text"].as_str().unwrap_or(""))
                 );
@@ -2555,6 +2567,14 @@ mod init_tests {
     }
 
     /// 走査打ち切りのある成果物は、要約にも警告行を出す（stdout だけ見る人向け）。
+    /// バッククォートを含むファイル名でも Markdown のコードスパンが壊れない。
+    #[test]
+    fn md_code_handles_backticks() {
+        assert_eq!(super::md_code("a.md"), "`a.md`");
+        assert_eq!(super::md_code("weird`name.md"), "`` weird`name.md ``");
+        assert_eq!(super::md_code("``"), "`` `` ``");
+    }
+
     #[test]
     fn evaluate_summary_notes_truncated_queries() {
         let artifact = json!({
