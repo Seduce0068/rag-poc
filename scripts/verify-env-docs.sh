@@ -41,8 +41,24 @@ for first, second in re.findall(
 read_vars -= OS_VARS
 
 docs = docs_path.read_text(encoding="utf-8")
-doc_vars = {v for v in re.findall(r"`([A-Z][A-Z0-9_]{2,})`", docs) if "_" in v}
+doc_vars = {
+    v for v in re.findall(r"`([A-Z][A-Z0-9_]{2,})`", docs)
+    if "_" in v and not v.endswith("_")  # 「`RAG_` つき」のような表現は変数名ではない
+}
 doc_vars -= OS_VARS
+
+# 接頭辞なしの設定変数は `RAG_` つきの別名も受け付けるので、docs にも併記が必要。
+# （認証・接続先は外部契約の名前なので対象外。）
+alias_exempt = {"OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "QDRANT_URL", "LLAMA_SERVER_URL"}
+# 別名はコード上の文字列としては現れないので、接頭辞なし変数から導いて読み取り扱いにする。
+read_vars |= {
+    f"RAG_{v}" for v in list(read_vars)
+    if not v.startswith("RAG_") and v not in alias_exempt
+}
+alias_missing = sorted(
+    f"RAG_{v}" for v in read_vars
+    if not v.startswith("RAG_") and v not in alias_exempt and f"RAG_{v}" not in doc_vars
+)
 
 unused = sorted(doc_vars - read_vars)
 undocumented = sorted(read_vars - doc_vars)
@@ -53,6 +69,12 @@ if unused:
     status = 1
 if undocumented:
     print("verify-env-docs: 実装が読むが docs に無い:", ", ".join(undocumented), file=sys.stderr)
+    status = 1
+if alias_missing:
+    print(
+        "verify-env-docs: 接頭辞なし変数の別名が docs に無い:", ", ".join(alias_missing),
+        file=sys.stderr,
+    )
     status = 1
 if status == 0:
     print(f"verify-env-docs: ok ({len(read_vars)} vars)")

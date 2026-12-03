@@ -172,7 +172,32 @@ pub fn preset_defaults(name: &str) -> Option<PresetDefaults> {
     }
 }
 
+/// `RAG_` 接頭辞なしの変数名に対する別名（`RAG_` つき）を返す。
+///
+/// 設定の大半は `RAG_` つきだが、`CHUNK_SIZE` / `CHAT_MODEL` / `EMBED_MODEL` /
+/// `LLAMA_*` / `QDRANT_TIMEOUT` だけは歴史的に接頭辞なし。利用者は他の変数と揃えて
+/// `RAG_CHAT_MODEL` のように書くため、**黙って無視されない**よう別名として受ける。
+/// プロバイダ認証（`OPENCODE_*`）は別契約なので対象外。
+fn prefixed_alias(name: &str) -> Option<String> {
+    if name.starts_with("RAG_") || name.starts_with("OPENCODE_") {
+        return None;
+    }
+    Some(format!("RAG_{name}"))
+}
+
+/// 別名（`RAG_` つき）が設定されていればその値と名前を返す。
+fn alias_value(name: &str) -> Option<(String, String)> {
+    let alias = prefixed_alias(name)?;
+    match env::var(&alias) {
+        Ok(value) if !value.trim().is_empty() => Some((alias, value)),
+        _ => None,
+    }
+}
+
 fn env_str(name: &str, default: &str) -> String {
+    if let Some((_, value)) = alias_value(name) {
+        return value.trim().to_string();
+    }
     env::var(name).unwrap_or_else(|_| default.to_string())
 }
 
@@ -188,27 +213,20 @@ fn env_opt_token(name: &str) -> Option<String> {
     }
 }
 
-/// `RAG_` 接頭辞つきの別名も受け付ける数値 env。
-///
-/// `CHUNK_SIZE` / `CHUNK_OVERLAP` だけは歴史的に接頭辞なしで、`RAG_CHUNK_SIZE` を設定しても
-/// 黙って無視されていた（他の 45 変数は `RAG_` つきなので、利用者はつい接頭辞を付ける）。
-/// 別名が設定されていればそちらを優先する。
-fn env_usize_with_alias(name: &str, alias: &str, default: usize) -> Result<usize, String> {
-    match env::var(alias) {
-        Ok(value) if !value.trim().is_empty() => env_usize(alias, default),
-        _ => env_usize(name, default),
-    }
-}
-
 fn env_usize(name: &str, default: usize) -> Result<usize, String> {
-    match env::var(name) {
+    let (name, value) = match alias_value(name) {
+        Some((alias, value)) => (alias, Some(value)),
+        None => (name.to_string(), env::var(name).ok()),
+    };
+    let name = name.as_str();
+    match value {
         // 空文字は「未設定」として既定値を使う（数値系の他の env と揃える）。
-        Ok(value) if value.trim().is_empty() => Ok(default),
-        Ok(value) => value
+        Some(value) if value.trim().is_empty() => Ok(default),
+        Some(value) => value
             .trim()
             .parse::<usize>()
             .map_err(|_| format!("{name} must be a non-negative integer")),
-        Err(_) => Ok(default),
+        None => Ok(default),
     }
 }
 
@@ -241,16 +259,21 @@ fn env_usize_opt(name: &str) -> Result<Option<usize>, String> {
 }
 
 fn env_f64(name: &str, default: f64) -> Result<f64, String> {
-    match env::var(name) {
+    let (name, value) = match alias_value(name) {
+        Some((alias, value)) => (alias, Some(value)),
+        None => (name.to_string(), env::var(name).ok()),
+    };
+    let name = name.as_str();
+    match value {
         // 空文字は未設定として扱う。
-        Ok(value) if value.trim().is_empty() => Ok(default),
-        Ok(value) => match value.trim().parse::<f64>() {
+        Some(value) if value.trim().is_empty() => Ok(default),
+        Some(value) => match value.trim().parse::<f64>() {
             Ok(number) if number.is_finite() => Ok(number),
             // 数値として読めない値は黙って既定へ落とさない（打ち間違いに気づけないため）。
             Ok(_) => Err(format!("{name} must be a finite number")),
             Err(_) => Err(format!("{name} must be a number")),
         },
-        Err(_) => Ok(default),
+        None => Ok(default),
     }
 }
 
@@ -423,8 +446,8 @@ impl Config {
             embed_model,
             chat_model: env_str("CHAT_MODEL", "qwen2.5:3b"),
             vector_size: env_usize("RAG_VECTOR_SIZE", 2048)?,
-            chunk_size: env_usize_with_alias("CHUNK_SIZE", "RAG_CHUNK_SIZE", 800)?,
-            chunk_overlap: env_usize_with_alias("CHUNK_OVERLAP", "RAG_CHUNK_OVERLAP", 100)?,
+            chunk_size: env_usize("CHUNK_SIZE", 800)?,
+            chunk_overlap: env_usize("CHUNK_OVERLAP", 100)?,
             top_k: env_usize("RAG_TOP_K", 10)?,
             question_max_chars: env_usize("RAG_QUESTION_MAX_CHARS", 2000)?,
             rerank_max_docs: env_usize("RAG_RERANK_MAX_DOCS", 5)?,
@@ -755,6 +778,10 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    /// 環境変数を書き換えるテスト同士が並列で衝突しないよう直列化する。
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     /// `init` のプレースホルダが残っていたら、認証エラーではなく設定エラーとして弾く。
     #[test]
@@ -791,11 +818,6 @@ mod tests {
             "err: {err}"
         );
     }
-
-    use std::sync::Mutex;
-
-    /// 環境変数を書き換えるテスト同士が並列で衝突しないよう直列化する。
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     use super::*;
 
@@ -1416,23 +1438,49 @@ mod tests {
             "missing name in: {err}"
         );
     }
-    /// `CHUNK_SIZE` の接頭辞なし・ありの両方を受け付け、別名を優先する。
+    /// 接頭辞なしの設定変数は `RAG_` つきの別名でも設定できる。
+    ///
+    /// 環境変数はプロセス全体で共有されるため、`config` を組み立てるテストは
+    /// `ENV_LOCK` で直列化する（並列実行で互いの値を壊すのを防ぐ）。
     #[test]
-    fn chunk_size_accepts_rag_prefixed_alias() {
-        // 既定。
-        std::env::remove_var("CHUNK_SIZE");
-        std::env::remove_var("RAG_CHUNK_SIZE");
-        assert_eq!(Config::from_env().unwrap().chunk_size, 800);
+    fn unprefixed_settings_accept_rag_alias() {
+        let _guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // 純粋関数としての別名判定。
+        assert_eq!(
+            prefixed_alias("CHAT_MODEL"),
+            Some("RAG_CHAT_MODEL".to_string())
+        );
+        assert_eq!(
+            prefixed_alias("CHUNK_SIZE"),
+            Some("RAG_CHUNK_SIZE".to_string())
+        );
+        assert_eq!(prefixed_alias("RAG_TOP_K"), None);
+        assert_eq!(prefixed_alias("OPENCODE_API_KEY"), None);
 
-        // 接頭辞なし。
-        std::env::set_var("CHUNK_SIZE", "600");
-        assert_eq!(Config::from_env().unwrap().chunk_size, 600);
+        for (plain, alias, check) in [
+            ("CHAT_MODEL", "RAG_CHAT_MODEL", "chat"),
+            ("EMBED_MODEL", "RAG_EMBED_MODEL", "embed"),
+        ] {
+            env::remove_var(plain);
+            env::set_var(alias, "777");
+            let config = Config::from_env().expect("config");
+            env::remove_var(alias);
+            match check {
+                "chat" => assert_eq!(config.chat_model, "777", "{alias}"),
+                _ => assert_eq!(config.embed_model, "777", "{alias}"),
+            }
+        }
 
-        // 別名（接頭辞あり）が優先される。
-        std::env::set_var("RAG_CHUNK_SIZE", "500");
-        assert_eq!(Config::from_env().unwrap().chunk_size, 500);
-
-        std::env::remove_var("CHUNK_SIZE");
-        std::env::remove_var("RAG_CHUNK_SIZE");
+        // 認証系は別名を持たない（外部契約の名前）。
+        env::set_var("RAG_OPENCODE_GO_API_KEY", "sk-should-be-ignored");
+        let config = Config::from_env().expect("config");
+        env::remove_var("RAG_OPENCODE_GO_API_KEY");
+        assert_ne!(
+            config.cloud.api_key.as_deref(),
+            Some("sk-should-be-ignored"),
+            "認証キーは RAG_ 別名を受け付けない"
+        );
     }
 }

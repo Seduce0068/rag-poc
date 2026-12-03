@@ -2017,3 +2017,42 @@ $ RAG_CHUNK_SIZE=600 CHUNK_SIZE=700 ragcore config | …   # 別名を優先 →
 docs の表を「`CHUNK_SIZE` / `RAG_CHUNK_SIZE`」と併記する形に更新し、`verify-env-docs.sh` が
 `env_*_with_alias("A", "B", …)` の両方の名前を検査対象にするよう修正（47 → **49 vars**）。
 テスト `chunk_size_accepts_rag_prefixed_alias` で既定・接頭辞なし・別名優先を固定。
+
+### 接頭辞なしの 7 変数すべてに `RAG_` 別名を用意（サイクル 95）
+
+サイクル 94 で `RAG_CHUNK_SIZE` だけ直したが、同じ罠は**接頭辞なしの全変数**にあった:
+
+`CHUNK_SIZE` / `CHUNK_OVERLAP` / `CHAT_MODEL` / `EMBED_MODEL` / `LLAMA_CHAT_URL` /
+`LLAMA_TIMEOUT` / `QDRANT_TIMEOUT`
+
+個別対応ではなく、共通ヘルパ `prefixed_alias()` で **`RAG_{name}` を自動的に別名として受理**する
+形にした（`env_str` / `env_usize` / `env_f64` の入口で解決、別名を優先）。認証（`OPENCODE_*`）と
+接続先（`QDRANT_URL` / `LLAMA_SERVER_URL`）は外部契約の名前なので対象外。
+
+```console
+RAG_CHAT_MODEL=rag-chat  ragcore config → chat_model=rag-chat
+RAG_EMBED_MODEL=rag-emb  ragcore config → embed_model=rag-emb
+RAG_QDRANT_TIMEOUT=42    ragcore config → qdrant_timeout_secs=42.0
+RAG_CHUNK_SIZE=600       ragcore config → chunk_size=600
+RAG_OPENCODE_GO_API_KEY=… → 認証キーには反映されない（意図どおり）
+```
+
+`verify-env-docs.sh` を拡張し、接頭辞なし変数には**別名も docs に必要**という規則を追加
+（47 → **54 vars**）。`RAG_` だけの記述（「`RAG_` つき」）を変数名と誤認しないよう除外も入れた。
+テスト `unprefixed_settings_accept_rag_alias` で 3 変数の別名反映と、認証キーが別名を受け付けない
+ことを固定。
+
+### 環境変数を触るテストが並列で競合（サイクル 95 の追補）
+
+別名のテストを追加したら、他のテストと**同時に環境変数を書き換えて**落ちた:
+
+```text
+test config::tests::unprefixed_settings_accept_rag_alias ... FAILED
+config: "RAG_INGEST_PRUNE must be one of 0/1/false/true/no/off/on"
+```
+
+環境変数はプロセス全体で共有されるため、`Config::from_env()` を組み立てるテストは並列実行で
+互いの値を壊す。`static ENV_LOCK: Mutex<()>` を置いて直列化し、サイクル 94 で追加した
+ロックなしのテスト（`chunk_size_accepts_rag_prefixed_alias`）は新しいテストと重複するので削除した。
+
+3 回連続で `263 passed` を確認。`static Mutex::new(())` は const 初期化なので `OnceLock` は不要。

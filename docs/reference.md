@@ -343,7 +343,7 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 | 環境変数 | 既定値 | 単位・備考 |
 | --- | --- | --- |
 | `LLAMA_SERVER_URL` | `http://127.0.0.1:8090` | 埋め込み用 llama-server URL |
-| `LLAMA_CHAT_URL` | 未設定時は `LLAMA_SERVER_URL` と同値 | chat / 回答生成用 llama-server URL |
+| `LLAMA_CHAT_URL`（別名 `RAG_LLAMA_CHAT_URL`） | 未設定時は `LLAMA_SERVER_URL` と同値 | chat / 回答生成用 llama-server URL |
 | `QDRANT_URL` | `http://127.0.0.1:6333` | Qdrant URL |
 | `RAG_COLLECTION` | `rag_poc_docs` | コレクション名。`__staging` で終わる名前は `--recreate` 用に予約されており拒否する |
 | `RAG_CORPUS_DIR` | `corpus-subset` | ディレクトリパス（相対パスは `RAG_REPO_ROOT` 基準）。旧既定は `passkey-gateway/docs` |
@@ -356,20 +356,30 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 
 | 環境変数 | 既定値 | 単位・備考 |
 | --- | --- | --- |
-| `EMBED_MODEL` | `qwen2.5:3b` | ローカル埋め込みモデル ID |
-| `CHAT_MODEL` | `qwen2.5:3b` | ローカル生成モデル ID |
+| `EMBED_MODEL`（別名 `RAG_EMBED_MODEL`） | `qwen2.5:3b` | ローカル埋め込みモデル ID |
+| `CHAT_MODEL`（別名 `RAG_CHAT_MODEL`） | `qwen2.5:3b` | ローカル生成モデル ID |
 | `RAG_VECTOR_SIZE` | `2048` | 次元。Ruri 系は 768 が必須 |
 | `RAG_CLOUD_EMBED_MODEL` | 空 | クラウド埋め込みモデル ID。有効時は必須 |
 | `RAG_CLOUD_MODEL` | `deepseek-v4.1-flash` | クラウド生成モデル ID |
 | `RAG_CLOUD_EMBED_DIMENSION` | 未設定 | 期待次元。明示値 > 既知モデル表 > 未解決の順。未知モデルは必須 |
 | `RAG_CLOUD_DIMENSIONS` | 未設定 | 移行期互換の複数形。単数形が未設定のときだけ読む |
 
+### 接頭辞なしの変数と別名
+
+設定の大半は `RAG_` つきだが、次の 7 つは歴史的に接頭辞なしが正:
+`CHUNK_SIZE` / `CHUNK_OVERLAP` / `CHAT_MODEL` / `EMBED_MODEL` / `LLAMA_CHAT_URL` /
+`LLAMA_TIMEOUT` / `QDRANT_TIMEOUT`。
+これらは **`RAG_` つきの別名も受け付ける**（例: `RAG_CHAT_MODEL`、`RAG_QDRANT_TIMEOUT`）ので、
+他と揃えた書き方でも設定できる。両方ある場合は接頭辞つきを優先する。
+`OPENCODE_API_KEY` / `OPENCODE_GO_API_KEY`（認証）と `QDRANT_URL` / `LLAMA_SERVER_URL`（接続先）は
+外部契約の名前なので別名を持たない。
+
 ### チャンク・評価
 
 | 環境変数 | 既定値 | 単位・備考 |
 | --- | --- | --- |
-| `CHUNK_SIZE` / `RAG_CHUNK_SIZE` | `800` | 文字。Ruri 系は 512 以下。**この 2 変数だけ接頭辞なしが正**だが、他の変数と揃えた `RAG_CHUNK_SIZE` も別名として受け付ける（両方あれば `RAG_CHUNK_SIZE` を優先） |
-| `CHUNK_OVERLAP` / `RAG_CHUNK_OVERLAP` | `100` | 文字。`CHUNK_SIZE` より小さい値が必要。別名の優先順位は上と同じ |
+| `CHUNK_SIZE` | `800` | 文字。Ruri 系は 512 以下。別名 `RAG_CHUNK_SIZE` も可 |
+| `CHUNK_OVERLAP` | `100` | 文字。`CHUNK_SIZE` より小さい値が必要。別名 `RAG_CHUNK_OVERLAP` も可 |
 | `RAG_TOP_K` | `10` | 件。上限 1000。`evaluate` は `max(RAG_TOP_K, 10)` を取得深度に使う |
 | `RAG_RERANK_MAX_DOCS` | `5` | 件。`0` も整数として許容される |
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |
@@ -385,8 +395,8 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 | `RAG_CLOUD_INPUT_TYPE_PASSAGE` | 未設定 | 埋め込み要求の `input_type`（投入文書側）。未設定ならキーを送らない |
 | `RAG_EMBED_PREFIX_QUERY` | Ruri 系は `クエリ:` の末尾に半角空白1つ、それ以外は空 | 質問への prefix |
 | `RAG_EMBED_PREFIX_PASSAGE` | Ruri 系は `文章:` の末尾に半角空白1つ、それ以外は空 | 文章への prefix |
-| `LLAMA_TIMEOUT` | `300 秒` | llama-server HTTP タイムアウト |
-| `QDRANT_TIMEOUT` | `300 秒` | Qdrant HTTP タイムアウト |
+| `LLAMA_TIMEOUT`（別名 `RAG_LLAMA_TIMEOUT`） | `300 秒` | llama-server HTTP タイムアウト |
+| `QDRANT_TIMEOUT`（別名 `RAG_QDRANT_TIMEOUT`） | `300 秒` | Qdrant HTTP タイムアウト |
 | `RAG_ANSWER_TIMEOUT` | `60 秒` | 回答生成 1 回のタイムアウト |
 
 ### Rust
