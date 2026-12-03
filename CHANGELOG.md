@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `compare` が別 qrels / 別コレクションの成果物を無警告で比較し、誤った regression を報告していた問題
+
 - heldout の `relevant_sources` が空の行があると、無警告で `nDCG 0.000` を返していたのを警告するようにした
 
 - qrels の `expected` が空の行があると、無警告で `recall 0.000` を返していたのを警告するようにした

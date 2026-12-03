@@ -903,6 +903,9 @@ ragcore compare --left q1.json --right q2.json
 ```
 
 - しきい値は評価成果物にだけ適用できます（query 成果物に付けるとエラー）
+- 左右で `qrels_label` / `collection` / `corpus_sha256` が違う場合は
+  `[warn] 比較対象の条件が揃っていません: qrels (a.json vs b.json)…` を stderr に出す。
+  別条件の指標差は意味を持たないため、警告が出た比較結果を回帰判定に使わない
 - ヒット差分が無いときは `no hit differences (N hits compared)` を出します（CSV は `# no hit differences` 行）
 - 同じ成果物を左右に渡しても「比較は成功した」と分かる出力になります
 

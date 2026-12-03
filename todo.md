@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `compare` が条件の違う成果物（別 qrels / 別コレクション / 別コーパス）を無警告で比較し誤った regression を出していたのを修正。`incomparable_reasons` で判定し stderr 警告、単体テストを追加
+
 - [x] heldout の採点入力 `relevant_sources` を実装で確認（`expected` は採点に使わない）。空だと無警告で nDCG 0.000 になる問題を修正し、行数つきで警告。docs のフィールド表に「唯一の採点入力」と明記
 
 - [x] 不正 qrels 8 パターンのメッセージを点検。`expected` が空だと無警告で `recall 0.000` になる問題を修正し、行数つきで警告。docs とテストを更新

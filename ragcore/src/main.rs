@@ -951,6 +951,37 @@ fn regression_gate(rows: &[Value], max_recall_drop: f64, max_ndcg_drop: f64) -> 
     Ok(())
 }
 
+/// 比較してよい成果物かを確かめ、違えば stderr で知らせる。
+///
+/// 別の qrels や別コーパスで測った指標を比べると、意味の無い差分（誤った regression）になる。
+fn incomparable_reasons(left: &Value, right: &Value) -> Vec<String> {
+    let mut reasons: Vec<String> = Vec::new();
+    for (field, label) in [
+        ("qrels_label", "qrels"),
+        ("collection", "collection"),
+        ("corpus_sha256", "corpus"),
+    ] {
+        let l = left[field].as_str().unwrap_or_default();
+        let r = right[field].as_str().unwrap_or_default();
+        // 片方に情報が無い場合は判定できないので黙る（古い成果物を誤って咎めない）。
+        if !l.is_empty() && !r.is_empty() && l != r {
+            reasons.push(format!("{label} ({l} vs {r})"));
+        }
+    }
+    reasons
+}
+
+/// 条件が揃っていない成果物を比較しようとしたら stderr で知らせる。
+fn warn_incomparable_artifacts(left: &Value, right: &Value) {
+    let reasons = incomparable_reasons(left, right);
+    if !reasons.is_empty() {
+        eprintln!(
+            "[warn] 比較対象の条件が揃っていません: {}。指標の差分は意味を持ちません",
+            reasons.join(", ")
+        );
+    }
+}
+
 fn run_compare(
     left_path: &str,
     right_path: &str,
@@ -979,6 +1010,7 @@ fn run_compare(
         }
         return compare_hits(&left, &right, format, output);
     }
+    warn_incomparable_artifacts(&left, &right);
     let rows = compare_artifacts(&left, &right);
     // 片側にしか無いモードは delta が n/a になる。指標比較としては不成立なので止める。
     if let Some(missing) = rows
@@ -2282,7 +2314,24 @@ fn run_rrf_fuse(value: &Value) -> Result<String, String> {
 mod init_tests {
     use serde_json::json;
 
-    use super::{fill_qrels_from_corpus, preset_env, run_fingerprint, HitFilters};
+    use super::{
+        fill_qrels_from_corpus, incomparable_reasons, preset_env, run_fingerprint, HitFilters,
+    };
+
+    /// 条件の違う成果物は「比較してよいか」の判定で弾ける。
+    #[test]
+    fn incomparable_artifacts_report_reasons() {
+        let left = json!({"qrels_label": "a.json", "collection": "c1", "corpus_sha256": "x"});
+        let right = json!({"qrels_label": "b.json", "collection": "c2", "corpus_sha256": "y"});
+        let reasons = incomparable_reasons(&left, &right);
+        assert_eq!(reasons.len(), 3, "reasons: {reasons:?}");
+        assert!(reasons[0].contains("qrels"), "reasons: {reasons:?}");
+        assert!(reasons[1].contains("collection"), "reasons: {reasons:?}");
+        assert!(reasons[2].contains("corpus"), "reasons: {reasons:?}");
+        // 同じ成果物なら空。片方に情報が無い場合も黙る（古い成果物を咎めない）。
+        assert!(incomparable_reasons(&left, &left).is_empty());
+        assert!(incomparable_reasons(&left, &json!({})).is_empty());
+    }
 
     #[test]
     fn csv_field_quotes_only_when_needed() {

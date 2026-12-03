@@ -1018,3 +1018,23 @@ keyword: recall -, nDCG@10 0.000
 
 単体テスト `heldout_without_relevant_sources_is_flagged` を追加。docs のフィールド表も
 「唯一の採点入力」と明記した。
+
+### compare が条件の違う成果物を無警告で比較していた（サイクル 51）
+
+別 qrels で評価した 2 つの成果物を `compare` に渡すと、**何も言わずに**「regression detected」を
+返していた。条件が違えば差分に意味は無く、CI では誤った失敗になる。
+
+```console
+# 修正前
+keyword: recall -1.000 (1.000 -> 0.000), nDCG@10 n/a (0.769 -> -)
+{"error":"regression detected: worst recall -1.000 (limit -0.050), ..."}
+
+# 修正後
+[warn] 比較対象の条件が揃っていません: qrels (qrels_filled4.json vs qrels_other.json)。指標の差分は意味を持ちません
+keyword: recall -1.000 (1.000 -> 0.000), nDCG@10 n/a (0.769 -> -)
+```
+
+- 判定に使うのは `qrels_label` / `collection` / `corpus_sha256`。**片方に値が無ければ黙る**
+  （古い成果物を誤って咎めない）。同一成果物・別コレクション・別コーパスの 3 通りを実測。
+- 純粋関数 `incomparable_reasons` に切り出し、単体テスト `incomparable_artifacts_report_reasons`
+  で 3 件の理由と「情報が無ければ空」を固定した。
