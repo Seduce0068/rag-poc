@@ -864,3 +864,29 @@ $ ragcore gen-qrels --corpus-dir corpus-subset --output qf.json --auto-fill
 [gen-qrels] auto-fill: filled 1 simple_queries      # simple も埋まる
 [gen-qrels] auto-fill: filled 6, left as-is 0
 ```
+
+### 実コーパス規模での性能実測（サイクル 45）
+
+release バイナリ + stub embedder（8 次元）+ ローカル Qdrant で、実コーパス規模の挙動を測った。
+結果は `docs/reference.md` の「規模と性能の実測」節に反映した。
+
+| 項目 | 条件 | 実測 |
+| --- | --- | --- |
+| 走査 | `~/references` 21,070 ファイル / 深さ 48 / `--dry-run` | 4.9 秒、最大 RSS 164 MB |
+| チャンク数 | 同上 | 432,139 |
+| 実投入 | 1,423 ファイル → 41,311 チャンク | 14.0 秒（約 2,950 チャンク/秒） |
+| 差分再投入 | 同上・変更なし | 0.70 秒（`embedded=0, skipped=41311`） |
+| `dense` | 41,311 points | 4 ms |
+| `keyword` | 41,311 points | 450 ms |
+| `hybrid` | 41,311 points | 432 ms |
+
+分かったこと:
+
+- **`keyword` は全ポイント scroll のため O(n)**。`dense` はインデックスが効いてほぼ一定。
+  41k でも 450 ms かかるので、大規模コーパスでは `hybrid` の所要時間は keyword 側が支配する。
+- 2 パス・ストリーミング投入は 432k チャンクの dry-run で **RSS 164 MB** に収まる
+  （チャンク本文を保持せず、キーと ID だけを持つ設計どおり）。
+- 深さ上限 16 は実在のツリー（`~/references`）で到達する。メッセージは
+  `Markdown 走査の上限深さに到達しました（16 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます` で
+  対処法まで示しており、そのまま `RAG_SCAN_MAX_DEPTH=48` で再実行できた。
+- `--skip-unreadable` は実コーパスで 1 件（`iso-8859-1.txt`）を警告して飛ばし、完走した。
