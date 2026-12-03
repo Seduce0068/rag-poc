@@ -1728,3 +1728,19 @@ test ingest_summary_reports_embedded_and_skipped ... FAILED
 名前を `ingest-summary-missing-dir` に変えて解決。`temp_dir()` は**プロセス ID のみ**で名前を
 分けるため、テストごとに一意な名前にする必要がある（`rustfmt` もテスト並列も通るが、
 実行順で落ちる再現しにくい失敗になる）。
+
+### 一時ディレクトリ名の衝突を構造的に防ぐ（サイクル 82）
+
+サイクル 81 でテスト同士が同じ `temp_dir("ingest-summary")` を使って落ちた。現状の重複は
+0 件だった（全 48 テストの名前を確認）が、**名前を一意にする仕組みが無い**ので再発しうる。
+
+`tests/cli.rs` の `temp_dir()` と `src/evaluate.rs` の `temp_path()` に**呼び出しごとの連番**を
+足して、同じ名前を渡しても別ディレクトリになるようにした。
+
+```rust
+static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+```
+
+検証: わざと衝突する名前へ戻して `cargo test --test cli` を実行 → **48 件すべて成功**（以前は
+既存テストが FAILED になった）。一意化が効いていることを確認して元に戻した。

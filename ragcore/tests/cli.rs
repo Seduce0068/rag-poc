@@ -10,7 +10,14 @@ fn bin() -> &'static str {
 }
 
 fn temp_dir(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("ragcore-cli-test-{}-{name}", std::process::id()));
+    // 呼び出しごとに一意にする（同じ名前を2つのテストが使うと、片方の後始末が
+    // もう片方のファイルを消してしまい、実行順で落ちる再現しにくい失敗になる）。
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!(
+        "ragcore-cli-test-{}-{name}-{unique}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).expect("temp dir");
     path

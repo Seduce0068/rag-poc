@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- テストの一時ディレクトリ名が衝突しないよう、`temp_dir()` / `temp_path()` を呼び出しごとに一意にした
+
 - `ingest --summary` の書き込みを原子的置換に統一（親ディレクトリの自動作成は維持）
 
 - `evaluate --csv` が原子的書き込み・上書き警告を欠いていたのを他の出力と統一し、CSV 先の検査を検索前に行うようにした

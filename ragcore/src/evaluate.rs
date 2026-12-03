@@ -1065,10 +1065,14 @@ mod tests {
     }
 
     fn temp_path(name: &str) -> PathBuf {
+        // 呼び出しごとに一意（同名を別テストが使い回すと後始末で衝突する）。
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "ragcore-evaluate-test-{}-{}",
+            "ragcore-evaluate-test-{}-{}-{}",
             name,
-            std::process::id()
+            std::process::id(),
+            unique
         ))
     }
 
