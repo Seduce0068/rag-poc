@@ -2211,3 +2211,21 @@ docs の比較不能条件の箇条書きも更新。
 
 なお最初のパッチは**置換文字列が一致せず無言で失敗**し、テストが `reasons: []` で落ちて気付いた。
 `str.replace` を使う編集では、置換後にファイルを読んで反映を確認する必要がある。
+
+### docs の記述 2 件が実装とずれていた（サイクル 103）
+
+README のクイックスタートを逐語実行して動作を確認したうえで、docs の記述を実装と突き合わせた。
+
+1. **`summary` は空オブジェクト**と書かれていたが、実際は `recall_rates` / `heldout_recall_rates` /
+   `heldout_ndcg_rates` / `latency_stats` / `usage` が入る（旧 Python 時代の記述が残っていた）。
+2. **text 形式の `> degraded:` 行**は docs にあったが、実装は**複数モードでしか出していなかった**。
+   単一モードの text 出力にも追加した（JSON は `errors` を持つが、既定形式は text なので
+   劣化が画面から分からないのは実害がある）。
+
+```console
+$ ragcore query Rust --mode hybrid --no-answer --format text   # 埋め込み停止中
+> degraded: some search paths failed (see errors in --format json)
+```
+
+正常時は出ないこと（`grep -c` で 0）も確認。クイックスタート（init → source → doctor →
+dry-run → ingest → query → gen-qrels → evaluate）は README の記載どおり動作した。

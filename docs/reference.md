@@ -496,7 +496,8 @@ qrels の対応は利用者が確認する。出力 JSON の `qrels_label` / `co
 
 held-out の正解は `relevant_sources` に列挙したファイル名。完全一致・相対パス
 suffix・basename で照合する。現行実装は出力時に集約平均を計算せず、各クエリの
-`recall_at` / `ndcg_at` を `heldout.results` に記録する。`summary` は空オブジェクトである。
+`recall_at` / `ndcg_at` を `heldout.results` に記録する。`summary` には集約値
+（`recall_rates` / `heldout_recall_rates` / `heldout_ndcg_rates` / `latency_stats` / `usage`）が入る。
 
 ## 公開成果物の answer 除外理由
 
@@ -958,7 +959,8 @@ ragcore evaluate --qrels qrels.json --output eval.json --mode keyword
 `hybrid` / `hybrid-rerank` は片側の検索が失敗しても、成功した側の結果を返します。
 その場合 JSON に `"degraded": true` と `errors`（`stage` / `mode` / `type` / `message` /
 `error_code` / `retryable` / `attempts`）が入ります。
-text 形式では末尾に `> degraded: some search paths failed (see errors in --format json)` を出します。
+text 形式では末尾に `> degraded: some search paths failed (see errors in --format json)` を出します
+（単一モード・複数モードのどちらでも。`markdown` / `jsonl` など他の形式では出しません）。
 
 `hits` が空でも `degraded` が true なら「該当なし」ではなく「一部経路が失敗」です。
 複数モード（`--mode a,b`）の JSON には、セクションごとの値に加えてトップレベルにも

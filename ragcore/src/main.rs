@@ -2002,6 +2002,13 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     if let Some(err) = &answer_error {
                         outln!(out,"\n> answer_error: {err}");
                     }
+                    // 一部経路の失敗も text で分かるようにする（JSON は errors を持つ）。
+                    if result.degraded {
+                        outln!(
+                            out,
+                            "\n> degraded: some search paths failed (see errors in --format json)"
+                        );
+                    }
                 }
                 other => {
                     return Err(format!(

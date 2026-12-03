@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] README クイックスタートを逐語実行して正常動作を確認。docs の記述 2 件（`summary` が空・text の degraded 行）を実装に合わせて修正／実装を追加
+
 - [x] `compare` の比較不能条件に `truncated_queries` を追加（劣化と同じく不完全な候補集合に基づく指標のため）。テストと docs を更新
 
 - [x] `compare` の比較不能条件に `degraded_queries` を追加（劣化による差分を回帰と誤判定しない）。古い成果物・同条件の劣化は咎めないことをテストで固定
