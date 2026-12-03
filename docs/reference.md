@@ -1044,8 +1044,8 @@ $ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corp
 | 変数 / フラグ | 既定 | 意味 |
 | --- | --- | --- |
 | `--allow-external-corpus` / `RAG_ALLOW_EXTERNAL_CORPUS=1` | 無効 | リポジトリ外のコーパスを許可する |
-| `RAG_SCAN_MAX_FILES` | `10000` | 走査するファイル数の上限（1〜200000） |
-| `RAG_SCAN_MAX_DEPTH` | `16` | 走査する深さの上限（1〜64） |
+| `RAG_SCAN_MAX_FILES` | `10000` | 走査するファイル数の上限（1〜200000）。上限到達時のエラーにも最大値を併記する |
+| `RAG_SCAN_MAX_DEPTH` | `16` | 走査する深さの上限（1〜64）。上限到達時のエラーにも最大値を併記する |
 | `RAG_SCAN_EXCLUDE` | なし | 追加で除外するディレクトリ名（カンマ区切り） |
 | `--checkpoint PATH` / `RAG_CHECKPOINT_PATH` | コレクション別 | チェックポイントの保存先 |
 | `--skip-unreadable` | 無効（fail-close） | 読めないファイル（非 UTF-8 等）を警告して飛ばす |

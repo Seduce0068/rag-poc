@@ -1069,13 +1069,13 @@ pub fn collect_markdown_with(root: &Path, policy: &ScanPolicy) -> Result<Vec<Pat
     // 上限到達は部分結果を返さず fail-close（走査上限 diagnostics と同契約）。
     if file_limited {
         return Err(format!(
-            "Markdown 走査の上限件数に到達しました（{} 件）: RAG_SCAN_MAX_FILES で引き上げられます",
+            "Markdown 走査の上限件数に到達しました（{} 件）: RAG_SCAN_MAX_FILES で引き上げられます（最大 {SCAN_MAX_FILES_CEILING}）",
             policy.max_files
         ));
     }
     if depth_limited {
         return Err(format!(
-            "Markdown 走査の上限深さに到達しました（{} 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます",
+            "Markdown 走査の上限深さに到達しました（{} 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます（最大 {SCAN_MAX_DEPTH_CEILING}）",
             policy.max_depth
         ));
     }
@@ -2770,7 +2770,7 @@ mod tests {
     fn scan_limit_errors_explain_how_to_raise() {
         let policy = ScanPolicy::default();
         let depth = format!(
-            "Markdown 走査の上限深さに到達しました（{} 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます",
+            "Markdown 走査の上限深さに到達しました（{} 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます（最大 {SCAN_MAX_DEPTH_CEILING}）",
             policy.max_depth
         );
         assert!(depth.contains("RAG_SCAN_MAX_DEPTH"));
