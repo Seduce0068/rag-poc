@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `evaluate` の成果物に `truncated_queries` を追加し、0 より大きい場合は stderr で警告
+
 - `ingest --summary` に `embedded` / `skipped` を追加（増分投入でどれだけ省けたかが分かる）
 
 - `config` の出力に `rerank_max_docs` / `rerank_prompt_style` / モデル名 / 各タイムアウト / `question_max_chars` を追加

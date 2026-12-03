@@ -674,7 +674,7 @@ where
         }
     }
 
-    let artifact = json!({
+    let mut artifact = json!({
         "generated_at": time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc3339)
             .map_err(|error| format!("RFC3339 formatting failed: {error}"))?,
@@ -727,9 +727,35 @@ where
         "results": results,
         "heldout": { "results": heldout_results },
     });
+    // 走査の打ち切りは指標の妥当性に直結するので、集計して目立たせる。
+    let truncated_queries = artifact["results"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| row["truncated"].as_bool() == Some(true))
+                .count()
+        })
+        .unwrap_or(0)
+        + artifact["heldout"]["results"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter(|row| row["truncated"].as_bool() == Some(true))
+                    .count()
+            })
+            .unwrap_or(0);
+    if let Some(object) = artifact.as_object_mut() {
+        object.insert("truncated_queries".to_string(), json!(truncated_queries));
+    }
     let text = serde_json::to_string_pretty(&artifact).map_err(|e| e.to_string())?;
     write_atomic(output, &text)?;
     eprintln!("[evaluate] wrote {}", output.display());
+    if truncated_queries > 0 {
+        eprintln!(
+            "[warn] {truncated_queries} 件のクエリで走査が打ち切られました（指標は不完全な候補集合に基づきます）。\
+RAG_QDRANT_MAX_SCROLL_PAGES を上げるか、コレクションを分割してから再評価してください"
+        );
+    }
     Ok(())
 }
 
@@ -1445,6 +1471,47 @@ mod tests {
         let error = validate_qrels(&invalid, &[]).unwrap_err();
         assert!(error.contains("query is required"));
         assert!(!error.contains("SECRET_VALUE"));
+    }
+
+    /// 走査が打ち切られたクエリを集計し、成果物に `truncated_queries` を出す。
+    #[test]
+    fn artifact_counts_truncated_queries() {
+        let dir = std::env::temp_dir().join(format!("ragcore-trunc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let qrels = dir.join("qrels.json");
+        std::fs::write(
+            &qrels,
+            r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+        )
+        .unwrap();
+        let output = dir.join("eval.json");
+        let search = |_config: &Config, _question: &str, _mode: &str, _k: usize| {
+            Ok(SearchResult {
+                hits: vec![json!({"source": "a.md", "score": 1.0})],
+                errors: Vec::new(),
+                degraded: false,
+                unchanged: None,
+                truncated: true,
+                usage: None,
+            })
+        };
+        let config = Config {
+            collection: "c".to_string(),
+            ..test_config()
+        };
+        run_with_search(&config, &qrels, &output, Some(1), search).unwrap();
+        let text = std::fs::read_to_string(&output).unwrap();
+        let parsed: Value = serde_json::from_str(&text).unwrap();
+        // 既定では全モードを評価するので、行数（モード数 × クエリ数）だけ打ち切りが数えられる。
+        let rows = parsed["results"].as_array().unwrap().len();
+        assert!(rows >= 1, "no rows: {text}");
+        assert_eq!(
+            parsed["truncated_queries"],
+            json!(rows),
+            "every row was truncated: {text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

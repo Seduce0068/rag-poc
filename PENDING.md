@@ -912,3 +912,32 @@ RAG_QDRANT_MAX_SCROLL_PAGES を上げるか、コレクションを分割して�
   警告が消えることを確認
 - 小さいコレクション（88 points）では警告が出ないことも確認
 - reference に「既定 25,600 points、超えると不完全になる」と具体的な点数を明記
+
+### evaluate の指標が不完全な候補集合で計算されていた（サイクル 47）
+
+`keyword` の走査打ち切り（既定 25,600 points）は `evaluate` にも影響する。行ごとの `truncated` は
+記録されていたが、**警告も集計も無く**、`recall 1.000` のような数値だけが表示されていた。
+
+```console
+# 修正前（41,311 points、打ち切りあり）: 数値だけ出て、不完全だとは分からない
+[evaluate] wrote eval.json
+keyword: recall 1.000, nDCG@10 -
+
+# 修正後
+[evaluate] wrote eval.json
+[warn] 1 件のクエリで走査が打ち切られました（指標は不完全な候補集合に基づきます）。
+RAG_QDRANT_MAX_SCROLL_PAGES を上げるか、コレクションを分割してから再評価してください
+keyword: recall 1.000, nDCG@10 -
+```
+
+成果物のトップレベルに `truncated_queries` を追加した（CI で `== 0` を検査できる）。
+
+```console
+$ ragcore evaluate --qrels ... --mode keyword        # 41,311 points
+{"truncated_queries": 1, ...}
+$ RAG_QDRANT_MAX_SCROLL_PAGES=200 ragcore evaluate …  # 全件走査
+{"truncated_queries": 0, ...}
+```
+
+小規模コレクション（88 points）では `truncated_queries: 0` で警告なしを確認。
+単体テスト `artifact_counts_truncated_queries` を追加。

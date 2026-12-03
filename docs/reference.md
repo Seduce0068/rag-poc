@@ -478,6 +478,9 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 | `query --mode keyword` | 41,311 points | 450 ms |
 | `query --mode hybrid` | 41,311 points | 432 ms |
 
+評価では、走査が打ち切られたクエリの件数を成果物の `truncated_queries` に記録し、
+0 より大きければ stderr に警告する。0 でない成果物の指標は候補集合が不完全なので比較に使わない。
+
 `keyword` は**全ポイントを scroll する**が、走査できるのは既定で 100 ページ × 256 points =
 **25,600 points** まで。それを超えるコレクションでは結果が不完全になるため、`truncated: true` と
 stderr の警告（`RAG_QDRANT_MAX_SCROLL_PAGES` を上げるかコレクションを分割する案内）が出る。

@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `evaluate` が走査打ち切りのある候補集合で指標を出しても無警告だったのを修正。成果物に `truncated_queries` を追加し 0 より大きければ stderr 警告。上限引き上げで 0 になることを実測
+
 - [x] keyword 走査の打ち切り（既定 100 ページ × 256 = 25,600 points）が text 出力で不可視だったのを修正。単一/複数/questions-file の全経路で stderr 警告し、reference に具体点数を明記。上限引き上げで警告が消えることも実測
 
 - [x] 実コーパス規模（21,070 ファイル / 432k チャンク）で dry-run と投入を実測。`keyword` が全件 scroll のため O(n)（41k で 450 ms、`dense` は 4 ms）、差分再投入は 0.70 秒。reference に「規模と性能の実測」節を追加
