@@ -1123,6 +1123,75 @@ fn query_requires_question_only_for_plain_search() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("question is required"));
 }
 
+/// フィルタ境界の仕様を固定する（docs は「以降」「以前」「未満を捨てる」＝すべて等値を含む）。
+#[test]
+fn query_input_filter_boundaries_are_inclusive() {
+    let dir = temp_dir("filter-boundaries");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let saved = dir.join("saved.json");
+    std::fs::write(
+        &saved,
+        r##"{"mode":"keyword","hits":[
+            {"source":"a.md","heading":"# A","text":"x","score":0.5,"base_score":0.5,
+             "final_score":0.5,"id":1,"modified":"2026-01-01T00:00:00Z","llm_score":null,
+             "reranked_by_llm":false},
+            {"source":"b.md","heading":"# B","text":"y","score":0.4,"base_score":0.4,
+             "final_score":0.4,"id":2,"modified":"2026-01-02T00:00:00Z","llm_score":null,
+             "reranked_by_llm":false},
+            {"source":"c.md","heading":"# C","text":"z","score":0.3,"base_score":0.3,
+             "final_score":0.3,"id":3,"modified":"2026-01-03T00:00:00Z","llm_score":null,
+             "reranked_by_llm":false}],"truncated":false}"##,
+    )
+    .expect("saved");
+
+    let sources = |args: &[&str]| -> Vec<String> {
+        let mut all: Vec<String> = vec!["query".into(), "--input".into()];
+        all.push(saved.to_string_lossy().into());
+        all.extend(args.iter().map(|s| s.to_string()));
+        all.extend(["--format".to_string(), "json".to_string()]);
+        let out = Command::new(bin()).args(&all).output().expect("run");
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: serde_json::Value =
+            serde_json::from_str(&String::from_utf8_lossy(&out.stdout)).expect("json");
+        parsed["hits"]
+            .as_array()
+            .expect("hits")
+            .iter()
+            .map(|hit| hit["source"].as_str().expect("source").to_string())
+            .collect()
+    };
+
+    // --min-score は「未満を捨てる」ので等値は残る。
+    assert_eq!(sources(&["--min-score", "0.4"]), vec!["a.md", "b.md"]);
+    assert_eq!(sources(&["--min-score", "0.31"]), vec!["a.md", "b.md"]);
+
+    // --modified-after / --modified-before はその日を含む。
+    assert_eq!(
+        sources(&["--modified-after", "2026-01-02"]),
+        vec!["b.md", "c.md"]
+    );
+    assert_eq!(
+        sources(&["--modified-before", "2026-01-02"]),
+        vec!["a.md", "b.md"]
+    );
+    assert_eq!(
+        sources(&[
+            "--modified-after",
+            "2026-01-02",
+            "--modified-before",
+            "2026-01-02"
+        ]),
+        vec!["b.md"]
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn query_rejects_out_of_range_top_k() {
     let output = Command::new(bin())

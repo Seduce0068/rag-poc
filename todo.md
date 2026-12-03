@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] フィルタ境界の仕様を実測してテストで固定（min-score の等値 / modified-after・before の日付包含 / after+before 同日 / top-k 0）。docs の表現と実装が一致していることを確認
+
 - [x] 複数モード JSON の docs を実装に合わせ（`errors` は配列、`any_truncated`/`degraded`/`meta` を明記）し、e2e でキー一致を検査。`query` の 3 形態すべてが対象に
 
 - [x] `compare --format json` のスキーマを docs に追記し、キー集合 + docs 記載のテストを追加。全 JSON コマンドの成果物契約が docs とテストで結び付いた
