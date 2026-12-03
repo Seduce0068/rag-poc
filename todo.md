@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `doctor --output` を追加（他コマンドと同じ上書き警告 + 原子的置換）。CI ログで gates/e2e-qdrant/msrv の全チェックが実際に走っていることも確認
+
 - [x] `ci-smoke.sh` が release 前提で `verify-cli-docs.sh` を常にスキップしていた（CI では未実行）のを修正。`BIN` を呼び出し元から渡す形に統一し、debug のみの状況でも検査が効くことを実測
 
 - [x] オラクルの検出力チェックを `scripts/verify-oracles.sh` として自動化し、`e2e-local.sh` から毎回実行（正常系一致 + 2 種の改ざんで exit 1）。質問の空振りと前置き代入の罠も修正

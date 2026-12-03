@@ -1058,6 +1058,49 @@ fn questions_file_runs_without_format_flag() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `doctor --output` は他コマンドと同じ作法（上書き警告・原子的置換）で保存する。
+#[test]
+fn doctor_output_writes_report() {
+    let dir = temp_dir("doctor-output");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let report = dir.join("doctor.json");
+    let output = Command::new(bin())
+        .args([
+            "doctor",
+            "--format",
+            "json",
+            "--output",
+            &report.to_string_lossy(),
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    // config は通るが qdrant で落ちるので終了コードは 1。レポート自体は書かれている必要がある。
+    let text = std::fs::read_to_string(&report).expect("report");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert!(parsed.get("checks").is_some(), "report: {text}");
+    assert_eq!(output.status.code(), Some(1));
+
+    // 2 回目は上書き警告が出る。
+    let again = Command::new(bin())
+        .args([
+            "doctor",
+            "--format",
+            "json",
+            "--output",
+            &report.to_string_lossy(),
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert!(
+        String::from_utf8_lossy(&again.stderr).contains("overwriting existing file"),
+        "stderr: {}",
+        String::from_utf8_lossy(&again.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn doctor_rejects_unknown_format() {
     let output = Command::new(bin())

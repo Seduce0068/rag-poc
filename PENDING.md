@@ -1413,3 +1413,23 @@ release バイナリを一時退避して「debug のみ」の状況を再現し
 
 **同じ罠を 2 回踏んだ**（`verify-oracles` と `verify-cli-docs`）ので、スクリプトからバイナリを
 呼ぶときは「呼び出し元から `BIN` を受け取る」を既定にする。
+
+### `doctor --output` が無かった（サイクル 68）
+
+`stats` / `config` / `query` / `compare` / `evaluate` には `--output` があるのに、`doctor` だけ
+レポートを保存できなかった。不具合報告に doctor の出力を添付したい場面は多いので追加した。
+
+```console
+$ ragcore doctor --output doctor.json     # json を保存
+$ ragcore doctor --format text --output doctor.txt
+[warn] overwriting existing file: doctor.txt   # 他コマンドと同じ作法
+$ ragcore doctor --output /tmp/nodir/x.json
+{"error":"output directory does not exist: /tmp/nodir (create it, or pass a path in an existing directory)"}
+```
+
+実装は `render::emit_file_only`（上書き警告 + 原子的置換）に寄せ、他コマンドと挙動を揃えた。
+CLI テスト `doctor_output_writes_report` で「保存される・2 回目は警告が出る・終了コードは
+doctor の判定どおり」を固定している。
+
+CI 側は `gates` で `ci-smoke`（7 項目）と markdownlint が走り、`e2e-qdrant` でオラクル検出力まで
+含めた E2E、`msrv` で 1.88 のビルド・テストが走ることをログで確認した（全項目が実際に実行されている）。

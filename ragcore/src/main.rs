@@ -167,6 +167,9 @@ enum Command {
         /// 出力形式: json（既定）/ text（他コマンドは text 既定）
         #[arg(long, default_value = "json")]
         format: String,
+        /// レポートをこのファイルにも書き出す（不具合報告に添付する用）
+        #[arg(long)]
+        output: Option<String>,
     },
     /// 2 つの評価結果をモード別に並べて比較する
     Compare {
@@ -1503,8 +1506,13 @@ fn print_evaluate_summary(artifact: &Value) {
 }
 
 fn run_cli(cli: Cli) -> Result<(), String> {
-    if let Command::Doctor { qrels, format } = &cli.command {
-        let status = doctor::run_with_qrels(qrels.as_deref(), format)?;
+    if let Command::Doctor {
+        qrels,
+        format,
+        output,
+    } = &cli.command
+    {
+        let status = doctor::run_with_qrels_to(qrels.as_deref(), format, output.as_deref())?;
         if status != 0 {
             std::process::exit(status);
         }

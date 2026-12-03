@@ -36,6 +36,17 @@ pub fn write_file_atomic(path: &str, content: &str) -> Result<(), String> {
     ragcore::fsutil::write_file_atomic(std::path::Path::new(path), content)
 }
 
+/// コンソール出力済みの内容をファイルへ書く（上書き警告つき）。
+///
+/// `doctor` のように「描画しながら出力する」コマンドから使う。stdout への書き込みは
+/// 呼び出し側の責任にし、ファイル出力の作法だけをここへ集約する。
+pub(crate) fn emit_file_only(content: &str, output: &str) -> Result<(), String> {
+    if std::path::Path::new(output).exists() {
+        eprintln!("[warn] overwriting existing file: {output}");
+    }
+    write_file_atomic(output, content)
+}
+
 pub(crate) fn emit(content: &str, output: &Option<String>) -> Result<(), String> {
     use std::io::Write as _;
     let mut stdout = std::io::stdout().lock();

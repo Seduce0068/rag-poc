@@ -256,6 +256,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | --- | --- |
 | `--qrels PATH` | qrels の検証も行う |
 | `--format FMT` | `json`（既定）/ `text`。`text` は `[status] name: message` の 1 行形式 |
+| `--output PATH` | 同じ内容をファイルにも書き出す（上書き時は `[warn] overwriting existing file`）|
 
 設定・コーパス・Qdrant・コレクション・クラウド設定を読み取り専用で検査し、
 JSON（`{"checks": [{"name", "status", "message", "suggestion"}]}`）を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も追加する。

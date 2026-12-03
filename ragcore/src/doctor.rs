@@ -279,6 +279,15 @@ pub fn run_stats(format: &str, output: Option<&str>) -> Result<(), String> {
 
 /// doctor 本体。`Some` のときだけ qrels 検査を追加する。
 pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<i32, String> {
+    run_with_qrels_to(qrels, format, None)
+}
+
+/// `--output` 付きの入口。`path` があれば同じ内容をファイルにも書く。
+pub fn run_with_qrels_to(
+    qrels: Option<&str>,
+    format: &str,
+    output: Option<&str>,
+) -> Result<i32, String> {
     if format != "json" && format != "text" {
         return Err(format!(
             "unknown --format '{format}' for doctor; use json | text"
@@ -299,16 +308,21 @@ pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<i32, String> 
         );
         checks.push(qrels_sources_check(path));
     }
-    if format == "text" {
+    let body = if format == "text" {
+        let mut text = String::new();
         for check in &checks {
-            println!("{}", check_line(check));
+            text.push_str(&check_line(check));
+            text.push('\n');
         }
+        text
     } else {
         let payload = serde_json::json!({ "checks": checks });
-        println!(
-            "{}",
-            serde_json::to_string(&payload).map_err(|error| error.to_string())?
-        );
+        serde_json::to_string(&payload).map_err(|error| error.to_string())?
+    };
+    print!("{body}");
+    if let Some(path) = output {
+        // 他のコマンドと同じ作法（上書き警告 + 原子的置換）に揃える。
+        crate::render::emit_file_only(&body, path)?;
     }
     Ok(exit_code(&checks))
 }
