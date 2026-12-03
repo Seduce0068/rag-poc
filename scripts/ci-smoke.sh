@@ -80,6 +80,9 @@ echo 'ci-smoke: shell examples ok'
 
 # docs と CLI のフラグが一致しているか（幽霊フラグ・未記載フラグの検出）。
 # ci-smoke が使っている binary をそのまま渡す（release 固定だと debug しか無い CI で skip される）。
+# CLI の異常系をまとめて叩く（panic と未分類エラーの検出）。
+bash scripts/fuzz-cli.sh
+
 BIN="$BIN" bash scripts/verify-cli-docs.sh
 
 # 環境変数のドリフト検出（docs と実装の両方向）。

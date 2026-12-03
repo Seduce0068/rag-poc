@@ -2583,3 +2583,29 @@ exit 0（依存 164 crate をスキャン）。手順書に書かれた exit 2 �
 - 空コーパスで `--recreate` → 既存 point があれば `--allow-empty` を要求
 - 旧版チェックポイント → `doctor` は `skip`（error にしない。docs どおり）
 - `ingest --dry-run` の `to_prune` は実削除と一致（b.md 削除 → dry-run 1 / 実投入後 points 1）
+
+### CLI 異常系を一括で叩く `scripts/fuzz-cli.sh` を追加（サイクル 124）
+
+引数の誤り・壊れた入力・存在しないパスなどを 38 通り一気に通し、次の 2 点を検査する:
+
+1. **panic しない**（終了コードが 0/1/2 のいずれか）
+2. JSON エラーを返すなら `error_code` が既知の 7 種（timeout / connection / auth / busy /
+   invalid_response / validation / unknown）に入っている
+
+初回実行で **7 件が `unknown`** と判明し、いずれも利用者が直せる誤りだったので分類を追加した:
+
+| メッセージ | 修正後 |
+| --- | --- |
+| `qrels has no queries: …` | validation |
+| `unknown preset for init: …` | validation |
+| `invalid JSON: expected ident …` | validation |
+| `--baseline expects an evaluation artifact …` | validation |
+| `--input expects a saved query artifact …` | validation |
+| `--ngram and --no-ngram cannot be used together` | validation |
+| `--questions-file always writes JSONL; do not pass --format/--json` | validation |
+
+`ci-smoke.sh` から呼ぶので CI の `gates` ジョブで毎回走る。設計上の注意:
+
+- `set -e` 下で `grep` の「該当なし=1」に殺されないよう `|| true` を付ける（最初これで 2 件目以降が
+  実行されていなかった）
+- 出力の JSON 判定は `error_code` の allowlist 方式（新しい分類を増やしたらここも更新する）

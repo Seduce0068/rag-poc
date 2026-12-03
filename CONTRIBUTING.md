@@ -46,7 +46,7 @@ cargo test --manifest-path ragcore/Cargo.toml --locked
 cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings -D clippy::undocumented_unsafe_blocks
 
 # 4. CLI の煙テスト（CI と同一のスクリプト。リポジトリ直下から実行）
-bash scripts/ci-smoke.sh
+bash scripts/ci-smoke.sh    # 中で scripts/fuzz-cli.sh（異常系の一括検査）も走る
 bash scripts/audit.sh   # 依存の既知脆弱性（未導入なら exit 2 で「未実施」を示す）
 
 # 5. ドキュメント lint

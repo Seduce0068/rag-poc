@@ -122,6 +122,15 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "already exists",
         // 入力 JSON の欠損（stdin op モードなど）。
         "missing ",
+        // 利用者が直せる入力・引数の誤り。
+        "has no queries",
+        "unknown preset",
+        "invalid json",
+        "expects an evaluation artifact",
+        "expects a saved query artifact",
+        // フラグ同士の衝突・排他指定（利用者が直せる）。
+        "cannot be used together",
+        "do not pass --format",
         // 入力ファイル・引数の誤り。
         "is not valid json",
         "unknown op",

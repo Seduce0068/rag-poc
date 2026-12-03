@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/fuzz-cli.sh`（CLI 異常系 38 通りの panic・未分類エラー検査）を追加し ci-smoke から実行
+- `qrels has no queries` / `unknown preset` / `invalid JSON` / `--input`・`--baseline` の成果物違い / フラグ衝突を `validation` に分類
+
 - `verify-env-docs.sh` が README の環境変数表も検査するようにした（実装が読まない変数の検出）
 
 - e2e で `doctor --format json` を実 Qdrant に対して実行し、`qdrant` / `collection` / `embedding` が `ok` であることを確認するステップを追加
