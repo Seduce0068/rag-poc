@@ -1259,6 +1259,36 @@ fn questions_file_output_is_jsonl_only() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `--questions-file` は 1 件失敗しても他を止めない（部分出力 + 終了コード 1）。
+#[test]
+fn questions_file_keeps_partial_output_on_mode_failure() {
+    let dir = temp_dir("questions-partial");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let questions = dir.join("questions.txt");
+    std::fs::write(&questions, "q1\nq2\n").expect("questions");
+    let out = Command::new(bin())
+        .args([
+            "query",
+            "--questions-file",
+            &questions.to_string_lossy(),
+            "--mode",
+            "keyword,dense",
+            "--no-answer",
+        ])
+        // Qdrant へ繋がらないので keyword も失敗する＝全件失敗。ここでは
+        // 「クラッシュせず 1 で終わり、生成物が壊れない」ことだけを確認する。
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("failed"),
+        "失敗理由が stderr に出ること: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn questions_file_runs_without_format_flag() {
     // `--format` を渡さない場合、JSONL 固定で実行される（形式ガードで止まらない）。

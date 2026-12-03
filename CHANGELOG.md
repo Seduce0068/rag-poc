@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--questions-file` が 1 件の失敗で全出力を失っていたのを、成功分を JSONL に書いてから終了コード 1 を返すよう修正（全件失敗時のみ出力なし）
+
 - 単一モードの text 出力に `> degraded:` 行を追加（docs には記載があったが複数モードのみだった）。docs の `summary` 記述の誤りも修正
 
 - `compare` の比較不能条件に `truncated_queries`（走査打ち切り行数）も追加

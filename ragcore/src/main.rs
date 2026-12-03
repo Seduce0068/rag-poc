@@ -1837,9 +1837,21 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     min_score,
                 };
                 let mut out = String::new();
+                // 1 件の失敗で全部を失わないよう、質問・モード単位で失敗を記録して続行する。
+                let mut failures: Vec<String> = Vec::new();
+                let mut processed = 0usize;
                 for line in body.lines().map(str::trim).filter(|line| !line.is_empty()) {
                     for mode in &modes {
-                        let searched = ragcore::query::search(&config, line, mode, k)?;
+                        let searched = match ragcore::query::search(&config, line, mode, k) {
+                            Ok(result) => result,
+                            Err(error) => {
+                                let masked = ragcore::cloud::mask_error_message(&error);
+                                eprintln!("[warn] {line} ({mode}) failed: {masked}");
+                                failures.push(format!("{line} ({mode}): {masked}"));
+                                continue;
+                            }
+                        };
+                        processed += 1;
                         warn_truncated(mode, searched.truncated);
                         let before = searched.hits;
                         let kept: Vec<Value> = before
@@ -1862,7 +1874,19 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                         }
                     }
                 }
-                return emit(&out, &output);
+                // 全件失敗ならコマンドとしても失敗。一部成功なら結果を返しつつ exit 1 で知らせる。
+                if processed == 0 && !failures.is_empty() {
+                    return Err(failures.into_iter().next().unwrap_or_default());
+                }
+                emit(&out, &output)?;
+                if !failures.is_empty() {
+                    return Err(format!(
+                        "{} question/mode combinations failed (partial output written): {}",
+                        failures.len(),
+                        failures.first().cloned().unwrap_or_default()
+                    ));
+                }
+                return Ok(());
             }
 
             if !matches!(sort.as_str(), "score" | "modified" | "source") {

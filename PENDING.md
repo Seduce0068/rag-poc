@@ -2229,3 +2229,22 @@ $ ragcore query Rust --mode hybrid --no-answer --format text   # 埋め込み停
 
 正常時は出ないこと（`grep -c` で 0）も確認。クイックスタート（init → source → doctor →
 dry-run → ingest → query → gen-qrels → evaluate）は README の記載どおり動作した。
+
+### `--questions-file` が 1 件の失敗で全部を失っていた（サイクル 104）
+
+複数モードでは per-mode の失敗を報告するよう直した（サイクル 99）が、**バッチ経路**
+（`--questions-file`）は最初の失敗で即中断し、**出力ゼロ**で終わっていた。
+
+```console
+$ # keyword,dense / 埋め込みサーバ停止中
+修正前: exit=1, stdout=0 行
+修正後: exit=1, stdout=14 行（keyword の結果）+ stderr に失敗の理由
+```
+
+- 質問・モード単位で失敗を記録して続行し、成功分を JSONL に書いてから終了コード 1
+- **全件失敗**したときは出力なしでエラー（従来と同じ）
+- 失敗理由は stderr に `[warn] <質問> (<モード>) failed: ...`（マスク済み）
+
+docs の `--questions-file` の行に挙動を明記し、CLI テスト
+`questions_file_keeps_partial_output_on_mode_failure` を追加（Qdrant 不在で全件失敗する
+ケースでも、クラッシュせず 1 で終わり理由が出ることを確認）。

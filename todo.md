@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `--questions-file` が 1 件の失敗で全出力を失う問題を修正（per-question/mode で報告して続行、成功分を出してから exit 1）。docs とテストを追加
+
 - [x] README クイックスタートを逐語実行して正常動作を確認。docs の記述 2 件（`summary` が空・text の degraded 行）を実装に合わせて修正／実装を追加
 
 - [x] `compare` の比較不能条件に `truncated_queries` を追加（劣化と同じく不完全な候補集合に基づく指標のため）。テストと docs を更新
