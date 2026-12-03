@@ -2639,3 +2639,21 @@ ingest 経路に付け替えた（両方 `validation` を返すことを確認�
 `verify-docs-surface: ragcore/README.md のモジュール表に無い: probe_mod.rs` で失敗する。
 
 副次的に確認したこと: `ragcore/README.md` の op 一覧 11 種はすべて実装済み（`unknown op` を返さない）。
+
+### 性能表が現行実装と合っていなかった（サイクル 127）
+
+`docs/reference.md` の性能表は「走査 4.9 秒 / 164 MB」だったが、現行実装で `~/references` を
+`--dry-run` すると **27.5 秒 / 167 MB（432,139 チャンク）**。走査とチャンク化のどちらを測ったのか
+条件が書かれておらず、再現できなかった。
+
+再測定して条件を明記した:
+
+- 走査 + チャンク化: `--dry-run --skip-unreadable` + `RAG_SCAN_MAX_FILES=30000`
+  `RAG_SCAN_MAX_DEPTH=64` → 27.5 秒 / 167 MB
+- `query`（41,311 points）: dense 10 ms / keyword 810 ms / hybrid 390 ms
+
+**実測中に分かった重要な前提**: `~/references` は既定の走査上限（10,000 ファイル / 深さ 16）を
+超えるうえ、`doc-specs/asciidoctor/test/fixtures/iso-8859-1.txt` のような**非 UTF-8 ファイル**が
+混じるため、既定のままでは走査が fail-close で止まる。`--skip-unreadable` か `RAG_SCAN_EXCLUDE`
+が必要であることを性能表の直後に書いた（README の手順どおりに `references` を丸ごと入れようとすると
+必ず踏む）。

@@ -516,13 +516,17 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 
 | 項目 | 条件 | 実測 |
 | --- | --- | --- |
-| 走査 | `~/references` 21,070 ファイル / 深さ 48 / `--dry-run` | 4.9 秒、最大 RSS 164 MB |
-| チャンク数 | 同上 | 432,139 チャンク |
+| 走査 + チャンク化 | `~/references` / `--dry-run --skip-unreadable` / `RAG_SCAN_MAX_FILES=30000` `RAG_SCAN_MAX_DEPTH=64` | 27.5 秒、最大 RSS 167 MB |
+| チャンク数 | 同上 | 432,139 チャンク（`est_time~540s..8103s`） |
 | 投入 | 1,423 ファイル → 41,311 チャンク | 14.0 秒（約 2,950 チャンク/秒） |
 | 再投入（差分） | 同上・変更なし | 0.70 秒（`embedded=0, skipped=41311`） |
-| `query --mode dense` | 41,311 points | 4 ms |
-| `query --mode keyword` | 41,311 points | 450 ms |
-| `query --mode hybrid` | 41,311 points | 432 ms |
+| `query --mode dense` | 41,311 points | 10 ms |
+| `query --mode keyword` | 41,311 points | 810 ms |
+| `query --mode hybrid` | 41,311 points | 390 ms |
+
+走査は**既定の上限（10,000 ファイル / 深さ 16）を超える**ため、`~/references` 全体を測るときは
+上限を上げる。また `doc-specs/asciidoctor/test/fixtures/iso-8859-1.txt` のような非 UTF-8 ファイルが
+混じるので、`--skip-unreadable` を付けるか `RAG_SCAN_EXCLUDE` で除外する（既定は fail-close）。
 
 `--recreate`（staging → promote）と prune は**全件の一覧が必要**なので、この上限を課さず
 終端まで読み切る（空ページまたは offset 終端で自然に停止）。検索だけが既定の上限に従う。

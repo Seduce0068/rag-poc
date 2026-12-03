@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 性能表を再測定して更新（走査+チャンク化 27.5 秒 / 167 MB、query は dense 10ms・keyword 810ms・hybrid 390ms）。`~/references` は走査上限と非 UTF-8 ファイルで止まることを明記
+
 - [x] `ragcore/README.md` のモジュール表の欠落 6 件を補完し検証コマンドを更新。`verify-docs-surface.sh` にモジュール表の網羅性検査を追加（検出力確認済み）
 
 - [x] `fuzz-cli.sh` を 53 ケースに拡張（format 全値・数値系 env 8 種の異常値・出力先ディレクトリ）。走査上限を query で叩いていた誤りも修正
