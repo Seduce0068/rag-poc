@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/verify-output-matrix.sh`（形式 × モード 49 通りの総当たり検証）を追加し e2e から実行。ヘッダー規則は `render` のユニットテストでも固定
+
 - `scripts/fuzz-cli.sh`（CLI 異常系 38 通りの panic・未分類エラー検査）を追加し ci-smoke から実行
 - `qrels has no queries` / `unknown preset` / `invalid JSON` / `--input`・`--baseline` の成果物違い / フラグ衝突を `validation` に分類
 

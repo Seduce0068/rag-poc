@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 形式 × モードのマトリクス検証を `scripts/verify-output-matrix.sh` として常設化し e2e に組み込み。ヘッダー規則はユニットテストでも固定
+
 - [x] query の 4 モード構成 × 6 形式（24 通り）と他 5 コマンド × 5 形式（25 通り）を機械検証し、全 49 通りで問題なしを確認
 
 - [x] 複数モードの csv/tsv でヘッダー行がモード数だけ重複していたのを修正（`write_hit_rows_with_header`）。Python の csv で 8 列・ヘッダー 1 行を確認しテスト追加

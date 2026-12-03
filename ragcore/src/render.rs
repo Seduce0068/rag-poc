@@ -186,7 +186,8 @@ pub(crate) fn first_line(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::write_file_atomic;
+    use super::{write_file_atomic, write_hit_rows_with_header};
+    use serde_json::json;
     /// 原子的書き込みは既存内容を置き換え、一時ファイルを残さない。
     #[test]
     fn write_file_atomic_replaces_without_leftovers() {
@@ -212,5 +213,35 @@ mod tests {
             "err: {err}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// 複数モードではヘッダーを最初のセクションだけに出す（2 回目以降はデータ行のみ）。
+    #[test]
+    fn hit_rows_header_is_written_once() {
+        let hits = vec![json!({
+            "score": 1.0, "base_score": 1.0, "llm_score": null, "final_score": 1.0,
+            "reranked_by_llm": false, "source": "a.md", "text": "t",
+        })];
+        let mut out = String::new();
+        write_hit_rows_with_header(&mut out, "csv", &hits, Some("keyword"), true).expect("first");
+        write_hit_rows_with_header(&mut out, "csv", &hits, Some("dense"), false).expect("second");
+        let header_lines = out
+            .lines()
+            .filter(|line| line.starts_with("mode,score,"))
+            .count();
+        assert_eq!(header_lines, 1, "out: {out}");
+        assert_eq!(out.lines().filter(|l| l.starts_with("dense,")).count(), 1);
+        assert_eq!(out.lines().filter(|l| l.starts_with("keyword,")).count(), 1);
+
+        // tsv も同じ規則。
+        let mut tsv = String::new();
+        write_hit_rows_with_header(&mut tsv, "tsv", &hits, Some("keyword"), true).expect("tsv");
+        write_hit_rows_with_header(&mut tsv, "tsv", &hits, Some("dense"), false).expect("tsv2");
+        assert_eq!(
+            tsv.lines()
+                .filter(|line| line.starts_with("mode\t"))
+                .count(),
+            1,
+            "tsv: {tsv}"
+        );
     }
 }

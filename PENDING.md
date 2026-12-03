@@ -2959,3 +2959,17 @@ CSV ヘッダー重複（前ラウンド）と同種の欠陥が他に無いか�
 未対応形式はエラーで良いが、`panic` しないこと・`json` は必ず parse できることを確認。
 
 結果: **49 通りすべて問題なし**。前ラウンドの修正が効いており、同種の重複は他に無かった。
+
+### マトリクス検証を常設化（サイクル 144）
+
+前ラウンドのアドホック検証を `scripts/verify-output-matrix.sh` として常設化し、`e2e-local.sh` の
+最後（oracles の直前）で毎回走らせた。
+
+- query: 4 モード構成 × 6 形式 = 24 通り（ヘッダー重複・列数不一致・JSON 破損・panic）
+- evaluate / compare / stats / config / doctor: 5 形式 = 25 通り
+
+加えて `render::write_hit_rows_with_header` のヘッダー制御を**ユニットテスト**で固定した
+（`hit_rows_header_is_written_once`）。スクリプトは Qdrant と埋め込みが要るので e2e 側、
+ヘッダーの規則そのものはユニットテスト側、と層を分けている。
+
+`verify-script-paths.sh` の規約（`lib-bin.sh` を source する）も満たしていることを確認。
