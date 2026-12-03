@@ -890,3 +890,25 @@ release バイナリ + stub embedder（8 次元）+ ローカル Qdrant で、�
   `Markdown 走査の上限深さに到達しました（16 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます` で
   対処法まで示しており、そのまま `RAG_SCAN_MAX_DEPTH=48` で再実行できた。
 - `--skip-unreadable` は実コーパスで 1 件（`iso-8859-1.txt`）を警告して飛ばし、完走した。
+
+### keyword 走査の打ち切りが text 出力で不可視だった（サイクル 46）
+
+`keyword` の scroll は既定で **100 ページ × 256 points = 25,600 points** までしか見ない。
+41,311 points のコレクションで実測すると `truncated: true` が JSON にだけ出て、text 出力では
+**何の警告も無く不完全な結果**が返っていた。
+
+```console
+# 修正前（text）: 何も言わずに 25,600 points 分の結果だけ返す
+$ ragcore query "middleware" --mode keyword --no-answer --format text   # stderr 0 バイト
+
+# 修正後
+$ ragcore query "middleware" --mode keyword --no-answer --format text
+[warn] keyword の走査が上限ページで打ち切られました（結果は不完全な可能性があります）。
+RAG_QDRANT_MAX_SCROLL_PAGES を上げるか、コレクションを分割してください
+```
+
+- 単一モード・複数モード・`--questions-file` の全経路で警告する
+- `RAG_QDRANT_MAX_SCROLL_PAGES=200`（51,200 points）に上げると 41k のコレクションは全件走査になり、
+  警告が消えることを確認
+- 小さいコレクション（88 points）では警告が出ないことも確認
+- reference に「既定 25,600 points、超えると不完全になる」と具体的な点数を明記

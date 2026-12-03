@@ -641,6 +641,20 @@ fn heading_matches(hit: &Value, needle: &str) -> bool {
 }
 
 /// メタデータフィルタで 0 件になったとき、そのメタデータ自体が無いコレクションなら
+/// keyword 側の走査が上限で打ち切られたことを text 利用者にも伝える。
+///
+/// JSON には `truncated` を出しているが、text 出力だけ見ていると
+/// 「結果が不完全かもしれない」ことに気づけない。
+fn warn_truncated(mode: &str, truncated: bool) {
+    if !truncated {
+        return;
+    }
+    eprintln!(
+        "[warn] {mode} の走査が上限ページで打ち切られました（結果は不完全な可能性があります）。\
+RAG_QDRANT_MAX_SCROLL_PAGES を上げるか、コレクションを分割してください"
+    );
+}
+
 /// 「再投入が必要」と案内する（無言の 0 件は原因が分からないため）。
 fn warn_missing_metadata(before: &[Value], filters: &HitFilters<'_>, kept: usize) {
     if kept > 0 {
@@ -806,6 +820,7 @@ fn run_multi_mode(
     for mode in modes {
         // フィルタがあるときは候補を多めに取り、フィルタ後に top_k へ絞る。
         let result = ragcore::query::search(config, question, mode, filters.candidate_k(k))?;
+        warn_truncated(mode, result.truncated);
         any_degraded |= result.degraded;
         let before = result.hits.clone();
         let hits: Vec<Value> = result
@@ -1682,7 +1697,9 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 let mut out = String::new();
                 for line in body.lines().map(str::trim).filter(|line| !line.is_empty()) {
                     for mode in &modes {
-                        let before = ragcore::query::search(&config, line, mode, k)?.hits;
+                        let searched = ragcore::query::search(&config, line, mode, k)?;
+                        warn_truncated(mode, searched.truncated);
+                        let before = searched.hits;
                         let kept: Vec<Value> = before
                             .iter()
                             .filter(|hit| filters.matches(hit))
@@ -1758,6 +1775,7 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                 min_score,
             };
             let result = ragcore::query::search(&config, &question, &mode, filters.candidate_k(k))?;
+            warn_truncated(&mode, result.truncated);
             // メタデータフィルタは検索後に適用する（候補は多めに取り、ここで top_k に絞る）。
             let before = result.hits.clone();
             let hits = result

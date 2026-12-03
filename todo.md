@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] keyword 走査の打ち切り（既定 100 ページ × 256 = 25,600 points）が text 出力で不可視だったのを修正。単一/複数/questions-file の全経路で stderr 警告し、reference に具体点数を明記。上限引き上げで警告が消えることも実測
+
 - [x] 実コーパス規模（21,070 ファイル / 432k チャンク）で dry-run と投入を実測。`keyword` が全件 scroll のため O(n)（41k で 450 ms、`dense` は 4 ms）、差分再投入は 0.70 秒。reference に「規模と性能の実測」節を追加
 
 - [x] ドキュメント整合レビュー（cy16-b）の指摘 4 件を実装と突き合わせて全件反映。`--input` の適用範囲、`--auto-fill` が simple も埋めること、接続失敗メッセージの期待値、`ragcore/README.md` の `config` 欠落

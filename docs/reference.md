@@ -87,7 +87,7 @@ scroll 打ち切りを示す bool、`usage` は cloud rerank 実行時のみ値�
 | `base_score` | optional | 再ランク前の元スコア | `hybrid-rerank` のみ |
 | `llm_score` | optional | LLM が返した 0..1 のスコア（欠損時は `null`） | `hybrid-rerank` のみ |
 | `final_score` | optional | 並び替え用の 0..1 スコア（対象外は `base_score` を 0..1 に clamp） | `hybrid-rerank` のみ |
-| `truncated` | optional | scroll が最大 100 ページに到達し結果が切れたことを示す `true` | keyword 側 scroll が上限到達時の各 hit |
+| `truncated` | optional | scroll が上限ページ（既定 100 ページ × 256 points = **25,600 points**）に到達し、結果が不完全な可能性を示す `true`。stderr にも `[warn] … の走査が上限ページで打ち切られました` を出す | keyword 側 scroll が上限到達時の各 hit |
 
 consumer は optional キーの存在を前提にしないこと。参照時は
 `hit.get("reranked_by_llm")` のように既定値を与えるか、`"key" in hit` で
@@ -478,7 +478,12 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 | `query --mode keyword` | 41,311 points | 450 ms |
 | `query --mode hybrid` | 41,311 points | 432 ms |
 
-`keyword` は**全ポイントを scroll する**ため、コストは点数の線形に増える（`dense` は Qdrant の
+`keyword` は**全ポイントを scroll する**が、走査できるのは既定で 100 ページ × 256 points =
+**25,600 points** まで。それを超えるコレクションでは結果が不完全になるため、`truncated: true` と
+stderr の警告（`RAG_QDRANT_MAX_SCROLL_PAGES` を上げるかコレクションを分割する案内）が出る。
+上限を上げるとその分遅くなるので、点数と相談して決める。
+
+コストは点数の線形に増える（`dense` は Qdrant の
 ベクトルインデックスが効くのでほぼ一定）。大規模コーパスで `keyword` / `hybrid` が遅い場合は
 `RAG_SCAN_*` ではなくコレクションの分割か `dense` の利用を検討する。
 

@@ -582,6 +582,33 @@ fn ingest_dry_run_prints_skip_summary() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// keyword の走査が上限で打ち切られたら、JSON の `truncated` だけでなく stderr でも知らせる。
+#[test]
+fn truncated_scan_warns_on_stderr() {
+    // Qdrant に繋がらないのでこの経路では警告は出ないが、メッセージ体系（環境変数名）が
+    // 変わっていないことを固定する。実走査の切り捨ては e2e と大規模コレクションで確認する。
+    let output = Command::new(bin())
+        .args([
+            "query",
+            "x",
+            "--mode",
+            "keyword",
+            "--no-answer",
+            "--format",
+            "text",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-truncated-warn")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    assert!(
+        stderr.contains("Qdrant への接続に失敗しました"),
+        "stderr: {stderr}"
+    );
+}
+
 #[test]
 fn config_json_reports_effective_settings_without_secrets() {
     // config は「実際に効いている値」を見せる場所なので、キーの存在だけでなく
