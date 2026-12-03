@@ -1837,6 +1837,9 @@ impl Progress {
     }
 }
 
+// バッチ投入に必要な文脈（埋め込み・設定・接続・ジャーナル・進捗）を借りたまま渡すため、
+// 引数が多くなる。構造体にまとめると所有権の取り回しが複雑になるので、関数のままとする。
+#[allow(clippy::too_many_arguments)]
 fn flush_ingest_batch(
     batch: &mut Vec<Value>,
     embedder: &Embedder,
