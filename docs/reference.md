@@ -777,6 +777,9 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 - `recall` / `recall_rates`: **query-level hit@k**。上位 k 件に正解が 1 件でも含まれれば 1.0、無ければ 0.0。標準的な recall@k（`|正解∩取得| / |正解|`）ではない。
 - `ndcg_at`: gain=1、discount=log2(rank+1)。同じ正解は最初の 1 回だけ計上し、理想値（IDCG）も正解の重複を除いた件数で計算する。
 - 正解が 0 件のクエリは 0.0 になる。qrels の `expected` は空にしないこと。
+  heldout の `relevant_sources` が空の行があると
+  `[warn] N 件の heldout 行で relevant_sources が空です（nDCG は必ず 0 になります）` を出す。
+
   `expected` が空の行があると `evaluate` は
   `[warn] N 件の行で expected が空です（recall は必ず 0 になります）` を stderr に出す
   （0.000 を「実測の低スコア」と誤読しないため）。
@@ -816,7 +819,7 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 | --- | --- | --- |
 | `query` | 検索文 | 検索文 |
 | `expected` | ヒットした `source` に**部分一致**させる語 | **採点に使わない**（下書き用） |
-| `relevant_sources` | 使わない | ヒットした `source` と照合する正解パス |
+| `relevant_sources` | 使わない | ヒットした `source` と照合する正解パス（**唯一の採点入力**） |
 | 指標 | `recall`（bool） | `recall@k` / `nDCG@k` |
 
 `relevant_sources` は **コーパス root からの相対パスを `/` 区切り**で書きます（`gen-qrels` が出す形式）。

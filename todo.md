@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] heldout の採点入力 `relevant_sources` を実装で確認（`expected` は採点に使わない）。空だと無警告で nDCG 0.000 になる問題を修正し、行数つきで警告。docs のフィールド表に「唯一の採点入力」と明記
+
 - [x] 不正 qrels 8 パターンのメッセージを点検。`expected` が空だと無警告で `recall 0.000` になる問題を修正し、行数つきで警告。docs とテストを更新
 
 - [x] `doctor` が「点数 > keyword 走査上限（既定 25,600）」を検出せず緑を返していたのを修正。`warn` ステータスを新設し、必要な `RAG_QDRANT_MAX_SCROLL_PAGES` を hint に出す（終了コードは 0 のまま）

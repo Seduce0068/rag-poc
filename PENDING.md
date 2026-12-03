@@ -994,3 +994,27 @@ keyword: recall 0.000, nDCG@10 -
 | `expected: []` | **（修正前は無警告）** → 修正後は警告 |
 
 単体テスト `empty_expected_rows_are_visible_in_artifact` を追加。
+
+### heldout の採点入力 `relevant_sources` が空でも無警告だった（サイクル 50）
+
+qrels のフィールドの役割を実装で確認した:
+
+| フィールド | simple_queries | heldout_queries |
+| --- | --- | --- |
+| `expected` | ヒットの source への部分一致語 | 採点に使わない（下書き用） |
+| `relevant_sources` | 使わない | **唯一の採点入力**（`source_matches` で照合） |
+
+`gen-qrels` はこの両方を正しく埋めるが、手書き qrels で `relevant_sources` を空にすると
+**無警告で `nDCG@10 0.000`**、`recall` は `None`（表示は `-`）になっていた。heldout は
+未知データへの汎化を測る主要指標なので、これも「0 点の実測」と誤読されると厄介である。
+
+```console
+# 修正後
+[evaluate] wrote eval.json
+[warn] 1 件の heldout 行で relevant_sources が空です（nDCG は必ず 0 になります）。
+qrels の relevant_sources を埋めてから再評価してください
+keyword: recall -, nDCG@10 0.000
+```
+
+単体テスト `heldout_without_relevant_sources_is_flagged` を追加。docs のフィールド表も
+「唯一の採点入力」と明記した。
