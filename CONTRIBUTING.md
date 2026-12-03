@@ -290,6 +290,21 @@ SKIP_E2E=1 bash scripts/verify-all.sh # Qdrant が無い環境向け
 CI は `gates`（fmt / clippy / test / audit / ci-smoke / markdownlint）、`e2e-qdrant`、
 `msrv`（1.88）、`secret-scan` の 4 ジョブで同じ内容を検査する。
 
+## 検査そのものの検証
+
+`scripts/verify-cli-docs.sh` / `verify-env-docs.sh` / `verify-docs-surface.sh` は「docs と実装の
+ずれ」を検出する検査だが、**検査が壊れていても気付けない**。`scripts/verify-checks.sh` が
+docs をわざと壊した一時コピーで各検査を走らせ、失敗することを確認する（`ci-smoke` から実行）。
+
+```console
+$ bash scripts/verify-checks.sh
+[ok] verify-cli-docs (ghost flag): 検出した
+[ok] verify-env-docs (ghost env var): 検出した
+[ok] verify-docs-surface (removed doctor check): 検出した
+[ok] verify-cli-docs (clean): 正常な docs で成功
+[ok] verify-checks: ok
+```
+
 ## スクリプトからバイナリを呼ぶとき
 
 スクリプトが `ragcore` を呼ぶ場合は、**既定パスを release に固定しない**。`BIN` 環境変数で受け取り、

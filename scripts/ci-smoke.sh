@@ -88,7 +88,10 @@ bash scripts/verify-docs-surface.sh
 # スクリプトの静的検査（shellcheck がある場合だけ。無い環境では黙って飛ばす）。
 if command -v shellcheck >/dev/null 2>&1; then
   if shellcheck -f gcc scripts/*.sh; then
-    echo 'ci-smoke: shellcheck ok'
+    # 検査スクリプト自身が壊れた docs を検出できるか（mutation テスト）。
+bash scripts/verify-checks.sh
+
+echo 'ci-smoke: shellcheck ok'
   else
     echo 'ci-smoke: shellcheck failed' >&2
     exit 1

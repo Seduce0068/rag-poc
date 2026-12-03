@@ -1798,3 +1798,26 @@ verify-cli-docs: docs に無い許容値: query --format tsv
 $ # 復元
 verify-cli-docs: ok (41 flags, 9 subcommands)
 ```
+
+### 検査の検出力を CI で自動実証（サイクル 86）
+
+「検査を入れたが効いていない」を 3 回経験したので、検出力の確認自体を自動化した。
+
+`scripts/verify-checks.sh`: docs をわざと壊した**一時コピー**で各検査を走らせ、失敗を確認する。
+ワークツリーは変更しない（`DOCS=` 環境変数でパスを差し替える）。
+
+```console
+$ bash scripts/verify-checks.sh
+[ok] verify-cli-docs (ghost flag): 検出した
+[ok] verify-env-docs (ghost env var): 検出した
+[ok] verify-docs-surface (removed doctor check): 検出した
+[ok] verify-cli-docs (clean): 正常な docs で成功
+[ok] verify-env-docs (clean): 正常な docs で成功
+[ok] verify-docs-surface (clean): 正常な docs で成功
+```
+
+「壊れたら失敗する」だけでなく「正常なら成功する」も確認している（常時失敗する壊れ方を
+見逃さないため）。`ci-smoke` と `verify-all` の両方から呼ぶので、`gates` ジョブで毎回走る。
+
+作る過程で shellcheck の SC2016（シェル展開しない文字列）が 2 件出たので、バッククォートを
+含む行はヒアドキュメントに変えて 0 件に保っている。

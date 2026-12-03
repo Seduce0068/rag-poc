@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/verify-checks.sh`（各検査が壊れた docs を検出できるかを mutation で確認）を追加し、`ci-smoke` から実行
+
 - `verify-cli-docs.sh` が `--format` / `--mode` の許容値を docs と突き合わせるようにした
 
 - `e2e-local.sh` で hits の JSON キーも `docs/reference.md` と突き合わせるようにした

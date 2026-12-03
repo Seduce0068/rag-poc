@@ -50,6 +50,7 @@ step 'docs drift'
 bash scripts/verify-cli-docs.sh
 bash scripts/verify-env-docs.sh
 bash scripts/verify-docs-surface.sh
+bash scripts/verify-checks.sh
 
 if [ "${SKIP_E2E:-0}" != "1" ]; then
   step 'e2e-local'
