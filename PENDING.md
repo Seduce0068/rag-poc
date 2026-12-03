@@ -1152,3 +1152,26 @@ verify-cli-docs: docs にあるが --help に無い: --ghost-flag
 あわせて `doctor` の Qdrant 接続失敗メッセージから重複した案内を削った
 （`…（Qdrant が起動しているか確認してください）（QDRANT_URL を確認して再実行してください）` →
 `… 接続を拒否されました` + `hint:` 行）。同じ対処を 2 回書くと読みにくいため。
+
+### 環境変数の docs↔実装ドリフト検出を追加（サイクル 57）
+
+サイクル 56 の CLI フラグ検査と同じ考え方を環境変数へ広げた（`scripts/verify-env-docs.sh`）。
+
+```console
+$ bash scripts/verify-env-docs.sh
+verify-env-docs: ok (47 vars)
+
+# 幽霊変数（docs にあるが読まれない）
+$ echo '| `RAG_GHOST_VAR` | `1` | 存在しない |' >> docs/reference.md
+verify-env-docs: docs にあるが実装が読まない: RAG_GHOST_VAR
+
+# 未記載（実装が読むが docs に無い）
+$ echo 'let _ = std::env::var("RAG_PROBE_VAR");' >> ragcore/src/config.rs
+verify-env-docs: 実装が読むが docs に無い: RAG_PROBE_VAR
+```
+
+抽出は「環境変数を読むヘルパ（`env_str` / `env_f64` / `env_opt_token` / `env_usize_opt` …）と
+`env::var(_os)` のリテラル引数」に限定し、`HOME` / `USERPROFILE` など OS 由来は除外している
+（最初は正規表現が `env_f64` を取りこぼして 3 件の偽陽性が出たため、数字を含む関数名にも対応した）。
+
+現状の差分は 0 件。`ci-smoke.sh` から呼ぶので `gates` ジョブで毎回検査される。

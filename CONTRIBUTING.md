@@ -268,6 +268,9 @@ MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で�
 `scripts/ci-smoke.sh` から呼ばれるので、`gates` ジョブで毎回検査される。フラグを増減したら
 reference の表も同じコミットで更新すること。
 
+`bash scripts/verify-env-docs.sh` は同じことを**環境変数**について行う。docs にあって実装が読まない
+「幽霊変数」と、実装が読むのに docs に無い「未記載変数」の両方を検出する（`HOME` などの OS 由来は除外）。
+
 ## 公開 API のドキュメント
 
 `ragcore` は `#![deny(missing_docs)]` を有効にしているため、公開項目に rustdoc コメントが無いとビルドが失敗する。

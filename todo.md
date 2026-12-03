@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 環境変数の docs↔実装ドリフト検査 `scripts/verify-env-docs.sh` を追加（幽霊変数・未記載の両方向、OS 由来は除外）し CI に組み込み。現状差分 0 件（47 変数）
+
 - [x] `--help` と `docs/reference.md` のフラグを両方向で突き合わせる `scripts/verify-cli-docs.sh` を追加し CI に組み込み（現状差分 0）。`doctor` の Qdrant 接続失敗メッセージの二重案内を整理
 
 - [x] README のコピペ例がシェルとして壊れる（`export KEY=<SET_ME>`）のを修正し、設計の 3 シナリオのうち未記載だった「埋め込みだけクラウド（検索専用）」をシナリオ 3 として追加。各構成の設定検証を実測

@@ -81,6 +81,9 @@ else
   echo 'ci-smoke: verify-cli-docs skipped (release binary not built)'
 fi
 
+# 環境変数のドリフト検出（docs と実装の両方向）。
+bash scripts/verify-env-docs.sh
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。
