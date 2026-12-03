@@ -2882,3 +2882,21 @@ qrels の heldout は `relevant_sources` を見る（simple は `expected`）。
 ```
 
 CLI テストも simple 側を追加して 2 ケースを固定。docs の検査表も更新。
+
+### `gen-qrels` が heldout に使われない `expected` を書いていた（サイクル 140）
+
+生成した qrels を `doctor --qrels` に通して気づいた。heldout エントリに
+`{"expected": ["<FILL_TERM>"], "relevant_sources": [...], ...}` と **`expected` が併記**されていたが、
+heldout の採点に使われるのは `relevant_sources` だけ。つまり「`expected` も効く」と誤解させる
+スキーマを、ツール自身が生成していた（docs は「heldout は `relevant_sources`」と書いている）。
+
+2 箇所を修正:
+
+1. `qrels_skeleton()` — heldout から `expected` を削除
+2. `--auto-fill` — heldout の `expected` 生成をやめ、stderr も
+   `drafted queries for simple and heldout (simple additionally gets expected)` に変更
+
+`auto_filled` マーカーは heldout でも引き続き付く（テストが検出してくれた）。
+テスト `qrels_skeleton_heldout_has_no_expected` を追加し、docs の `gen-qrels` 節も更新。
+
+**気づき**: 「自分で作った成果物を自分の検査に通す」と、こういう自己矛盾が見つかる。

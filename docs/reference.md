@@ -217,8 +217,9 @@ chat を要する `hybrid-rerank` は chat 未設定・未起動だと `error` �
 `gen-qrels`:
 
 既存コーパスから qrels のスケルトンを生成する。`relevant_sources` はコーパス内の
-Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM>` の
-プレースホルダを置く。
+Markdown パスで埋め、`query`（と simple の `expected`）は `<FILL_QUERY>` / `<FILL_TERM>` の
+プレースホルダを置く。heldout には `expected` を**書かない**（採点は `relevant_sources` だけを見るため、
+併記すると効くと誤解させる）。
 
 - 素の生成物は**プレースホルダを含むため `doctor --qrels` は error にする**（意図した fail-close）。
   `qrels_sources` はその場合 `skip`（同じ失敗を二重に報告しない）。
@@ -965,7 +966,8 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 `source_matches` は完全一致、または `/` を含む期待値の suffix 一致だけを認めるため、**basename 単体（例: `doc.md`）は suffix 照合されません**。`docs/doc.md` のように `/` を含めてください。
 
 `<FILL_QUERY>` / `<FILL_TERM>` などのプレースホルダが残っている qrels は `evaluate` がエラーにします。
-`--auto-fill` は `simple_queries` と `heldout_queries` の**両方**の `query` / `expected` を下書きします
+`--auto-fill` は `simple_queries` の `query` / `expected` と、`heldout_queries` の `query` を下書きします
+（heldout に `expected` は作りません）
 （既にプレースホルダでない値が入っている項目はそのまま残します）。生成された下書きは必ず目視で確認してください。
 
 ### 評価するモードを限定する

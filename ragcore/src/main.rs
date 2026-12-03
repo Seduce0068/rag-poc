@@ -362,17 +362,6 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &
             .as_str()
             .map(|value| value.contains("<FILL_QUERY>") || value.trim().is_empty())
             .unwrap_or(true);
-        let expected_is_placeholder = entry["expected"]
-            .as_array()
-            .map(|values| {
-                values.iter().all(|value| {
-                    value
-                        .as_str()
-                        .map(|v| v.contains("<FILL_TERM>"))
-                        .unwrap_or(false)
-                }) || values.is_empty()
-            })
-            .unwrap_or(true);
         let Some(source) = entry["relevant_sources"][0].as_str().map(str::to_string) else {
             skipped += 1;
             continue;
@@ -395,22 +384,11 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &
                 did_fill = true;
             }
         }
-        // expected は見出しから作れないため、本文の最頻出ではない先頭の内容語を 1 つ選ぶ。
-        if let Some(term) = body
-            .lines()
-            .filter(|line| !line.trim_start().starts_with('#'))
-            .flat_map(|line| line.split_whitespace())
-            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
-            .find(|word| word.chars().count() >= 2)
-            .map(str::to_string)
-        {
-            if expected_is_placeholder {
-                entry["expected"] = json!([term]);
-                entry["auto_filled"] = json!(true);
-                did_fill = true;
-            }
-        }
+        // heldout は `relevant_sources` だけで採点するので `expected` は書かない
+        // （書くと「こちらも効く」と誤解させる）。
+        let _ = &body;
         if did_fill {
+            entry["auto_filled"] = json!(true);
             filled += 1;
         } else {
             skipped += 1;
@@ -461,7 +439,7 @@ fn run_gen_qrels(
         .map(Vec::len)
         .unwrap_or(0);
     let hint = if auto_fill {
-        "auto-fill drafted query/expected for simple and heldout; review them before trusting the scores"
+        "auto-fill drafted queries for simple and heldout (simple additionally gets expected); review them before trusting the scores"
     } else {
         "fill <FILL_QUERY> and <FILL_TERM> (heldout and simple), then run evaluate"
     };

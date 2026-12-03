@@ -934,7 +934,7 @@ pub fn recall_rates_by_mode(results: &[Value]) -> std::collections::BTreeMap<Str
 /// `names` はコーパス内の Markdown の相対パス。heldout は 1 ファイル 1 クエリで作り、
 /// qrels の雛形を作る。`simple_queries` は語（`expected`）で照合し、
 /// `heldout_queries` は `relevant_sources` で照合する（用途が違う）。
-/// `--auto-fill` は heldout の query/expected だけを埋める。
+/// `--auto-fill` は heldout の query と simple の expected を埋める（heldout に `expected` は出さない）。
 pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
     let simple = json!({
         "query": "<FILL_QUERY>",
@@ -959,10 +959,11 @@ pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
                 id = format!("{base}-{suffix}");
                 suffix += 1;
             }
+            // heldout は `relevant_sources` だけで採点する。`expected` を併記すると
+            // 「こちらも効く」と誤解させるので書かない（docs のスキーマと一致させる）。
             json!({
                 "id": id,
                 "query": "<FILL_QUERY>",
-                "expected": ["<FILL_TERM>"],
                 "relevant_sources": [name],
             })
         })
@@ -1581,6 +1582,16 @@ mod tests {
     /// `expected` が空の行は recall が必ず 0 になるので、成果物にその事実を残す
     /// （利用者が「0 点の実測」と誤解しないように警告も出す）。
     /// heldout は relevant_sources が唯一の採点入力なので、空なら警告対象になる。
+    /// 生成する heldout には `expected` を入れない（採点に使われないため誤解を招く）。
+    #[test]
+    fn qrels_skeleton_heldout_has_no_expected() {
+        let skeleton = qrels_skeleton(&["docs/a.md".to_string()], 5);
+        let heldout = skeleton["heldout_queries"].as_array().expect("heldout");
+        assert_eq!(heldout.len(), 1);
+        assert!(heldout[0].get("expected").is_none(), "{heldout:?}");
+        assert_eq!(heldout[0]["relevant_sources"], json!(["docs/a.md"]));
+    }
+
     #[test]
     fn heldout_without_relevant_sources_is_flagged() {
         let dir = std::env::temp_dir().join(format!("ragcore-norelev-{}", std::process::id()));
