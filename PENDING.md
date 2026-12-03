@@ -2657,3 +2657,18 @@ ingest 経路に付け替えた（両方 `validation` を返すことを確認�
 混じるため、既定のままでは走査が fail-close で止まる。`--skip-unreadable` か `RAG_SCAN_EXCLUDE`
 が必要であることを性能表の直後に書いた（README の手順どおりに `references` を丸ごと入れようとすると
 必ず踏む）。
+
+### 非 UTF-8 ファイルのエラーに回避策が書かれていなかった（サイクル 128）
+
+`~/references` には `doc-specs/asciidoctor/test/fixtures/iso-8859-1.txt` が混じっており、
+既定（fail-close）では走査全体が止まる。エラー文は「権限と文字コード（UTF-8）を確認して
+直してください」としか言わず、**`--skip-unreadable` の存在を案内していなかった**。
+
+```console
+{"error":"ファイルの読み取りに失敗しました（1 件）: 権限と文字コード（UTF-8）を確認して直すか、
+ 読めないファイルを飛ばして続行するなら --skip-unreadable を付けて再実行してください
+ [doc-specs/asciidoctor/test/fixtures/iso-8859-1.txt]"}
+```
+
+「直せない大量の外部コーパスを入れたい」場面（まさに `references` のようなケース）では、
+修正ではなくスキップが正解なので、選択肢をエラー文に併記した。docs の該当行にも追記。

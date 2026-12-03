@@ -752,7 +752,8 @@ fn display_relative(path: &Path, root: &Path) -> String {
 
 fn read_file_error(count: usize) -> String {
     format!(
-        "ファイルの読み取りに失敗しました（{count} 件）: 権限と文字コード（UTF-8）を確認し、該当ファイルを直してから再実行してください"
+        "ファイルの読み取りに失敗しました（{count} 件）: 権限と文字コード（UTF-8）を確認して直すか、\
+読めないファイルを飛ばして続行するなら --skip-unreadable を付けて再実行してください"
     )
 }
 

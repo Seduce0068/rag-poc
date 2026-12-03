@@ -110,6 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 非 UTF-8 ファイルの読み取りエラーに `--skip-unreadable` の案内を追加（修正できない外部コーパスを扱う場合の選択肢）
+
 - `docs/reference.md` の性能表を再測定値に更新し、`~/references` 全体を走査する際に上限引き上げと `--skip-unreadable`（非 UTF-8 ファイル）が必要であることを明記
 
 - `ragcore/README.md` のモジュール表に 6 モジュール（`doctor` / `embedder` / `fsutil` / `gate` / `main` / `render`）を追加し、検証コマンドを現行の形に更新
