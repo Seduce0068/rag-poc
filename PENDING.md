@@ -1383,3 +1383,33 @@ verify-oracles: /home/runner/work/rag-poc/rag-poc/ragcore/target/release/ragcore
 ローカルで release バイナリを一時退避してフォールバックが効くことも確認した。
 **「ローカルで通ったのに CI で落ちる」はビルド成果物のパス前提が原因**という典型例で、
 今後スクリプトからバイナリを呼ぶときは実行元から受け取る形にする。
+
+### CI で CLI ドリフト検査が一度も走っていなかった（サイクル 67）
+
+サイクル 56 で `scripts/verify-cli-docs.sh` を「`ci-smoke.sh` から呼ぶので `gates` ジョブで毎回
+検査される」と書いたが、**実際は毎回スキップされていた**。
+
+```text
+# ci-smoke.sh（修正前）
+if [ -x ragcore/target/release/ragcore ]; then
+  bash scripts/verify-cli-docs.sh
+else
+  echo 'ci-smoke: verify-cli-docs skipped (release binary not built)'
+fi
+```
+
+`gates` ジョブは **debug しかビルドしない**ため、この分岐は常に else 側。release 前提の検査を
+debug しか無い CI に置いたのが誤りだった（サイクル 66 の `verify-oracles` と同じ罠）。
+
+修正:
+
+```diff
+- if [ -x ragcore/target/release/ragcore ]; then bash scripts/verify-cli-docs.sh; else echo skip; fi
++ BIN="$BIN" bash scripts/verify-cli-docs.sh
+```
+
+release バイナリを一時退避して「debug のみ」の状況を再現し、検査が走ること・docs を壊すと
+`verify-cli-docs: docs にあるが --help に無い: --ghost-flag-x` で exit 1 になることを確認した。
+
+**同じ罠を 2 回踏んだ**（`verify-oracles` と `verify-cli-docs`）ので、スクリプトからバイナリを
+呼ぶときは「呼び出し元から `BIN` を受け取る」を既定にする。

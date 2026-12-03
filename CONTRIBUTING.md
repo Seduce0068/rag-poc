@@ -277,6 +277,16 @@ $ BIN=/tmp/fake-query.sh python3 scripts/verify-filters.py "Rustonomicon"
 この手順は `scripts/verify-oracles.sh` として自動化してあり、`scripts/e2e-local.sh` の最後で毎回走る
 （Qdrant とスタブ埋め込みが要るので、`e2e-qdrant` ジョブで実行される）。
 
+## スクリプトからバイナリを呼ぶとき
+
+スクリプトが `ragcore` を呼ぶ場合は、**既定パスを release に固定しない**。`BIN` 環境変数で受け取り、
+未指定なら debug → release の順に探す。CI の `gates` ジョブは debug しかビルドしないため、
+release 前提にすると検査が **黙ってスキップされる**（実際に 2 回やらかした）。
+
+```bash
+BIN="${BIN:-ragcore/target/debug/ragcore}"
+```
+
 ## シェルスクリプトの静的検査
 
 `scripts/*.sh` は `shellcheck` で検査する（`ci-smoke.sh` から呼ぶ。未導入の環境ではスキップ）。

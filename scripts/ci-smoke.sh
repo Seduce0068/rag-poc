@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BIN=ragcore/target/debug/ragcore
+# ci-smoke は CI の gates ジョブ（debug ビルド）で走る前提。release を要求しない。
+BIN="${BIN:-ragcore/target/debug/ragcore}"
 # 開発者シェルに残った設定でローカルだけ落ちないよう、外部依存の env を外す。
 unset RAG_CLOUD_ENABLED RAG_CLOUD_CHAT_ENABLED RAG_CLOUD_BASE_URL \
   RAG_CLOUD_EMBED_MODEL RAG_CLOUD_EMBED_DIMENSION RAG_CLOUD_MODEL \
@@ -75,11 +76,8 @@ fi
 echo 'ci-smoke: shell examples ok'
 
 # docs と CLI のフラグが一致しているか（幽霊フラグ・未記載フラグの検出）。
-if [ -x ragcore/target/release/ragcore ]; then
-  bash scripts/verify-cli-docs.sh
-else
-  echo 'ci-smoke: verify-cli-docs skipped (release binary not built)'
-fi
+# ci-smoke が使っている binary をそのまま渡す（release 固定だと debug しか無い CI で skip される）。
+BIN="$BIN" bash scripts/verify-cli-docs.sh
 
 # 環境変数のドリフト検出（docs と実装の両方向）。
 bash scripts/verify-env-docs.sh
