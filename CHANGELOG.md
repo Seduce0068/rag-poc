@@ -85,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` が黙って無視されていたのを別名として受理（接頭辞なしの既存名より優先）。`verify-env-docs` も別名を検査対象に
+
 - 複数モード（`--mode a,b`）の JSON スキーマ記述を実装に合わせ（`errors` は配列、`any_truncated` / `degraded` / `meta` を明記）し、e2e でキー一致を検査
 
 - docs の `evaluate` 成果物キーの記述を実装に合わせた（`repeat` / `latency_stats` / `usage` は記録される）

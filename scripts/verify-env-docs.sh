@@ -33,6 +33,11 @@ code = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src_dir.glob("*.r
 # 環境変数を読むヘルパ（env_str / env_usize / env_f64 / env_opt_token / env_usize_opt …）。
 read_vars = set(re.findall(r'\benv[_a-z0-9]*\(\s*"([A-Z][A-Z0-9_]{2,})"', code))
 read_vars |= set(re.findall(r'env::var(?:_os)?\(\s*"([A-Z][A-Z0-9_]{2,})"', code))
+# 別名ヘルパ（env_usize_with_alias("A", "B", …)）は両方の名前を読むので、両方を対象にする。
+for first, second in re.findall(
+    r'env_[a-z0-9_]*_with_alias\(\s*"([A-Z][A-Z0-9_]{2,})"\s*,\s*"([A-Z][A-Z0-9_]{2,})"', code
+):
+    read_vars.update({first, second})
 read_vars -= OS_VARS
 
 docs = docs_path.read_text(encoding="utf-8")

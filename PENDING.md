@@ -1996,3 +1996,24 @@ docs の言い回しが「等値を含む」か「含まない」かは off-by-o
 
 テスト名 `query_input_filter_boundaries_are_inclusive`。docs の表現を変えるときはこのテストも
 見直すこと（表現と実装が同時に動く唯一の場所）。
+
+### `RAG_CHUNK_SIZE` が黙って無視されていた（サイクル 94）
+
+`CHUNK_SIZE` / `CHUNK_OVERLAP` だけは歴史的に **`RAG_` 接頭辞なし**が正しい名前で、docs もそう
+書いてある。ところが他の 45 変数はすべて `RAG_` つきなので、利用者は `RAG_CHUNK_SIZE=600` と
+書きがちで、その場合**エラーにもならず既定 800 のまま**動いていた（実測で確認）。
+
+```console
+$ RAG_CHUNK_SIZE=600 ragcore config --format json | jq .chunk_size
+800          # 修正前: 黙って無視
+600          # 修正後: 別名として受理
+$ RAG_CHUNK_SIZE=600 CHUNK_SIZE=700 ragcore config | …   # 別名を優先 → 600
+```
+
+- `env_usize_with_alias(name, alias, default)` を追加し、`RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` を受理
+- 両方設定された場合は**接頭辞あり（別名）を優先**
+- 検証（`CHUNK_OVERLAP < CHUNK_SIZE` など）は別名経由でも効く
+
+docs の表を「`CHUNK_SIZE` / `RAG_CHUNK_SIZE`」と併記する形に更新し、`verify-env-docs.sh` が
+`env_*_with_alias("A", "B", …)` の両方の名前を検査対象にするよう修正（47 → **49 vars**）。
+テスト `chunk_size_accepts_rag_prefixed_alias` で既定・接頭辞なし・別名優先を固定。

@@ -368,8 +368,8 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 
 | 環境変数 | 既定値 | 単位・備考 |
 | --- | --- | --- |
-| `CHUNK_SIZE` | `800` | 文字。Ruri 系は 512 以下 |
-| `CHUNK_OVERLAP` | `100` | 文字。`CHUNK_SIZE` より小さい値が必要 |
+| `CHUNK_SIZE` / `RAG_CHUNK_SIZE` | `800` | 文字。Ruri 系は 512 以下。**この 2 変数だけ接頭辞なしが正**だが、他の変数と揃えた `RAG_CHUNK_SIZE` も別名として受け付ける（両方あれば `RAG_CHUNK_SIZE` を優先） |
+| `CHUNK_OVERLAP` / `RAG_CHUNK_OVERLAP` | `100` | 文字。`CHUNK_SIZE` より小さい値が必要。別名の優先順位は上と同じ |
 | `RAG_TOP_K` | `10` | 件。上限 1000。`evaluate` は `max(RAG_TOP_K, 10)` を取得深度に使う |
 | `RAG_RERANK_MAX_DOCS` | `5` | 件。`0` も整数として許容される |
 | `RAG_RERANK_PROMPT_STYLE` | `strict` | `strict` / `legacy` のみ受理。未知値・空文字は検証エラー |

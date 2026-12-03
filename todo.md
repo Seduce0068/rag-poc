@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` が黙って無視される問題を修正（別名として受理、接頭辞なしより優先）。docs を併記に更新し、環境変数ドリフト検査を 49 変数に拡張
+
 - [x] フィルタ境界の仕様を実測してテストで固定（min-score の等値 / modified-after・before の日付包含 / after+before 同日 / top-k 0）。docs の表現と実装が一致していることを確認
 
 - [x] 複数モード JSON の docs を実装に合わせ（`errors` は配列、`any_truncated`/`degraded`/`meta` を明記）し、e2e でキー一致を検査。`query` の 3 形態すべてが対象に

@@ -188,6 +188,18 @@ fn env_opt_token(name: &str) -> Option<String> {
     }
 }
 
+/// `RAG_` 接頭辞つきの別名も受け付ける数値 env。
+///
+/// `CHUNK_SIZE` / `CHUNK_OVERLAP` だけは歴史的に接頭辞なしで、`RAG_CHUNK_SIZE` を設定しても
+/// 黙って無視されていた（他の 45 変数は `RAG_` つきなので、利用者はつい接頭辞を付ける）。
+/// 別名が設定されていればそちらを優先する。
+fn env_usize_with_alias(name: &str, alias: &str, default: usize) -> Result<usize, String> {
+    match env::var(alias) {
+        Ok(value) if !value.trim().is_empty() => env_usize(alias, default),
+        _ => env_usize(name, default),
+    }
+}
+
 fn env_usize(name: &str, default: usize) -> Result<usize, String> {
     match env::var(name) {
         // 空文字は「未設定」として既定値を使う（数値系の他の env と揃える）。
@@ -411,8 +423,8 @@ impl Config {
             embed_model,
             chat_model: env_str("CHAT_MODEL", "qwen2.5:3b"),
             vector_size: env_usize("RAG_VECTOR_SIZE", 2048)?,
-            chunk_size: env_usize("CHUNK_SIZE", 800)?,
-            chunk_overlap: env_usize("CHUNK_OVERLAP", 100)?,
+            chunk_size: env_usize_with_alias("CHUNK_SIZE", "RAG_CHUNK_SIZE", 800)?,
+            chunk_overlap: env_usize_with_alias("CHUNK_OVERLAP", "RAG_CHUNK_OVERLAP", 100)?,
             top_k: env_usize("RAG_TOP_K", 10)?,
             question_max_chars: env_usize("RAG_QUESTION_MAX_CHARS", 2000)?,
             rerank_max_docs: env_usize("RAG_RERANK_MAX_DOCS", 5)?,
@@ -1403,5 +1415,24 @@ mod tests {
             err.contains("RAG_CLOUD_EMBED_MODEL"),
             "missing name in: {err}"
         );
+    }
+    /// `CHUNK_SIZE` の接頭辞なし・ありの両方を受け付け、別名を優先する。
+    #[test]
+    fn chunk_size_accepts_rag_prefixed_alias() {
+        // 既定。
+        std::env::remove_var("CHUNK_SIZE");
+        std::env::remove_var("RAG_CHUNK_SIZE");
+        assert_eq!(Config::from_env().unwrap().chunk_size, 800);
+
+        // 接頭辞なし。
+        std::env::set_var("CHUNK_SIZE", "600");
+        assert_eq!(Config::from_env().unwrap().chunk_size, 600);
+
+        // 別名（接頭辞あり）が優先される。
+        std::env::set_var("RAG_CHUNK_SIZE", "500");
+        assert_eq!(Config::from_env().unwrap().chunk_size, 500);
+
+        std::env::remove_var("CHUNK_SIZE");
+        std::env::remove_var("RAG_CHUNK_SIZE");
     }
 }
