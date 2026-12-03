@@ -431,6 +431,51 @@ fn ingest_rejects_invalid_scan_limits() {
 /// ヒット差分が無いときは「実行できた」ことが分かる行を出す
 /// （無出力だと自動化側で成否を判断できない）。
 /// 出力先ディレクトリが無いときは、パスと対処を示すエラーで止まる。
+/// `--summary` は増分投入の実効値（embedded / skipped）を含む。
+#[test]
+fn ingest_summary_reports_embedded_and_skipped() {
+    let dir = temp_dir("ingest-summary");
+    std::fs::create_dir_all(dir.join("corpus")).expect("dir");
+    std::fs::write(dir.join("corpus/a.md"), "# A\n本文\n").expect("write");
+    let summary = dir.join("summary.json");
+    let output = Command::new(bin())
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &dir.join("corpus").to_string_lossy(),
+            "--allow-external-corpus",
+            "--summary",
+            &summary.to_string_lossy(),
+            "--dry-run",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-summary-fields")
+        // Qdrant に触らずに dry-run を完走させる（prune とチェックポイントを切る）。
+        .env("RAG_INGEST_PRUNE", "0")
+        .env("RAG_INGEST_CHECKPOINT", "0")
+        .output()
+        .expect("run");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&summary).expect("summary");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+    for key in [
+        "chunks",
+        "embedded",
+        "skipped",
+        "pruned",
+        "recreated",
+        "elapsed_ms",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key} in {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn output_to_missing_directory_is_explained() {
     let dir = temp_dir("output-missing-dir");

@@ -525,6 +525,9 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         summary_path,
         &config.collection,
         total,
+        // recreate は全量入れ直すので、埋め込みは total 件・スキップは 0 件。
+        total,
+        0,
         pruned_total,
         true,
         started.elapsed(),
@@ -534,10 +537,13 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
 }
 
 /// 実行結果を JSON 1 行で書き出す（`--summary` 指定時のみ）。パスや本文は含めない。
+#[allow(clippy::too_many_arguments)]
 fn write_run_summary(
     path: Option<&Path>,
     collection: &str,
     chunks: usize,
+    embedded: usize,
+    skipped: usize,
     pruned: usize,
     recreated: bool,
     elapsed: std::time::Duration,
@@ -548,6 +554,9 @@ fn write_run_summary(
     let body = serde_json::to_string(&json!({
         "collection": collection,
         "chunks": chunks,
+        // 増分投入の実効値（再実行時にどれだけ省けたかが分かる）。
+        "embedded": embedded,
+        "skipped": skipped,
         "pruned": pruned,
         "recreated": recreated,
         "elapsed_ms": elapsed.as_millis() as u64,
@@ -1591,6 +1600,8 @@ fn run_with_summary_inner(
                     summary_path,
                     &config.collection,
                     total,
+                    to_embed,
+                    skipped,
                     total,
                     recreate,
                     started.elapsed(),
@@ -1621,6 +1632,8 @@ fn run_with_summary_inner(
             summary_path,
             &config.collection,
             total,
+            to_embed,
+            skipped,
             pruned,
             recreate,
             started.elapsed(),
@@ -1696,6 +1709,8 @@ fn run_with_summary_inner(
             summary_path,
             &config.collection,
             total,
+            done,
+            skipped,
             pruned_total,
             false,
             started.elapsed(),

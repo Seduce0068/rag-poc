@@ -790,3 +790,23 @@ keyword | collection 'does_not_exist' does not exist; run ingest first ...
 
 URL をメッセージに含めるにあたり、資格情報つきの URL が設定検証で拒否されることを確認した
 （`QDRANT_URL must not contain credentials`）。秘密がメッセージに出ることはない。
+
+### ドキュメント記載フローの回帰確認と `--summary` の拡張（サイクル 43）
+
+リリースバイナリで README の一連フローを再実行し、直近の変更で壊れていないことを確認した
+（`doctor` 6 項目 ok → `ingest --dry-run` → `ingest --summary` → `query`（回答＋引用 2 件）→
+`gen-qrels --auto-fill` → `evaluate` 1.000 / 1.000）。
+
+その過程で `--summary` に増分投入の実効値が無いことに気づき、`embedded` と `skipped` を追加した。
+
+```console
+$ ragcore ingest --summary s1.json     # 初回
+{"chunks":2,"collection":"summary_probe","elapsed_ms":183,"embedded":2,"pruned":0,"recreated":false,"skipped":0}
+$ ragcore ingest --summary s2.json     # 2 回目（差分）
+{"chunks":2,"collection":"summary_probe","elapsed_ms":4,"embedded":0,"pruned":0,"recreated":false,"skipped":2}
+$ ragcore ingest --recreate --yes --summary s3.json
+{"chunks":2,"collection":"summary_probe","elapsed_ms":218,"embedded":2,"pruned":0,"recreated":true,"skipped":0}
+```
+
+CI で `skipped == chunks` を検査するような使い方ができる。回帰テスト
+`ingest_summary_reports_embedded_and_skipped` を追加（Qdrant に触らないよう prune とチェックポイントを切る）。

@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] README の一連フローを最新リリースバイナリで再実行し回帰なしを確認。`ingest --summary` に `embedded` / `skipped` を追加（差分投入の実効値が見えるように）
+
 - [x] `ingest` の失敗モード（Qdrant 停止 / llama 停止 / コーパス不在）の診断を改善。接続失敗を `error_code: connection, retryable: true` に分類し、確認すべき設定名を含める。日本語文言も分類器で認識
 
 - [x] コレクション不在時に `query`（dense/keyword/hybrid）が生の `HTTP 404` を返していたのを、`stats`/`doctor` と同じ「run ingest first」文言に統一。hybrid では両経路の errors に反映されることを確認
