@@ -2609,3 +2609,17 @@ exit 0（依存 164 crate をスキャン）。手順書に書かれた exit 2 �
 - `set -e` 下で `grep` の「該当なし=1」に殺されないよう `|| true` を付ける（最初これで 2 件目以降が
   実行されていなかった）
 - 出力の JSON 判定は `error_code` の allowlist 方式（新しい分類を増やしたらここも更新する）
+
+### fuzz ハーネスを形式マトリクス・env 異常値まで拡張（サイクル 125）
+
+38 → **53 ケース**に増やした。
+
+- `--format` の全 6 値（text / json / jsonl / markdown / csv / tsv）+ 不正値で panic しないこと
+- 数値系 env 8 種に `abc` を入れて、黙って既定に落ちないこと
+- `--output` にディレクトリを渡したときの挙動
+
+**ハーネスの誤りを 1 件修正**: `RAG_SCAN_MAX_FILES` / `RAG_SCAN_MAX_DEPTH` は ingest でしか
+読まないため、`query` で叩くと exit 0 が正解だった。誤ったテストは誤った安心を与えるので、
+ingest 経路に付け替えた（両方 `validation` を返すことを確認）。
+
+`--format` 全値・env 異常値はすべて期待どおり（panic なし・既知の error_code）。

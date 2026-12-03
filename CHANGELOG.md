@@ -90,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `scripts/fuzz-cli.sh` を 53 ケースに拡張（`--format` 全値・数値系 env の異常値・出力先の異常）
+
 - docs のトラブル表に「チェックポイント書き込み失敗時は ingest が成功する」挙動を追記
 
 - CONTRIBUTING の検証手順の冒頭に `scripts/verify-all.sh` への導線を追加（個別コマンドは切り分け用と明記）

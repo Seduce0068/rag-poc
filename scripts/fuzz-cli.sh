@@ -103,6 +103,25 @@ check 'gen-qrels: missing corpus' "${BIN_RUN[@]}" gen-qrels --corpus-dir "$WORK/
 check 'gen-qrels: existing output' "${BIN_RUN[@]}" gen-qrels --corpus-dir "$WORK/corpus" --output "$WORK/a.md"
 check 'init: unknown preset' "${BIN_RUN[@]}" init --preset bogus --output "$WORK/.env"
 # shellcheck disable=SC2016  # JSON はリテラルのまま渡したい
+# --format の全値（docs に載っている 6 種）が、検索できない環境でも panic しないこと。
+for fmt in text json jsonl markdown csv tsv; do
+  check "query: format $fmt" "${BIN_RUN[@]}" query x --format "$fmt"
+done
+check 'query: format bogus' "${BIN_RUN[@]}" query x --format yaml
+
+# 数値系 env の異常値が黙って既定に落ちないこと。
+for var in RAG_TOP_K RAG_VECTOR_SIZE RAG_CHUNK_SIZE RAG_CHUNK_OVERLAP RAG_QDRANT_MAX_SCROLL_PAGES RAG_EVAL_REPEAT; do
+  check "env: $var=abc" env "$var=abc" "${BIN_RUN[@]}" query x --no-answer
+done
+# 走査上限は ingest でしか読まないので ingest で叩く。
+for var in RAG_SCAN_MAX_FILES RAG_SCAN_MAX_DEPTH; do
+  check "env: $var=abc (ingest)" env "$var=abc" "${BIN_RUN[@]}" ingest --dry-run --corpus-dir "$WORK/corpus"
+done
+
+# 出力先の異常（ディレクトリを出力ファイルとして指定）。
+check 'query: output is a directory' "${BIN_RUN[@]}" query x --output "$WORK"
+
+# shellcheck disable=SC2016
 check 'op: missing op' sh -c 'echo "{}" | "$0"' "$BIN"
 # shellcheck disable=SC2016
 check 'op: unknown op' sh -c 'echo "{\"op\":\"bogus\"}" | "$0"' "$BIN"
