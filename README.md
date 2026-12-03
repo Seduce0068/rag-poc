@@ -112,6 +112,18 @@ ragcore/target/debug/ragcore query 'Pin<&mut Self> が必要な理由は？' \
 - `answer_error` → chat 未設定（`LLAMA_CHAT_URL` / `LLAMA_SERVER_URL` が chat 非対応）
 - 次元不一致 → `RAG_VECTOR_SIZE` を埋め込みモデルの次元に合わせる
 
+**大きなコーパス（例: `~/references` 全体）を入れるとき**は、既定の走査上限と非 UTF-8
+ファイルで止まる。次の 3 つを付けると通る（詳細は
+[docs/reference.md](docs/reference.md) の「規模と性能の実測」）。
+
+```bash
+RAG_SCAN_MAX_FILES=30000 RAG_SCAN_MAX_DEPTH=64 \
+  ragcore ingest --skip-unreadable --corpus-dir "$HOME/references"
+```
+
+- 上限は 10,000 ファイル / 深さ 16 が既定（エラー文に最大値が出る）
+- `--skip-unreadable` を付けないと、非 UTF-8 ファイル 1 つで走査全体が止まる（fail-close）
+
 ### シナリオ 2: フルクラウド（`RAG_CLOUD_ENABLED=1`、OpenAI 互換エンドポイント）
 
 **前提**: Rust toolchain、Qdrant（ローカルまたは許可済みリモート）、クラウドの API キー。
