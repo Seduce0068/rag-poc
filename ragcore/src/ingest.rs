@@ -232,8 +232,10 @@ pub fn checkpoint_state(path: &Path) -> CheckpointState {
     let Ok(value) = serde_json::from_str::<Value>(&text) else {
         return CheckpointState::Corrupt;
     };
+    // 形式版が古い/新しいのは「壊れている」ではなく「作り直す」状態。
+    // 破損として扱うと、版を上げただけで利用者にファイル削除を促してしまう。
     if value.get("version").and_then(Value::as_u64) != Some(CHECKPOINT_VERSION) {
-        return CheckpointState::Corrupt;
+        return CheckpointState::Outdated;
     }
     if value.get("payload_schema_version").and_then(Value::as_u64) != Some(PAYLOAD_SCHEMA_VERSION) {
         return CheckpointState::Outdated;
@@ -2250,6 +2252,40 @@ mod tests {
     ///
     /// キーに chunk_index を含めないと 1 つに潰れ、中断 → 再実行で「書き込み済み」と
     /// 誤判定されて点が欠落する（空チャンクの多いファイルで実際に起きた）。
+    /// 版が違う checkpoint は「壊れている」ではなく「作り直す」扱いにする
+    /// （版を上げただけで利用者にファイル削除を促さない）。
+    #[test]
+    fn checkpoint_state_distinguishes_version_from_corruption() {
+        let dir = std::env::temp_dir().join(format!("ragcore-ckstate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ck.json");
+
+        // 破損（JSON でない）。
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(checkpoint_state(&path), CheckpointState::Corrupt);
+
+        // 版違いは Outdated。
+        std::fs::write(
+            &path,
+            r#"{"version":1,"payload_schema_version":1,"keys":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(checkpoint_state(&path), CheckpointState::Outdated);
+
+        // 現行版は Readable。
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{"version":{CHECKPOINT_VERSION},"payload_schema_version":{PAYLOAD_SCHEMA_VERSION},"keys":["a"]}}"#
+            ),
+        )
+        .unwrap();
+        assert_eq!(checkpoint_state(&path), CheckpointState::Readable(1));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn duplicate_text_chunks_have_distinct_keys() {
         let source = "docs/dense.md";

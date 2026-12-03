@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 旧版 checkpoint を `doctor` が error 報告していたのを修正（版違い → Outdated → skip、破損のみ error）。3 状態をテストで固定し、既定環境で `[skip]` になることを実測
+
 - [x] `doctor --qrels` の二重報告（qrels と qrels_sources が同じ文言）を解消し、後者を skip に。docs の「素の gen-qrels 生成物は doctor を通る」という誤記を実測に基づいて修正
 
 - [x] CI の検査 8 種を mutation で一通り検証し、すべて検出力があることを確認。hits スキーマのキー一致検査を e2e に追加（期待リストを崩すと exit 1）

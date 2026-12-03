@@ -1632,3 +1632,29 @@ hits の 10 キーは未検査だった）。期待リストから `text` を落
 | --- | --- |
 | 素の `gen-qrels` | `error`（プレースホルダ） / `skip` |
 | `gen-qrels --auto-fill` | `ok` / `ok` |
+
+### 旧版 checkpoint が「壊れている」と報告されていた（サイクル 78）
+
+サイクル 73 で `CHECKPOINT_VERSION` を 2 に上げたため、既存の checkpoint を持つ環境では
+`doctor` が **`[error] checkpoint: could not be read or parsed`** を出していた。実際には
+「旧形式なので次回 1 回だけ全量再投入になる」だけで、壊れてはいない。利用者は不要なファイル削除に
+誘導されてしまう。
+
+```console
+# 修正前（既定環境）
+error checkpoint | checkpoint exists but could not be read or parsed; ingest will fall back to a full re-ingest
+
+# 修正後
+skip  checkpoint | checkpoint was written with an older payload schema; the next ingest re-embeds once
+```
+
+`checkpoint_state` の版不一致を `Corrupt` → `Outdated` に変更（`doctor` 側は既に `Outdated` を
+`skip` + 「操作不要」として扱っていた）。JSON として壊れている場合は従来どおり `error`。
+
+| 状態 | 判定 |
+| --- | --- |
+| JSON でない・権限なし | `error`（ファイルを直す/消す） |
+| 版が古い/新しい | `skip`（次回の ingest で自動更新） |
+| 現行版 | `ok`（キー数を表示） |
+
+回帰テスト `checkpoint_state_distinguishes_version_from_corruption` で 3 状態を固定。
