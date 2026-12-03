@@ -1722,6 +1722,19 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     return Err("--min-score must be a finite number".to_string());
                 }
             }
+            // 空文字のフィルタは「指定なし」ではなく破壊的（`--source-exclude ""` は全件除外、
+            // `--heading-contains ""` は見出しの無い hit を除外）。事故を避けるため拒否する。
+            for (flag, value) in [
+                ("--source-prefix", &source_prefix),
+                ("--source-exclude", &source_exclude),
+                ("--heading-contains", &heading_contains),
+            ] {
+                if value.as_deref().is_some_and(|text| text.is_empty()) {
+                    return Err(format!(
+                        "{flag} must not be empty; omit the flag to disable the filter"
+                    ));
+                }
+            }
             for (flag, threshold) in [
                 ("--modified-after", &modified_after),
                 ("--modified-before", &modified_before),

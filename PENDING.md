@@ -2438,3 +2438,21 @@ $ ragcore query --input saved.json --modified-before 2026-1-1   # 修正前: exi
 
 両方向を同じループで検証する形にし、エラー文に「ゼロ埋め」を明記。`--input` 経路でも同じ検証が
 効くこと（検証が入力分岐より前にあること）をテスト `date_filters_require_zero_padded_dates` で固定。
+
+### 空文字のメタデータフィルタが破壊的だった（サイクル 115）
+
+`--source-exclude ""` は**全件除外**、`--heading-contains ""` は**見出しの無い hit を除外**という
+「指定なし」とは正反対の意味になっていた。シェル変数の展開ミス（`--source-exclude "$EXCLUDE"` で
+未設定）で静かに全件消える事故につながる。
+
+```console
+$ ragcore query --input saved.json --source-exclude ""
+{"error":"--source-exclude must not be empty; omit the flag to disable the filter"}   # 修正後
+```
+
+`--source-prefix` / `--source-exclude` / `--heading-contains` の 3 つで空文字を拒否するようにした
+（「無効化したいならフラグを省く」を明示）。テスト `empty_metadata_filters_are_rejected` で固定し、
+docs の各オプション行にも記載。
+
+あわせて `--max-recall-drop` / `--max-ndcg-drop` の範囲検証（0.0〜1.0）が対称に効いていること、
+`--min-score` の型検証が clap 側で効いていることも実測で確認した。
