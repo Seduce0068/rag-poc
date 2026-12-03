@@ -2804,3 +2804,16 @@ RAG_CLOUD_EMBED_DIMENSION` が返る。**env を 1 つ足せば直る**のに `u
 | `ingest` のエラー出力 | 0 |
 
 `config` が出すのは `cloud.base_url` / `embed_model` / `model` / `timeout_secs` などの非秘密項目のみ。
+
+### `latency_stats` の単位が書かれていなかった（サイクル 135）
+
+`evaluate` の成果物には `summary.latency_stats` があるが、docs に**単位が無かった**。実値は
+`avg: 0.001612` のような秒で、ミリ秒と誤読すると 1000 倍ずれる。
+
+- 単位は**秒**（検索 1 回あたり）
+- キーは `avg` / `median` / `min` / `max` / `stdev` / `count`（`mean` ではない）
+- `count` は「クエリ数 × `--repeat`」（12 クエリ × repeat 3 = 36 を実測で確認）
+- `usage` は chat 未使用なら `null`
+
+あわせて確認したこと: `--repeat` は指標を変えず（1 回でも 3 回でも recall 1.0）、標本数だけ増える。
+成果物のトップレベル 22 キーは docs の列挙と完全一致（差分ゼロ）。

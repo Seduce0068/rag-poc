@@ -201,6 +201,10 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 chat を要する `hybrid-rerank` は chat 未設定・未起動だと `error` 列に理由が入り、
 その他のモードの結果は失われない。
 
+`summary` の `latency_stats` は**検索 1 回あたりの秒数**（`min` / `max` / `mean` ではなく `avg` /
+`median` / `stdev` / `count`）で、`count` は「クエリ数 × `--repeat`」。`usage` は chat を使ったときだけ
+値が入り、使わなければ `null`。
+
 `summary` には `usage` / `latency_stats` に加えて `recall_rates`（simple クエリのモード別 recall 率）、
 `heldout_recall_rates` / `heldout_ndcg_rates`（heldout クエリのモード別平均、k=10）を記録する。
 `--baseline` の比較も同じ集計を使う。

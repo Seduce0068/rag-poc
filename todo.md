@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `latency_stats` の単位（秒）・キー・`count` の意味を docs に明記。`--repeat` が指標を変えず標本数だけ増やすこと、成果物 22 キーが docs と完全一致することも確認
+
 - [x] 設定不足エラー（`requires RAG_…`）を `validation` に分類。`config` / `doctor` / `ingest` が秘密値を出さないことも実測
 
 - [x] markdown 出力でバッククォート入りファイル名が壊れる問題を修正（`md_code()`、3 箇所）。CSV/TSV のエスケープも実測確認
