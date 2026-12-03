@@ -107,7 +107,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--recreate` | staging コレクションへ全件投入し、読戻しとベクトル照合が成功したときだけ元コレクションへ昇格する。`--yes` が必須 |
 | `--yes` | `--recreate` の明示確認。単独指定では再作成しない |
 | `--allow-empty` | コーパスが 0 件でも `--recreate` を許可する（コレクションを空で置き換える明示操作） |
-| `--summary PATH` | 実行結果（`collection` / `chunks` / `embedded` / `skipped` / `pruned` / `recreated` / `elapsed_ms`）を JSON で書き出す。増分投入では `skipped` が省けた件数 |
+| `--summary PATH` | 実行結果（`collection` / `chunks` / `embedded` / `skipped` / `pruned` / `recreated` / `elapsed_ms`）を JSON で書き出す。増分投入では `skipped` が省けた件数。親ディレクトリは自動作成し、書き込みは原子的置換 |
 | `--dry-run` | 埋め込みも書き込みもせず、対象件数（chunk / to_embed / skipped / to_prune）だけを表示する |
 
 `query`:

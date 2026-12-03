@@ -1677,3 +1677,18 @@ $ ragcore evaluate ... --csv /tmp/x.csv   # 2 回目
 ```
 
 CLI テスト `evaluate_csv_path_is_checked_before_searching` で「失敗時に JSON を書かない」を固定。
+
+### `ingest --summary` の書き込みが非原子的だった（サイクル 80）
+
+`fs::write` が 1 箇所残っていた（`write_run_summary`）。他と同じ原子的置換に統一したが、
+置き換えただけだと**親ディレクトリの自動作成が失われる**退行になることに気付いた
+（`ingest --summary out/run.json` が CI で通らなくなる）。自動作成は残し、書き込みだけ原子的にした。
+
+```console
+$ ragcore ingest --corpus-dir /tmp/cksmall --summary /tmp/nodir3/s.json
+exit=0, /tmp/nodir3/s.json が生成され、JSON として妥当
+```
+
+これでユーザー向けファイル出力はすべて `temp → flush → fsync → rename` になった
+（`--output` / `--csv` / `--summary` / `doctor --output` / checkpoint / journal）。
+差分を入れるたびに「既存の挙動を壊していないか」を確認する必要がある、という典型例。

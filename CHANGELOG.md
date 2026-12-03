@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ingest --summary` の書き込みを原子的置換に統一（親ディレクトリの自動作成は維持）
+
 - `evaluate --csv` が原子的書き込み・上書き警告を欠いていたのを他の出力と統一し、CSV 先の検査を検索前に行うようにした
 
 - 旧版 checkpoint を `doctor` が「壊れている」と報告していたのを、版違いは `skip`（次回自動更新）として扱うよう修正
