@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 走査上限（`RAG_SCAN_MAX_FILES` / `RAG_SCAN_MAX_DEPTH`）のエラーを `validation` に分類（従来 `unknown`）
+
 - CLI テストが環境変数（`source .env` 後や llama-server 稼働環境）に依存して落ちる問題を、設定系 env の明示的な除去で解消
 - `ingest --dry-run` の時間見積りを単一値から幅（20–300ms/バッチ）に変更
 

@@ -1104,6 +1104,6 @@ wrote qrels.json with 11 heldout entries; auto-fill drafted query/expected for s
 | 接続失敗（`connection error: could not connect`） | `connection` | true |
 | 応答の形が不正 | `invalid_response` | true |
 | 同じコレクションを別プロセスが処理中（`another ingest seems to be running`） | `busy` | **true**（待てば通る） |
-| 利用者が直せる入力・設定の誤り（`unknown --mode` / `unknown op` / `--top-k must be between` / `must be set` / `is required` / `not found` / `does not exist` / `already exists; pass --force` / `is not valid JSON` / 埋め込み次元の不一致 など） | `validation` | false |
+| 利用者が直せる入力・設定の誤り（`unknown --mode` / `unknown op` / `--top-k must be between` / `must be set` / `is required` / `not found` / `does not exist` / `already exists; pass --force` / `is not valid JSON` / 埋め込み次元の不一致 / 走査の上限件数・上限深さ など） | `validation` | false |
 
 `RAG_CLOUD_CHAT_ENABLED=1` のときは `RAG_CLOUD_MODEL` が必須です（空文字は設定エラーとして拒否）。

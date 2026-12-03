@@ -2307,3 +2307,21 @@ promoted = Vec::new();
 
 残る 206 MB は「全 point を読み戻して検証してから上書きする」設計によるもので、`--recreate` は
 コーパス規模に比例する。docs の ingest 節に、通常 29 MB / recreate 206 MB の実測と注意を書いた。
+
+### 走査上限のエラーが `unknown` に分類されていた（サイクル 108）
+
+`RAG_SCAN_MAX_FILES` / `RAG_SCAN_MAX_DEPTH` に達したときのエラーは、環境変数を上げれば直る
+**利用者が解決できる設定エラー**だが、`error_code` は `unknown` / `retryable: false` だった。
+
+```console
+$ RAG_SCAN_MAX_FILES=1 ragcore ingest --dry-run --corpus-dir …
+{"error":"Markdown 走査の上限件数に到達しました（1 件）: RAG_SCAN_MAX_FILES で引き上げられます",
+ "error_code":"validation"}      # 修正後
+```
+
+`走査の上限件数に到達` / `走査の上限深さに到達` を分類パターンに追加（日本語メッセージのため
+英語パターンでは拾えていなかった）。テスト `classify_scan_limits_as_validation` で固定し、
+docs の分類表にも追記。
+
+あわせて `__staging` 予約名の拒否（`RAG_COLLECTION must not end with '__staging'`）と
+`RAG_SCAN_EXCLUDE` の除外動作も実測し、docs どおりであることを確認した。

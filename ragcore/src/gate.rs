@@ -116,8 +116,10 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         // 入力ファイル・引数の誤り。
         "is not valid json",
         "unknown op",
-        // 日本語で返すメッセージ（埋め込み次元の不一致は利用者が設定で直せる）。
+        // 日本語で返すメッセージ（埋め込み次元の不一致・走査上限は利用者が設定で直せる）。
         "次元が一致しません",
+        "走査の上限件数に到達",
+        "走査の上限深さに到達",
     ];
 
     let lower = message.to_ascii_lowercase();
@@ -478,6 +480,21 @@ mod tests {
     /// 日本語の固定文言（接続失敗・タイムアウト）も分類できる。
     /// 「既にある」系のメッセージは validation（利用者が --force 等で直せる）。
     /// 入力起因の失敗（JSON 不正・不明な op・次元不一致）は validation。
+    /// 走査上限に達したときのエラーも validation（環境変数で直せる入力・設定の誤り）。
+    #[test]
+    fn classify_scan_limits_as_validation() {
+        for message in [
+            "Markdown 走査の上限件数に到達しました（10000 件）: RAG_SCAN_MAX_FILES で引き上げられます",
+            "Markdown 走査の上限深さに到達しました（16 階層）: RAG_SCAN_MAX_DEPTH で引き上げられます",
+        ] {
+            assert_eq!(
+                classify_error_message(message),
+                ErrorKind::Validation,
+                "message: {message}"
+            );
+        }
+    }
+
     #[test]
     fn classify_user_input_failures_as_validation() {
         for message in [
