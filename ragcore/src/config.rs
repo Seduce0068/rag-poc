@@ -377,7 +377,20 @@ impl Config {
             .ok()
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty());
-        let preset = rag_preset.as_deref().and_then(preset_defaults);
+        // 未知のプリセットはここで断る（`validate()` で env を読み直すと、手組みの Config が
+        // 周囲の環境変数に左右されてしまう）。
+        let preset = match rag_preset.as_deref() {
+            Some(name) => match preset_defaults(name) {
+                Some(defaults) => Some(defaults),
+                None => {
+                    return Err(
+                        "RAG_PRESET must be a known preset: gemini, opencode-go, nvidia"
+                            .to_string(),
+                    )
+                }
+            },
+            None => None,
+        };
         let preset_base_url = preset.map(|value| value.base_url);
         let preset_input_type_query = preset
             .and_then(|value| value.input_type_query)
@@ -617,14 +630,6 @@ impl Config {
             return Err(
                 "RAG_CHAT_SESSION_ID must be 1-64 characters of [A-Za-z0-9._-]".to_string(),
             );
-        }
-        if let Ok(value) = env::var("RAG_PRESET") {
-            let trimmed = value.trim();
-            if !trimmed.is_empty() && preset_defaults(trimmed).is_none() {
-                return Err(
-                    "RAG_PRESET must be a known preset: gemini, opencode-go, nvidia".to_string(),
-                );
-            }
         }
         if let Some(format) = &self.cloud.encoding_format {
             if format != "base64" && format != "float" {
@@ -1347,6 +1352,18 @@ mod tests {
         let err = config.validate().expect_err("space is rejected");
         assert!(err.contains("RAG_CLOUD_INPUT_TYPE_QUERY"));
         assert!(!err.contains("bad value"));
+    }
+
+    /// 未知の `RAG_PRESET` は `from_env` の時点で断る（validate は env を読まない）。
+    #[test]
+    fn unknown_preset_fails_at_from_env() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        std::env::set_var("RAG_PRESET", "bogus");
+        let error = Config::from_env().expect_err("unknown preset");
+        assert!(error.contains("RAG_PRESET"), "error: {error}");
+        std::env::set_var("RAG_PRESET", "gemini");
+        assert!(Config::from_env().is_ok());
+        std::env::remove_var("RAG_PRESET");
     }
 
     #[test]

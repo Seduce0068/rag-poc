@@ -3097,3 +3097,23 @@ RAG_QDRANT_MAX_SCROLL_PAGES=50 → above the keyword scan limit 12800
 
 案内文の `count.div_ceil(256)` も共有定数に置き換えた。`doctor.rs` にハードコードされた `256` は
 なくなった。
+
+### `validate()` が `RAG_PRESET` を env から読み直していた（サイクル 152）
+
+`RAG_PRESET` は `Config::from_env()` で解決済みなのに、`validate()` が**同じ環境変数を再度読んで**
+未知プリセットを弾いていた。そのため:
+
+- 手組みの `Config`（テスト等）でも、周囲の `RAG_PRESET` 次第で validate の結果が変わる
+- 「同じ env を 2 箇所で解釈する」状態になり、片方だけ変更するとずれる
+
+未知プリセットの検出を `from_env()` に移し、`validate()` から env 読み取りを削除した。
+
+```console
+$ RAG_PRESET=bogus ragcore config --format json
+{"error":"RAG_PRESET must be a known preset: gemini, opencode-go, nvidia","error_code":"validation"}
+$ RAG_PRESET=gemini → ok（cloud.base_url にプリセットの値が入る）
+$ RAG_PRESET=（空） → 未設定扱い
+```
+
+テスト `unknown_preset_fails_at_from_env` で 3 ケースを固定（`ENV_LOCK` で直列化）。
+`Config::validate()` は env を読まないので、テストの環境依存も 1 つ減った。

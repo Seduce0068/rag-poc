@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `validate()` が `RAG_PRESET` を env から読み直していたのを `from_env()` に一本化（手組み Config の環境依存も解消）
+
 - [x] 走査上限の定数（ページサイズ・既定ページ数・env 解釈）が qdrant と doctor で二重定義されていたのを一本化
 
 - [x] `evaluate --baseline` と `compare` の集計源を統一（同じ成果物で判定が食い違う不整合）。回帰ゲートの `error_code` も validation に分類

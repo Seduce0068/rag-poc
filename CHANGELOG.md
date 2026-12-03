@@ -128,6 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `RAG_PRESET` の検証を `from_env()` に移し、`Config::validate()` が env を読まないようにした（手組み Config が周囲の環境に左右されない）
+
 - 走査上限のページサイズ・既定値・env 解釈を `qdrant` に一本化し、`doctor` の二重定義を解消
 
 - `evaluate --baseline` と `compare` が同じ集計源（`summary` 優先・行平均フォールバック）を使うよう統一。回帰ゲートの失敗を `validation` に分類
