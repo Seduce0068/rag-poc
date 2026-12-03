@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `doctor` の未使用コレクション一覧が 1,092 文字の 1 行になっていたのを、先頭 10 件 + `(+N more)` に制限（185 文字）。docs も更新
+
 - [x] CLI テストの環境依存（`source .env` 後・llama-server 稼働時に落ちる）を `bin_command()` で解消（62 箇所）。`--dry-run` の時間見積りを幅表示に変更
 
 - [x] `--questions-file` が 1 件の失敗で全出力を失う問題を修正（per-question/mode で報告して続行、成功分を出してから exit 1）。docs とテストを追加

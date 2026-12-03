@@ -81,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `doctor` の未使用コレクション一覧を先頭 10 件 + `(+N more)` に制限（1 行 1,092 文字 → 185 文字）
+
 - バイナリ位置の解決を `scripts/lib-bin.sh` に集約（`ci-smoke` / `verify-checks` / `verify-oracles`）。ベンチマークのみ release 固定の理由を明記
 
 - リリースプロファイルを追加（`lto = "thin"` / `codegen-units = 1` / `strip = true`）。バイナリが 6.53 MB → 5.00 MB

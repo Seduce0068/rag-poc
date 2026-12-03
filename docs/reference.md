@@ -294,7 +294,7 @@ JSON（`{"checks": [{"name", "status", "message", "suggestion"}]}`）を標準�
 | `corpus` | 解決後のコーパスディレクトリが存在するか（表示はリポジトリ相対、外部はファイル名のみ） |
 | `qdrant` | Qdrant へ接続しコレクション一覧が取れるか |
 | `collection` | 設定コレクションの存在とベクトル次元の一致。`points_count` と `status` も併記する |
-| `collections` | 設定中のコレクションが一覧に存在するか。存在する場合は未使用コレクション名も返す。`{collection}__staging` は `--recreate` の残骸として区別して表示する |
+| `collections` | 設定中のコレクションが一覧に存在するか。存在する場合は未使用コレクション名も返す（先頭 10 件まで。残りは `(+N more)` と件数だけ示す）。`{collection}__staging` は `--recreate` の残骸として区別して表示する |
 | `embedding` | 埋め込み接続先（local は `LLAMA_SERVER_URL/v1/models`、cloud は `RAG_CLOUD_BASE_URL/models`）へ 1 回だけ問い合わせる |
 | `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
 | `checkpoint` | `RAG_INGEST_CHECKPOINT` 有効時、既定パスの checkpoint が読めるか（キー数も表示）。壊れていると全量再取り込みになるため error |

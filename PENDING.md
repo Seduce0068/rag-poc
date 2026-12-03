@@ -2278,3 +2278,11 @@ docs の `--questions-file` の行に挙動を明記し、CLI テスト
 
 `est_time~52s..775s (assumes 20-300ms/batch; local llama-server is fast, cloud is slow.
 not a measurement)` と**幅**で示すようにした（下限 20ms、上限 300ms）。
+
+### `doctor` の未使用コレクション一覧が 1 行 1,092 文字になっていた（サイクル 106）
+
+テストで作ったコレクションが 73 個あり、`collections` 検査の 1 行が 1,092 文字に膨れていた
+（端末では折り返して読みにくく、JSON でも同じ）。
+
+先頭 10 件 + `(+62 more)` に制限した（1,092 → 185 文字）。総数は括弧内に出すので、
+「いくつ余っているか」は分かる。docs の検査表にも記載。

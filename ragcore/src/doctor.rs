@@ -575,16 +575,27 @@ pub fn run_checks() -> Vec<Check> {
                     // `--recreate` が途中失敗すると `{collection}__staging` が残る。
                     // 単なる未使用コレクションと区別できるよう、名前で検出して案内する。
                     let (staging, leftovers) = split_staging(&unused);
+                    // 数百のコレクションがあると 1 行が数千文字になり読めないので、
+                    // 先頭だけ出して残りは件数で示す。
+                    const SHOWN: usize = 10;
                     let mut message = if leftovers.is_empty() {
                         "configured collection exists; no unused collections".to_string()
                     } else {
+                        let shown: Vec<&str> = leftovers
+                            .iter()
+                            .take(SHOWN)
+                            .map(|name| name.as_str())
+                            .collect();
+                        let rest = leftovers.len().saturating_sub(shown.len());
+                        let suffix = if rest == 0 {
+                            String::new()
+                        } else {
+                            format!(" (+{rest} more)")
+                        };
                         format!(
-                            "configured collection exists; unused collections: {}",
-                            leftovers
-                                .iter()
-                                .map(|name| name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
+                            "configured collection exists; unused collections ({}): {}{suffix}",
+                            leftovers.len(),
+                            shown.join(", ")
                         )
                     };
                     if !staging.is_empty() {
