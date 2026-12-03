@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 検証を `scripts/verify-all.sh` に集約（fmt / build / test / clippy / rustdoc / markdownlint / shellcheck / ci-smoke / docs drift / e2e / secrets）。`pipefail` で失敗を見落とさないことを、テストを壊して exit 101 で止まることで確認
+
 - [x] `doctor --output` を追加（他コマンドと同じ上書き警告 + 原子的置換）。CI ログで gates/e2e-qdrant/msrv の全チェックが実際に走っていることも確認
 
 - [x] `ci-smoke.sh` が release 前提で `verify-cli-docs.sh` を常にスキップしていた（CI では未実行）のを修正。`BIN` を呼び出し元から渡す形に統一し、debug のみの状況でも検査が効くことを実測

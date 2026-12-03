@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/verify-all.sh`（fmt〜secrets までの検証を `set -euo pipefail` 付きで一括実行）
+
 - `doctor --output PATH`（レポートをファイルへ保存。上書き警告と原子的置換は他コマンドと同じ）
 
 - `scripts/verify-oracles.sh`（検証スクリプトが不一致を検出できるかの mutation テスト）を追加し、`e2e-local.sh` から実行

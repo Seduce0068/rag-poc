@@ -1447,3 +1447,22 @@ error: could not compile `ragcore` (bin "ragcore")
 削除して解決。**コミット前チェックで clippy の失敗を見落とした**原因は、`cargo clippy … | grep …`
 のようにパイプすると終了コードが `grep` のものになり、`&&` 連鎖が止まらないこと。
 以後は `set -o pipefail` を付けて実行する（このセッションで 3 回目の同種の見落とし）。
+
+### 検証を 1 コマンドに集約（サイクル 69）
+
+`cargo clippy … | grep …` のようにパイプすると終了コードが後段のものになり、失敗を見落とす
+（このセッションで 3 回やらかした）。手順を手で並べる限り再発するので、
+`scripts/verify-all.sh` に `set -euo pipefail` 付きで集約した。
+
+```console
+$ bash scripts/verify-all.sh
+=== fmt === / === build === / === test === / === clippy === / === rustdoc ===
+=== markdownlint === / === shellcheck === / === ci-smoke === / === docs drift ===
+=== e2e-local === / === secrets ===
+verify-all: ok
+```
+
+失敗検出の確認: `gate.rs` の `error_code` をわざと変えると、`test` の段階で
+**exit 101** で停止する（後続のステップは実行されない）。復元後は `verify-all: ok`。
+
+`SKIP_E2E=1` で Qdrant の無い環境でも使える。CI の 4 ジョブと同じ内容をカバーする。

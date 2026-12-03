@@ -277,6 +277,19 @@ $ BIN=/tmp/fake-query.sh python3 scripts/verify-filters.py "Rustonomicon"
 この手順は `scripts/verify-oracles.sh` として自動化してあり、`scripts/e2e-local.sh` の最後で毎回走る
 （Qdrant とスタブ埋め込みが要るので、`e2e-qdrant` ジョブで実行される）。
 
+## 変更後の検証（1 コマンド）
+
+```bash
+bash scripts/verify-all.sh            # fmt → build → test → clippy → rustdoc → markdownlint
+                                      # → shellcheck → ci-smoke → docs drift → e2e → secrets
+SKIP_E2E=1 bash scripts/verify-all.sh # Qdrant が無い環境向け
+```
+
+`set -euo pipefail` で **1 つでも失敗したら止まる**。`cargo clippy … | grep …` のようにパイプすると
+終了コードが後段のものになり失敗を見落とすため、手で並べずこのスクリプトを使う。
+CI は `gates`（fmt / clippy / test / audit / ci-smoke / markdownlint）、`e2e-qdrant`、
+`msrv`（1.88）、`secret-scan` の 4 ジョブで同じ内容を検査する。
+
 ## スクリプトからバイナリを呼ぶとき
 
 スクリプトが `ragcore` を呼ぶ場合は、**既定パスを release に固定しない**。`BIN` 環境変数で受け取り、
