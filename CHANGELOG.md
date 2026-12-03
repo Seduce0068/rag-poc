@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ingest --skip-unreadable` とジャーナルによる中断再開、走査上限・除外の設定
 - `--dry-run` の埋め込みコスト見積り（バッチ数・概算時間）
 
+### Changed
+
+- 出力先の扱いを全コマンドで統一（親ディレクトリが無ければ走査前にエラー、上書き警告、原子的置換）。`ingest --summary` は自動作成をやめ、`stats --output` は統一メッセージと上書き警告を出す
+
 ### Fixed
 
 - `ingest --summary` の書き込みを原子的置換に統一（親ディレクトリの自動作成は維持）

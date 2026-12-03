@@ -597,10 +597,8 @@ fn write_run_summary(
         "elapsed_ms": elapsed.as_millis() as u64,
     }))
     .map_err(|_| "summary serialization failed".to_string())?;
-    // 親ディレクトリは従来どおり自動作成する（CI から `--summary out/run.json` と呼べる）。
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|_| "summary directory create failed".to_string())?;
-    }
+    // 親ディレクトリは他コマンドの `--output` と同じく「利用者が用意する」前提
+    // （黙って作るとパスの打ち間違いに気付きにくい）。存在確認は走査前に済ませてある。
     // 書き込みは他の出力と同じく原子的に置換する（中断時に半端な JSON を残さない）。
     crate::fsutil::write_file_atomic(path, &body)
         .map_err(|error| format!("summary write failed: {error}"))

@@ -1595,6 +1595,11 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             checkpoint,
             skip_unreadable,
         } => {
+            // 走査・埋め込みを始める前に出力先を検査する（数万件を処理した後に書き込みで
+            // 失敗すると、その時間が無駄になる）。
+            if let Some(path) = &summary {
+                ragcore::fsutil::ensure_output_dir(std::path::Path::new(path))?;
+            }
             // --recreate 前提のフラグを単独で渡されたら、効果が無いことを知らせる。
             if !recreate && (yes || allow_empty) {
                 eprintln!(

@@ -1692,3 +1692,39 @@ exit=0, /tmp/nodir3/s.json が生成され、JSON として妥当
 これでユーザー向けファイル出力はすべて `temp → flush → fsync → rename` になった
 （`--output` / `--csv` / `--summary` / `doctor --output` / checkpoint / journal）。
 差分を入れるたびに「既存の挙動を壊していないか」を確認する必要がある、という典型例。
+
+### 出力先ディレクトリの扱いがコマンド間でばらばらだった（サイクル 81）
+
+| コマンド | 親が無いときの挙動 | エラーの文面 |
+| --- | --- | --- |
+| `stats --output` | **エラー** | `failed to write …: No such file or directory`（OS の文面そのまま） |
+| `config` / `query` / `compare` / `doctor` / `evaluate` / `gen-qrels` | エラー | `output directory does not exist: … (create it, …)` |
+| `ingest --summary` | **自動作成して成功** | — |
+
+3 通りに分かれていたので、すべて「明示エラー + 統一メッセージ + 走査前の検査」に揃えた。
+
+```console
+$ ragcore ingest --corpus-dir /tmp/prunebig --summary /tmp/par4/s.json
+{"error":"output directory does not exist: /tmp/par4 (create it, or pass a path in an existing directory)"}
+real 0m0.002s      # 41k チャンクを処理せずに止まる
+```
+
+`stats` は OS のエラーを垂れ流していたので `emit_file_only` に寄せ、上書き警告も出るようにした。
+`ingest --summary` は**自動作成をやめた**（サイクル 80 で「自動作成を維持」と書いたが、他と
+揃える方を優先した。利用者が明示的にディレクトリを用意する契約に統一）。
+
+`docs/reference.md` に「出力先の扱い」節を追加し、4 つの規則（親なしはエラー / 走査前検査 /
+上書き警告 / 原子的置換）と例外（checkpoint・journal は自動作成）を明記。
+
+### テスト同士が一時ディレクトリ名で衝突（サイクル 81 の追補）
+
+`ingest --summary` の早期検査テストを追加した際、既存テストと同じ `temp_dir("ingest-summary")` を
+使ってしまい、並列実行で互いのファイルを消し合って既存テストが FAILED になった。
+
+```text
+test ingest_summary_reports_embedded_and_skipped ... FAILED
+```
+
+名前を `ingest-summary-missing-dir` に変えて解決。`temp_dir()` は**プロセス ID のみ**で名前を
+分けるため、テストごとに一意な名前にする必要がある（`rustfmt` もテスト並列も通るが、
+実行順で落ちる再現しにくい失敗になる）。

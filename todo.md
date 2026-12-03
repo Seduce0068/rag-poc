@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 出力先の扱いを全コマンドで統一（親なしは走査前にエラー / 上書き警告 / 原子的置換）。`ingest --summary` の自動作成を廃止し、`stats --output` の OS エラー垂れ流しを修正して docs に規則を明記
+
 - [x] `ingest --summary` の非原子的書き込みを統一（親ディレクトリ自動作成は維持して退行を回避）。ユーザー向け出力は全て `temp → fsync → rename` になった
 
 - [x] `evaluate --csv` を他の出力と同じ作法（原子的置換 + 上書き警告）に統一し、CSV 先の検査を検索前に移動。`RAG_CHECKPOINT_PATH`・コレクション別 checkpoint が `doctor` に正しく反映されることも実測

@@ -278,7 +278,8 @@ pub fn run_stats(format: &str, output: Option<&str>) -> Result<(), String> {
         )
     };
     if let Some(path) = output {
-        std::fs::write(path, &out).map_err(|error| format!("failed to write {path}: {error}"))?;
+        // 他のコマンドと同じ作法（上書き警告 + 原子的置換 + 分かりやすいエラー）に揃える。
+        crate::render::emit_file_only(&out, path)?;
     }
     print!("{out}");
     Ok(())

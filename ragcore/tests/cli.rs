@@ -490,6 +490,37 @@ fn ingest_rejects_invalid_scan_limits() {
 /// （無出力だと自動化側で成否を判断できない）。
 /// 出力先ディレクトリが無いときは、パスと対処を示すエラーで止まる。
 /// `--summary` は増分投入の実効値（embedded / skipped）を含む。
+/// `ingest --summary` も他の出力と同じく、親ディレクトリが無ければ走査前に止まる。
+#[test]
+fn ingest_summary_path_is_checked_before_scanning() {
+    let dir = temp_dir("ingest-summary-missing-dir");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).expect("corpus");
+    std::fs::write(corpus.join("a.md"), "# A\n本文\n").expect("doc");
+    let missing = dir.join("nodir").join("summary.json");
+    let out = Command::new(bin())
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &corpus.to_string_lossy(),
+            "--summary",
+            &missing.to_string_lossy(),
+        ])
+        .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("output directory does not exist"),
+        "stderr: {stderr}"
+    );
+    assert!(!missing.exists(), "summary must not be written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn ingest_summary_reports_embedded_and_skipped() {
     let dir = temp_dir("ingest-summary");
