@@ -2400,3 +2400,25 @@ docs には「数値系 env は空文字を未設定として扱い、解釈で�
 
 `eval_repeat()` を `Result<usize, String>` に変更し、呼び出し側で `?` する形にした。
 テスト `eval_repeat_follows_numeric_env_rules` で 5 ケースを固定（環境変数を触るので `ENV_LOCK` で直列化）。
+
+### `RAG_QDRANT_MAX_SCROLL_PAGES` も不正値を黙って無視していた（サイクル 113）
+
+前ラウンドで `RAG_EVAL_REPEAT` を直したので、他の env を全件監査した。数値系はほぼ
+「解釈できない値はエラー」だったが、`RAG_QDRANT_MAX_SCROLL_PAGES` だけは
+`.ok().and_then(parse).filter(range).unwrap_or(既定)` で**範囲外も不正値も黙って既定**だった。
+
+「上限を上げたつもりが効いていない」事故に直結する（しかも挙動は静かに既定のまま）。
+
+```console
+$ RAG_QDRANT_MAX_SCROLL_PAGES=abc ragcore query …
+{"error":"RAG_QDRANT_MAX_SCROLL_PAGES must be a non-negative integer","error_code":"validation"}
+$ RAG_QDRANT_MAX_SCROLL_PAGES=0 …      → 「1〜10000」エラー
+$ RAG_QDRANT_MAX_SCROLL_PAGES=        → 既定（空文字は未設定）
+```
+
+`scroll_page_limit()` を `Result<usize, String>` にして呼び出し側で `?`。テスト
+`scroll_page_limit_env_rules` で 6 ケースを固定（`ENV_LOCK` で直列化）。docs にも範囲と規則を追記。
+
+残りの直接 env 読み取り（`RAG_SCAN_MAX_FILES` / `RAG_SCAN_MAX_DEPTH` / `RAG_PRESET` /
+`RAG_SCAN_EXCLUDE` / `OPENCODE_*`）は、いずれも不正値をエラーにするか未設定扱いで、
+非一貫なフォールバックは無かった。

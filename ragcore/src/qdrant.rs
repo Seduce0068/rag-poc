@@ -28,12 +28,24 @@ const MAX_SCROLL_PAGES: usize = 100;
 const MAX_SCROLL_PAGES_LIMIT: usize = 10_000;
 
 /// scroll のページ上限。既定 100、不正値・範囲外は既定へフォールバック。
-fn scroll_page_limit() -> usize {
-    std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value >= 1 && *value <= MAX_SCROLL_PAGES_LIMIT)
-        .unwrap_or(MAX_SCROLL_PAGES)
+fn scroll_page_limit() -> Result<usize, String> {
+    // 他の数値系 env と同じ規則: 空文字は未設定、解釈できない値・範囲外はエラー
+    // （黙って既定へ落とすと「上限を上げたつもりが効いていない」事故になる）。
+    match std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES") {
+        Ok(raw) if raw.trim().is_empty() => Ok(MAX_SCROLL_PAGES),
+        Ok(raw) => {
+            let value: usize = raw.trim().parse().map_err(|_| {
+                "RAG_QDRANT_MAX_SCROLL_PAGES must be a non-negative integer".to_string()
+            })?;
+            if !(1..=MAX_SCROLL_PAGES_LIMIT).contains(&value) {
+                return Err(format!(
+                    "RAG_QDRANT_MAX_SCROLL_PAGES must be between 1 and {MAX_SCROLL_PAGES_LIMIT}"
+                ));
+            }
+            Ok(value)
+        }
+        Err(_) => Ok(MAX_SCROLL_PAGES),
+    }
 }
 
 /// f64 秒を安全な `Duration` へ変換する（負・NaN・無限大・過大値は既定値）。
@@ -212,13 +224,13 @@ impl QdrantClient {
         with_vector: bool,
         min_pages: usize,
     ) -> Result<ScrollResult, String> {
-        let pages = scroll_page_limit().max(min_pages.clamp(1, MAX_SCROLL_PAGES_LIMIT));
+        let pages = scroll_page_limit()?.max(min_pages.clamp(1, MAX_SCROLL_PAGES_LIMIT));
         self.scroll_with_pages(with_vector, pages)
     }
 
     /// scroll API をページングして全 point を返す（フラグ別名）。
     pub fn scroll_all_with_vectors_flag(&self, with_vector: bool) -> Result<ScrollResult, String> {
-        self.scroll_with_pages(with_vector, scroll_page_limit())
+        self.scroll_with_pages(with_vector, scroll_page_limit()?)
     }
 
     fn scroll_with_pages(&self, with_vector: bool, pages: usize) -> Result<ScrollResult, String> {
@@ -440,6 +452,9 @@ fn count_from_response(data: &Value) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 環境変数を書き換えるテスト同士の競合を防ぐ。
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     use crate::config::{CloudConfig, Config};
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -785,5 +800,33 @@ mod tests {
             points_from_response(&valid).unwrap(),
             vec![json!({ "id": 9 })]
         );
+    }
+    /// スクロールページ上限の env は、他の数値系 env と同じ規則で解釈する。
+    #[test]
+    fn scroll_page_limit_env_rules() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        std::env::remove_var("RAG_QDRANT_MAX_SCROLL_PAGES");
+        assert_eq!(scroll_page_limit().unwrap(), MAX_SCROLL_PAGES);
+
+        std::env::set_var("RAG_QDRANT_MAX_SCROLL_PAGES", "");
+        assert_eq!(
+            scroll_page_limit().unwrap(),
+            MAX_SCROLL_PAGES,
+            "空文字は未設定"
+        );
+
+        std::env::set_var("RAG_QDRANT_MAX_SCROLL_PAGES", "50");
+        assert_eq!(scroll_page_limit().unwrap(), 50);
+
+        std::env::set_var("RAG_QDRANT_MAX_SCROLL_PAGES", "abc");
+        assert!(scroll_page_limit().is_err(), "解釈できない値はエラー");
+
+        std::env::set_var("RAG_QDRANT_MAX_SCROLL_PAGES", "0");
+        assert!(scroll_page_limit().is_err(), "0 は範囲外");
+
+        std::env::set_var("RAG_QDRANT_MAX_SCROLL_PAGES", "999999");
+        assert!(scroll_page_limit().is_err(), "上限超えは範囲外");
+
+        std::env::remove_var("RAG_QDRANT_MAX_SCROLL_PAGES");
     }
 }
