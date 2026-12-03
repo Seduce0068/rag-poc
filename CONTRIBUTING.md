@@ -268,6 +268,10 @@ MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で�
 `scripts/ci-smoke.sh` から呼ばれるので、`gates` ジョブで毎回検査される。フラグを増減したら
 reference の表も同じコミットで更新すること。
 
+`bash scripts/verify-docs-surface.sh` は「面」の一致を見る。`doctor` が返す検査名と
+`gate::ErrorKind` が返す `error_code` の値が、reference の表にすべて載っているかを検査する
+（`warn` ステータスのように、実装だけ進んで説明が古くなる事故を防ぐ）。
+
 `bash scripts/verify-env-docs.sh` は同じことを**環境変数**について行う。docs にあって実装が読まない
 「幽霊変数」と、実装が読むのに docs に無い「未記載変数」の両方を検出する（`HOME` などの OS 由来は除外）。
 

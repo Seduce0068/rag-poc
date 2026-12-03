@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] doctor の検査名（10）と `error_code`（6）の docs 一致を `scripts/verify-docs-surface.sh` で CI 化。drift 検査 3 本（CLI フラグ / 環境変数 / 面）が `gates` で毎回走る
+
 - [x] 実装と docs の突き合わせを継続: `doctor` の `warn` ステータスが説明に無かったのを修正。doctor の検査名 10 件と分類パターン 30 件がコードと一致することを機械的に確認
 
 - [x] `error_code` の docs 表と実装を突き合わせ、`validation` が docs 未記載かつ実メッセージに不一致（常に unknown）だったのを修正。判定パターンを実際の CLI 文言に合わせ、connection/auth/timeout の分類が変わらないことを実測

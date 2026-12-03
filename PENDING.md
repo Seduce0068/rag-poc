@@ -1242,3 +1242,25 @@ docs の表にも `validation` の行を追加。テスト 2 件の期待値（`
 
 分類パターン（`gate::classify_error_message`）の全 30 パターンがコード中の文字列リテラルと
 一致することも確認した（サイクル 59 の `validation` のような死んだ分岐が他に無いことの確認）。
+
+### docs と実装の「面」の検査を追加（サイクル 61）
+
+サイクル 60 で手作業で確認した 2 点（doctor の検査名・`error_code` の値）を
+`scripts/verify-docs-surface.sh` として固定した。
+
+```console
+$ bash scripts/verify-docs-surface.sh
+verify-docs-surface: ok (10 doctor checks, 6 error codes)
+
+# 検査の有効性（両方向）
+$ doctor の docs 行を 1 つ壊す → "doctor の検査名が docs に無い: checkpoint"
+$ `invalid_response` を docs で改名 → "error_code が docs に無い: invalid_response"
+```
+
+`ci-smoke.sh` から呼ぶため `gates` ジョブで毎回走る。これで drift 検査は 3 本になった:
+
+| スクリプト | 対象 |
+| --- | --- |
+| `verify-cli-docs.sh` | CLI フラグ（41 個） |
+| `verify-env-docs.sh` | 環境変数（47 個） |
+| `verify-docs-surface.sh` | doctor 検査名（10）・error_code（6） |

@@ -84,6 +84,9 @@ fi
 # 環境変数のドリフト検出（docs と実装の両方向）。
 bash scripts/verify-env-docs.sh
 
+# docs と実装の「面」（doctor の検査名 / error_code）のドリフト検出。
+bash scripts/verify-docs-surface.sh
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。
