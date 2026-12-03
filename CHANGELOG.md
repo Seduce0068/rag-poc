@@ -112,6 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `evaluate` の要約に走査打ち切りの警告行を追加（`recall 0.000` が打ち切り由来だと stdout でも分かる）
+
 - 走査上限のエラーに天井値（`RAG_SCAN_MAX_FILES` 最大 200000 / `RAG_SCAN_MAX_DEPTH` 最大 64）を併記
 
 - 非 UTF-8 ファイルの読み取りエラーに `--skip-unreadable` の案内を追加（修正できない外部コーパスを扱う場合の選択肢）

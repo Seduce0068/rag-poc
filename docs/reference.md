@@ -539,7 +539,18 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 
 つまり 43 万 point 規模では、keyword / hybrid は「**速いが不完全**（0.46 秒）」か
 「**完全だが遅い**（7.1 秒）」のどちらかになる。打ち切り時は stderr に警告が出て、JSON では
-`truncated: true` が返る。大規模コレクションで厳密な結果が要るなら dense（または分割）を選ぶ。
+`truncated: true` が返る。`evaluate` では成果物の `truncated_queries` に件数が入り、
+標準出力の要約にも「走査打ち切りの行が N 件あります。この指標は不完全な候補集合に基づきます」と出る。
+
+実例（同じ qrels・同じ 43 万 point のコレクション）:
+
+| モード | recall | `truncated_queries` |
+| --- | --- | --- |
+| `dense` | 1.000 | 0 |
+| `keyword` | **0.000** | **1** |
+
+keyword の 0.000 は「検索能力が無い」のではなく「25,600 point で走査を打ち切ったため正解に
+到達していない」。この違いを人間が読み取れるようにするのが `truncated_queries` と上記の警告。大規模コレクションで厳密な結果が要るなら dense（または分割）を選ぶ。
 
 走査は**既定の上限（10,000 ファイル / 深さ 16）を超える**ため、`~/references` 全体を測るときは
 上限を上げる。また `doc-specs/asciidoctor/test/fixtures/iso-8859-1.txt` のような非 UTF-8 ファイルが

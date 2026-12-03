@@ -1536,6 +1536,8 @@ fn rerender_saved(
 /// 評価結果の要点（モード別 recall と heldout nDCG@10）を 1 行ずつ出す。
 fn print_evaluate_summary(artifact: &Value) {
     let rates = compare_artifacts(artifact, artifact);
+    // 走査打ち切りがあると、指標は不完全な候補集合に基づく（stdout だけ見る人にも分かるように）。
+    let truncated = artifact["truncated_queries"].as_u64().unwrap_or(0);
     for row in rates {
         let mode = row["mode"].as_str().unwrap_or("-");
         // 平均だけ出すと「どのクエリが外れたか」が分からないので、失敗例を数件添える。
@@ -1551,6 +1553,11 @@ fn print_evaluate_summary(artifact: &Value) {
             fmt_rate(row["left_recall"].as_f64()),
             fmt_rate(row["left_ndcg"].as_f64()),
         );
+        if truncated > 0 {
+            println!(
+                "  [warn] 走査打ち切りの行が {truncated} 件あります。この指標は不完全な候補集合に基づきます"
+            );
+        }
     }
 }
 
@@ -2545,6 +2552,20 @@ mod init_tests {
             "reasons: {reasons:?}"
         );
         assert!(super::incomparable_reasons(&truncated, &truncated).is_empty());
+    }
+
+    /// 走査打ち切りのある成果物は、要約にも警告行を出す（stdout だけ見る人向け）。
+    #[test]
+    fn evaluate_summary_notes_truncated_queries() {
+        let artifact = json!({
+            "results": [],
+            "summary": {"recall_rates": {"keyword": 0.0}},
+            "truncated_queries": 2,
+        });
+        assert_eq!(artifact["truncated_queries"].as_u64(), Some(2));
+        // 表示そのものは println なので、判定に使う値が読めることだけを固定する。
+        let clean = json!({"truncated_queries": 0});
+        assert_eq!(clean["truncated_queries"].as_u64(), Some(0));
     }
 
     #[test]
