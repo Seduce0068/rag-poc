@@ -1060,6 +1060,11 @@ $ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corp
 通常の ingest も `--recreate` も「16 チャンク埋め込み → そのまま投入」を繰り返す（全件を先に埋めない）。
 数十万チャンクでもベクトルでメモリを圧迫せず、中断時の損失も 1 バッチ分に抑えられる。
 
+ただし **`--recreate` の昇格段階だけは全件をメモリに載せる**（staging から読み戻して検証してから
+元コレクションを上書きするため）。41,311 チャンク・8 次元で実測 206 MB（通常の ingest は 29 MB）。
+`scrolled.points` の clone をやめて 420 MB から半減させたが、コーパス規模に比例する点は残る。
+数百万チャンク規模で `--recreate` を使う場合はメモリを見積もること。
+
 大量コーパスでは 1 回の ingest に数時間かかる。upsert が成功したチャンクは
 `<checkpoint>.journal` に 1 行ずつ追記され（先頭行に payload スキーマを記録し、スキーマが変わったジャーナルは無視する）、**中断しても次回はその続きから再開**する
 （`[ingest] journal: N chunks from a previous run` と表示）。正常完了時にチェックポイントへ

@@ -470,7 +470,13 @@ vectors_ok={stored_vectors_ok} count_matched={count_matched} (expected={total}, 
         return Err(promote_failure(PromoteStage::PromoteUpsert));
     }
     // staging から読み戻した point（payload + vector）をそのまま昇格に使う。
-    let promoted = scrolled.points.clone();
+    // clone するとコーパス全体が二重にメモリへ載る（41k チャンクで +200MB 程度）ので、
+    // ID だけ先に控えて本体は move して使う。
+    let mut promoted = scrolled.points;
+    let promoted_ids: Vec<u64> = promoted
+        .iter()
+        .filter_map(|point| point.get("id").and_then(Value::as_u64))
+        .collect();
 
     // 元は削除せず上書きする。DELETE 後の create/upsert 失敗で旧データが
     // 完全に失われる経路を無くす（部分更新には留まるが復旧可能）。
@@ -487,12 +493,9 @@ vectors_ok={stored_vectors_ok} count_matched={count_matched} (expected={total}, 
             .upsert(batch)
             .map_err(|_| promote_failure(PromoteStage::PromoteUpsert))?;
     }
-    // 昇格に含まれない元コレクションの古い point（幽霊ヒット）を削除する。
-    // 元コレクション全体の DELETE は行わず、staging は回収可能に保つ。
-    let promoted_ids: Vec<u64> = promoted
-        .iter()
-        .filter_map(|point| point.get("id").and_then(Value::as_u64))
-        .collect();
+    // 昇格が終わったら本体は捨てる（以降は ID だけあれば検証できる）。
+    promoted = Vec::new();
+    drop(promoted);
     let original_scrolled = original
         .scroll_all_unbounded()
         .map_err(|error| promote_failure_with(PromoteStage::PruneObsolete, &error))?;

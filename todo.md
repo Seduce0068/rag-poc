@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `--recreate` の昇格で全 point を clone していたのを除去し、最大メモリを 420 MB → 206 MB に削減（41k チャンク）。通常 ingest 29 MB との対比を docs に記録
+
 - [x] `doctor` の未使用コレクション一覧が 1,092 文字の 1 行になっていたのを、先頭 10 件 + `(+N more)` に制限（185 文字）。docs も更新
 
 - [x] CLI テストの環境依存（`source .env` 後・llama-server 稼働時に落ちる）を `bin_command()` で解消（62 箇所）。`--dry-run` の時間見積りを幅表示に変更

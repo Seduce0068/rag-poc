@@ -2286,3 +2286,24 @@ not a measurement)` と**幅**で示すようにした（下限 20ms、上限 30
 
 先頭 10 件 + `(+62 more)` に制限した（1,092 → 185 文字）。総数は括弧内に出すので、
 「いくつ余っているか」は分かる。docs の検査表にも記載。
+
+### `--recreate` のメモリが 420 MB だった（サイクル 107）
+
+41,311 チャンク・8 次元で測ると、通常の `ingest` は **29 MB**、`--recreate` は **420 MB**。
+昇格段階で `scrolled.points.clone()` しており、コーパス全体が二重にメモリへ載っていた。
+
+```rust
+// 修正前: 全 point を clone（= 2 倍のメモリ）
+let promoted = scrolled.points.clone();
+
+// 修正後: ID だけ先に控え、本体は move して使う
+let mut promoted = scrolled.points;
+let promoted_ids: Vec<u64> = ...;
+// upsert 後に本体を解放
+promoted = Vec::new();
+```
+
+実測: **420 MB → 206 MB**（−51%）。点数は 41,311 で不変、所要時間も 40 秒前後で変わらず。
+
+残る 206 MB は「全 point を読み戻して検証してから上書きする」設計によるもので、`--recreate` は
+コーパス規模に比例する。docs の ingest 節に、通常 29 MB / recreate 206 MB の実測と注意を書いた。
