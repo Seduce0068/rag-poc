@@ -52,6 +52,32 @@ if missing_in_help:
 if missing_in_docs:
     print("verify-cli-docs: --help にあるが docs に無い:", ", ".join(missing_in_docs), file=sys.stderr)
     status = 1
+
+# 3. `--help` に説明が無い引数を検出する。
+#    説明があれば、同じ行の後ろ（2 列表示）か次行以降（1 列表示）に文章が続く。
+missing_help = []
+for sub in subcommands:
+    out = subprocess.run([bin_path, sub, "--help"], capture_output=True, text=True).stdout
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped.startswith("--") or "<" not in stripped:
+            continue
+        # 同じ行に説明が続いていれば OK（例: `--top-k <TOP_K>   説明`）。
+        _, _, same_line = stripped.partition(">")
+        if same_line.strip():
+            continue
+        # 次行を見る。空行・`[env:`・別オプション・セクション見出しなら説明なし。
+        following = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if following == "" or following.startswith("--") or following.startswith("["):
+            missing_help.append(f"{sub} {stripped}")
+if missing_help:
+    print(
+        "verify-cli-docs: --help に説明が無い引数: " + "; ".join(missing_help),
+        file=sys.stderr,
+    )
+    status = 1
+
 if status == 0:
     print(f"verify-cli-docs: ok ({len(help_flags)} flags, {len(subcommands)} subcommands)")
 sys.exit(status)

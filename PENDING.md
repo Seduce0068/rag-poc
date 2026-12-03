@@ -1564,3 +1564,28 @@ kill 後の points: 15168
 
 つまり中断のどこで落ちても、次回実行で「安全側（余分に埋め直す）」に倒れて収束する。
 古い checkpoint（`version=1`）は版違いで全量再投入になる（docs に明記）。
+
+### `--help` に説明の無い引数があった（サイクル 75）
+
+`query --top-k` と `evaluate --qrels` / `--output` は説明文が無く、ヘルプに
+`[env: RAG_TOP_K=]` だけ、あるいは何も出ていなかった。
+
+```console
+# 修正前
+      --top-k <TOP_K>
+          [env: RAG_TOP_K=]
+      --qrels <QRELS>
+
+# 修正後
+      --top-k <TOP_K>
+          取得するヒット数（未指定なら RAG_TOP_K。フィルタ適用後の上限） [env: RAG_TOP_K=]
+      --qrels <QRELS>                      評価に使う qrels（simple_queries / heldout_queries）
+```
+
+再発防止として `scripts/verify-cli-docs.sh` に「説明の無いオプション」の検査を追加。
+最初の実装は**隣の行が別オプションの場合を拾えず**（説明を消しても ok になった）、
+検査ロジックを書き直してから `evaluate --qrels <QRELS>` を検出できることを確認した。
+
+あわせて 41k 規模で**同時 ingest のロック**も確認: 後発は
+`another ingest seems to be running for collection 'lock_probe' (lock: …): pid=… start=… host=… started=…`
+で即座に拒否され、先行は 41,311 点で正常終了した。

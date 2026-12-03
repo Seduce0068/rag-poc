@@ -80,6 +80,7 @@ enum Command {
         /// 検索モード。カンマ区切りで複数指定すると比較出力になる
         #[arg(long, default_value = "hybrid")]
         mode: String,
+        /// 取得するヒット数（未指定なら RAG_TOP_K。フィルタ適用後の上限）
         #[arg(long, env = "RAG_TOP_K")]
         top_k: Option<usize>,
         /// 出力形式: text（既定）/ json / jsonl / markdown / csv / tsv
@@ -136,8 +137,10 @@ enum Command {
         /// コレクションを一時的に上書きする
         #[arg(long)]
         collection: Option<String>,
+        /// 評価に使う qrels（simple_queries / heldout_queries）
         #[arg(long)]
         qrels: String,
+        /// 評価結果の JSON を書き出す先
         #[arg(long)]
         output: String,
         /// 比較対象の既存評価結果（回帰検出）
