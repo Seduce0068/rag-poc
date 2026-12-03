@@ -1433,3 +1433,17 @@ doctor の判定どおり」を固定している。
 
 CI 側は `gates` で `ci-smoke`（7 項目）と markdownlint が走り、`e2e-qdrant` でオラクル検出力まで
 含めた E2E、`msrv` で 1.88 のビルド・テストが走ることをログで確認した（全項目が実際に実行されている）。
+
+### CI で clippy が落ちた: 未使用の薄いラッパーを残した（サイクル 68 の追補）
+
+`doctor --output` を追加した際、既存の `run_with_qrels` を残したまま新しい
+`run_with_qrels_to` を足したため、**呼び出し元の無い関数**が生まれ、`-D warnings` で CI が落ちた。
+
+```text
+error: function `run_with_qrels` is never used
+error: could not compile `ragcore` (bin "ragcore")
+```
+
+削除して解決。**コミット前チェックで clippy の失敗を見落とした**原因は、`cargo clippy … | grep …`
+のようにパイプすると終了コードが `grep` のものになり、`&&` 連鎖が止まらないこと。
+以後は `set -o pipefail` を付けて実行する（このセッションで 3 回目の同種の見落とし）。

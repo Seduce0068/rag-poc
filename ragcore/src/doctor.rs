@@ -278,10 +278,6 @@ pub fn run_stats(format: &str, output: Option<&str>) -> Result<(), String> {
 }
 
 /// doctor 本体。`Some` のときだけ qrels 検査を追加する。
-pub fn run_with_qrels(qrels: Option<&str>, format: &str) -> Result<i32, String> {
-    run_with_qrels_to(qrels, format, None)
-}
-
 /// `--output` 付きの入口。`path` があれば同じ内容をファイルにも書く。
 pub fn run_with_qrels_to(
     qrels: Option<&str>,
