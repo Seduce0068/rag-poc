@@ -2751,3 +2751,18 @@ keyword: recall 0.000, nDCG@10 -  (miss 1/1: tokio async runtime)
 ```
 
 docs の性能節にもこの実例表を載せ、`truncated_queries` の読み方を明記した。
+
+### `doctor` の案内文が「above N」で 1 ページ多く要求していた（サイクル 132）
+
+43 万 point のコレクションで `doctor` は次を出す:
+
+```text
+suggestion: keyword/hybrid results may be incomplete.
+  Raise RAG_QDRANT_MAX_SCROLL_PAGES above 1689 or split the collection.
+```
+
+「above 1689」は 1690 以上を意味するが、実測では **1689 で足りる**（`truncated: false`）、
+**1688 では打ち切られる**（`true`）。つまり案内どおり 1690 にすると 1 ページ無駄になる。
+
+文言を `to at least 1689` に修正し、境界の実測（1688 → 打ち切り / 1689 → 完全）を
+コードコメントと docs に残した。この値は `points_count.div_ceil(256)` で計算している。

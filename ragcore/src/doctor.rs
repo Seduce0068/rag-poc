@@ -493,7 +493,9 @@ pub fn run_checks() -> Vec<Check> {
                                             collection_summary(&info)
                                         ),
                                         format!(
-                                            "keyword/hybrid results may be incomplete. Raise RAG_QDRANT_MAX_SCROLL_PAGES above {} or split the collection.",
+                                            // 「above N」だと N+1 必要に読めるが、実測では N ページで足りる
+                                            // （43 万 point で 1689 は成功し 1688 は打ち切られる）。
+                                            "keyword/hybrid results may be incomplete. Raise RAG_QDRANT_MAX_SCROLL_PAGES to at least {} or split the collection.",
                                             count.div_ceil(256)
                                         ),
                                     )),
