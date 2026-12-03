@@ -1193,3 +1193,32 @@ docs の既定値表 28 行を `config --format json` の実効値と突き合�
 「外部コーパスが拒否される」「クラウド接続が許可されない」といった切り分けで、フラグが実際に
 効いているかを見られないのは痛いので公開した。`cloud` オブジェクトは重複定義を避けて 1 か所に統合し、
 秘密値（`api_key`）は引き続き含まないことをテストで固定している（22 キー）。
+
+### `validation` 分類が実メッセージに一度も一致していなかった（サイクル 59）
+
+docs の `error_code` 表と実装を突き合わせたところ、`validation` だけが**表に無く**、さらに
+実装の判定パターン（`unknown search mode` / `invalid parameter` / `must be smaller` /
+`dimension mismatch`）が**実際のメッセージと一致していなかった**。結果として、利用者が直せる
+誤りがすべて `unknown` に落ちていた。
+
+```console
+# 修正前: どれも unknown
+query x --mode bogus   -> unknown | unknown --mode 'bogus'
+query x --top-k 0      -> unknown | --top-k must be between 1 and 1000
+evaluate（qrels 不正） -> unknown | simple_queries must be an array
+query（引数なし）      -> unknown | question is required unless ...
+
+# 修正後: validation（retryable=false）
+query x --mode bogus   -> validation
+query x --top-k 0      -> validation
+evaluate（qrels 不正） -> validation
+query（引数なし）      -> validation
+コレクション不在       -> validation | collection 'nope' does not exist; run ingest first
+Qdrant 停止            -> connection | retryable=true（従来どおり）
+```
+
+判定パターンを実際の CLI 文言（`unknown --` / `must be` / `is required` / `not found` /
+`no such file` / `does not exist` など）に合わせた。接続・認証・タイムアウトの判定が先に走るため、
+`connection` / `auth` / `timeout` の分類は変わらないことを実測で確認している。
+
+docs の表にも `validation` の行を追加。テスト 2 件の期待値（`unknown` → `validation`）を更新した。

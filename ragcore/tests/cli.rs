@@ -759,10 +759,10 @@ fn fatal_errors_include_code_and_retryable() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let parsed: serde_json::Value = serde_json::from_str(stderr.trim()).expect("json error");
-    // 利用者の指定漏れなので、分類は unknown / 再試行不可でなければならない。
+    // 利用者の指定漏れなので validation / 再試行不可でなければならない。
     assert_eq!(
         parsed["error_code"],
-        serde_json::json!("unknown"),
+        serde_json::json!("validation"),
         "stderr: {stderr}"
     );
     assert_eq!(

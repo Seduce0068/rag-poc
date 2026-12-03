@@ -88,12 +88,21 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "failed to parse",
         "unexpected response",
     ];
+    // 利用者が直せる入力・設定の誤り。CLI の検証メッセージに合わせてある
+    // （`unknown --mode` / `--top-k must be between` / `simple_queries must be an array` など）。
     const VALIDATION: &[&str] = &[
         "unknown search mode",
+        "unknown --",
         "invalid parameter",
         "invalid request",
-        "must be smaller",
+        "invalid --",
         "dimension mismatch",
+        "must be",
+        "must not",
+        "is required",
+        "not found",
+        "no such file",
+        "does not exist",
     ];
 
     let lower = message.to_ascii_lowercase();
@@ -460,8 +469,11 @@ mod tests {
             classify_error_message("リクエストがタイムアウトしました"),
             Timeout
         );
-        // コーパス不在などの設定誤りは retryable にしない。
-        assert_eq!(classify_error_message("corpus dir not found"), Unknown);
+        // コーパス不在などの設定誤りは validation（非 retryable）。
+        assert_eq!(
+            classify_error_message("corpus directory not found; set --corpus-dir"),
+            Validation
+        );
     }
 
     #[test]

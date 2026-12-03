@@ -994,5 +994,6 @@ wrote qrels.json with 11 heldout entries; auto-fill drafted query/expected for s
 | タイムアウト | `timeout` | true |
 | 接続失敗（`connection error: could not connect`） | `connection` | true |
 | 応答の形が不正 | `invalid_response` | true |
+| 利用者が直せる入力・設定の誤り（`unknown --mode` / `--top-k must be between` / `must be set` / `is required` / `not found` / `does not exist` など） | `validation` | false |
 
 `RAG_CLOUD_CHAT_ENABLED=1` のときは `RAG_CLOUD_MODEL` が必須です（空文字は設定エラーとして拒否）。
