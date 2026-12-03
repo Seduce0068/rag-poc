@@ -32,6 +32,9 @@ Issue・PR・コミット・成果物へ記載しない。
 変更後は次の順で実行する。コマンド名はプロジェクトで定義済みのものを使い、推測しない。
 リポジトリ直下を cwd とする。
 
+**まず 1 コマンドで通すなら `bash scripts/verify-all.sh`**（下記 1〜6 に加えて shellcheck・
+ドキュメントドリフト・e2e・シークレットスキャンまで含む）。下記は個別に原因を切り分けたいとき用。
+
 ```bash
 # 1. フォーマット
 cargo fmt --manifest-path ragcore/Cargo.toml -- --check

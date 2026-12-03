@@ -2555,3 +2555,16 @@ README の表から `RAG_*` / `QDRANT_URL` / `LLAMA_*` / `OPENCODE_*` / `CHUNK_*
 
 検出力も確認: README に `RAG_BOGUS_VAR` を足すと
 `verify-env-docs: README にあるが実装が読まない: RAG_BOGUS_VAR` で失敗する。
+
+### 手順書の導線が「個別コマンド 6 段」だけだった（サイクル 122）
+
+CONTRIBUTING の「変更後の検証」は個別コマンド 6 段（fmt / test / clippy / smoke / markdownlint /
+betterleaks）から始まり、**`scripts/verify-all.sh`（唯一の検証入口）への導線が下部にしかなかった**。
+上から読んだ人は shellcheck・ドキュメントドリフト・e2e を飛ばす。
+
+冒頭に「まず 1 コマンドで通すなら `bash scripts/verify-all.sh`」を追加し、個別コマンドは
+「原因を切り分けたいとき用」と位置づけた。
+
+あわせて動作確認: `release-check.sh` は未コミット変更を `[NG]` として exit 1、`audit.sh` は
+exit 0（依存 164 crate をスキャン）。手順書に書かれた exit 2 の「audit 未導入」経路は未発生だが、
+スクリプト内の分岐としては維持されている。

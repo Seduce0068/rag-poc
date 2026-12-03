@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] CONTRIBUTING の検証手順に `verify-all.sh` への導線を追加（個別 6 コマンドだけだと shellcheck・docs drift・e2e が抜ける）。`release-check.sh` / `audit.sh` の動作も確認
+
 - [x] `verify-env-docs.sh` に README の環境変数表の検証を追加（実装が読まない変数を検出）。検出力も確認
 
 - [x] e2e に `doctor` の実 Qdrant 検証を追加（従来は skip のまま CI を通っていた）。失敗検出も確認済み
