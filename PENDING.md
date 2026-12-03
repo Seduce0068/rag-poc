@@ -2422,3 +2422,19 @@ $ RAG_QDRANT_MAX_SCROLL_PAGES=        → 既定（空文字は未設定）
 残りの直接 env 読み取り（`RAG_SCAN_MAX_FILES` / `RAG_SCAN_MAX_DEPTH` / `RAG_PRESET` /
 `RAG_SCAN_EXCLUDE` / `OPENCODE_*`）は、いずれも不正値をエラーにするか未設定扱いで、
 非一貫なフォールバックは無かった。
+
+### `--modified-before` に検証が無く、非ゼロ埋め日付が黙って無視されていた（サイクル 114）
+
+`--modified-before 2026-1-1`（ゼロ埋めなし）を渡すと、エラーにならず**フィルタも効かず**全件が
+返っていた。原因は 2 つ:
+
+1. `--modified-before` には**検証が無かった**（`--modified-after` だけ検証していた）
+2. 比較が文字列の辞書順なので、`2026-1-1` は `2026-01-02` より大きいと判定され、期待と逆に通る
+
+```console
+$ ragcore query --input saved.json --modified-before 2026-1-1   # 修正前: exit 0・全件
+{"error":"--modified-before must be a real date in YYYY-MM-DD form (zero-padded), got '2026-1-1'"}  # 修正後
+```
+
+両方向を同じループで検証する形にし、エラー文に「ゼロ埋め」を明記。`--input` 経路でも同じ検証が
+効くこと（検証が入力分岐より前にあること）をテスト `date_filters_require_zero_padded_dates` で固定。

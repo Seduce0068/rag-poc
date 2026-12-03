@@ -1167,6 +1167,44 @@ fn query_requires_question_only_for_plain_search() {
 }
 
 /// フィルタ境界の仕様を固定する（docs は「以降」「以前」「未満を捨てる」＝すべて等値を含む）。
+/// 日付フィルタは両方向とも `YYYY-MM-DD`（ゼロ埋め）を要求し、`--input` 経路でも検証する。
+#[test]
+fn date_filters_require_zero_padded_dates() {
+    let dir = temp_dir("date-filter-validation");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let saved = dir.join("saved.json");
+    std::fs::write(
+        &saved,
+        r##"{"mode":"keyword","hits":[{"source":"a.md","heading":"# A","text":"x","score":0.9,
+            "base_score":0.9,"final_score":0.9,"id":1,"modified":"2026-01-02T00:00:00Z",
+            "llm_score":null,"reranked_by_llm":false}],"truncated":false}"##,
+    )
+    .expect("saved");
+    for (flag, value) in [
+        ("--modified-before", "2026-1-1"),
+        ("--modified-after", "2026-1-1"),
+        ("--modified-before", "notadate"),
+        ("--modified-after", "2026-13-45"),
+    ] {
+        let out = bin_command()
+            .args([
+                "query",
+                "--input",
+                &saved.to_string_lossy(),
+                flag,
+                value,
+                "--format",
+                "json",
+            ])
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(1), "{flag} {value}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("YYYY-MM-DD"), "{flag} {value}: {stderr}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn query_input_filter_boundaries_are_inclusive() {
     let dir = temp_dir("filter-boundaries");

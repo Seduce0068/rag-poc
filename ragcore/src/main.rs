@@ -1722,11 +1722,16 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     return Err("--min-score must be a finite number".to_string());
                 }
             }
-            if let Some(threshold) = &modified_after {
-                if !valid_iso_date(threshold) {
-                    return Err(format!(
-                        "--modified-after must be a real date in YYYY-MM-DD form, got '{threshold}'"
-                    ));
+            for (flag, threshold) in [
+                ("--modified-after", &modified_after),
+                ("--modified-before", &modified_before),
+            ] {
+                if let Some(value) = threshold {
+                    if !valid_iso_date(value) {
+                        return Err(format!(
+                            "{flag} must be a real date in YYYY-MM-DD form (zero-padded), got '{value}'"
+                        ));
+                    }
                 }
             }
             // 上の検証で 1 以上が保証済み。既定値への読み替えは行わない。

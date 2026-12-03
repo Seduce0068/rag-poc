@@ -97,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--modified-before` に日付検証が無く、ゼロ埋めでない日付が黙って無視されていたのを修正（`--modified-after` と同じ検証に統一）
+
 - `RAG_QDRANT_MAX_SCROLL_PAGES` に不正値・範囲外を渡すと黙って既定へ落ちていたのを、他の数値系 env と同じくエラーにした
 
 - `RAG_EVAL_REPEAT` に解釈できない値を渡すと黙って既定値へ落ちていたのを、他の数値系 env と同じくエラーにした
