@@ -137,7 +137,7 @@ export RAG_PRESET=gemini
 export RAG_CLOUD_EMBED_MODEL=gemini-embedding-2
 export RAG_CLOUD_EMBED_DIMENSION=3072
 export RAG_CLOUD_MODEL=deepseek-v4.1-flash
-export OPENCODE_GO_API_KEY=<SET_ME>
+export OPENCODE_GO_API_KEY="ここに実際のキーを入れる"   # 山かっこ（<...>）はシェルのリダイレクト記号になるため引用する
 export RAG_ALLOW_REMOTE_ENDPOINTS=1
 export RAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com
 ```
@@ -158,6 +158,42 @@ ragcore/target/debug/ragcore query 'Pin<&mut Self> が必要な理由は？' \
 - `answer_error` → `RAG_CLOUD_CHAT_ENABLED=1` 未設定、または API キー未設定
 - 次元不一致 → `RAG_VECTOR_SIZE` と `RAG_CLOUD_EMBED_DIMENSION` を実次元に揃える
 - 429 → 無料枠のレート制限。時間を置くか、入力チャンクを分割して再実行する
+
+### シナリオ 3: 埋め込みだけクラウド（検索専用・chat は使わない）
+
+**前提**: Rust toolchain、Qdrant、クラウドの API キー。回答生成はせず、検索結果だけを使う
+（`query --no-answer` や `evaluate` の指標測定、パイプラインへの組み込み向け）。埋め込み単価だけが
+かかるため、chat 込みのシナリオ 2 より安い。
+
+**最小 env**（`RAG_CLOUD_CHAT_ENABLED` を**設定しない**のがポイント）:
+
+```bash
+export RAG_CORPUS_DIR=corpus-subset
+export QDRANT_URL=http://127.0.0.1:6333
+export RAG_VECTOR_SIZE=3072
+export RAG_CLOUD_ENABLED=1
+export RAG_PRESET=gemini
+export RAG_CLOUD_EMBED_MODEL=gemini-embedding-2
+export RAG_CLOUD_EMBED_DIMENSION=3072
+export OPENCODE_GO_API_KEY="ここに実際のキーを入れる"
+export RAG_ALLOW_REMOTE_ENDPOINTS=1
+export RAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com
+```
+
+**コマンド例**:
+
+```bash
+ragcore/target/release/ragcore ingest --corpus-dir "$RAG_CORPUS_DIR"
+ragcore/target/release/ragcore query '対象の質問' --no-answer --format json
+ragcore/target/release/ragcore evaluate --qrels qrels.json --output eval.json
+```
+
+**よくある失敗**:
+
+- `RAG_CLOUD_EMBED_MODEL must be set explicitly` → `RAG_CLOUD_ENABLED=1` では埋め込みモデルを
+  明示する必要がある（プリセットだけでは決まらない）
+- `answer_error` が出る → この構成では chat が無効なので、`--no-answer` を付ける
+- 次元不一致 → `RAG_VECTOR_SIZE` と `RAG_CLOUD_EMBED_DIMENSION` を実次元に揃える
 
 ## 目的
 

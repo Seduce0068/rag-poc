@@ -67,6 +67,13 @@ for case in "${op_cases[@]}"; do
 done
 echo 'ci-smoke: op mode ok'
 
+# ドキュメント中のコピペ例がシェルとして壊れていないか（`VAR=<...>` はリダイレクト記号）。
+if grep -nE '^\s*(export\s+)?[A-Z_]+=<[^>]*>' README.md docs/*.md 2>/dev/null | grep -v 'SET_ME>"' ; then
+  echo 'ci-smoke: shell examples must quote angle-bracket placeholders' >&2
+  exit 1
+fi
+echo 'ci-smoke: shell examples ok'
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。

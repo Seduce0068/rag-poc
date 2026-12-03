@@ -1104,3 +1104,30 @@ wrote .env for preset local (no API key required)
 
 クラウド系（gemini / nvidia / opencode-go）は従来どおり `replace <SET_ME> …` を出す。
 CLI テスト `init_message_matches_preset_needs` で両方向を固定した。
+
+### README のコピペ例がシェルとして壊れていた／3 シナリオの 1 つが欠けていた（サイクル 55）
+
+シナリオ 2 の最小 env が `export OPENCODE_GO_API_KEY=<SET_ME>` になっており、**コピペすると
+構文エラー**（`<` `>` はリダイレクト記号）。サイクル 53 で `init` の生成物は直したが、
+README のコピペ例は同じ罠が残っていた。
+
+```bash
+# 修正前（貼り付けると bash: syntax error near unexpected token `newline'）
+export OPENCODE_GO_API_KEY=<SET_ME>
+
+# 修正後
+export OPENCODE_GO_API_KEY="ここに実際のキーを入れる"   # 山かっこ（<...>）はシェルのリダイレクト記号になるため引用する
+```
+
+また `docs/design-generalization.md` が掲げる 3 シナリオ（埋め込みのみ / chat 込み / フルクラウド）の
+うち、**「埋め込みのみ」が README に無かった**。`RAG_CLOUD_ENABLED=1` かつ
+`RAG_CLOUD_CHAT_ENABLED` 未設定なら成立する（実測: `cloud.enabled=True, chat_enabled=False`）ので、
+検索専用・評価専用の構成としてシナリオ 3 を追加した（埋め込み単価だけなのでシナリオ 2 より安い）。
+
+実測した設定検証:
+
+| 構成 | 結果 |
+| --- | --- |
+| シナリオ 2 の最小 env（実キー相当） | `config` が通る |
+| シナリオ 3（chat 無効） | `cloud.enabled=True, chat_enabled=False, embed_model=gemini-embedding-2` |
+| `RAG_CLOUD_ENABLED=1` で embed モデル未指定 | `RAG_CLOUD_EMBED_MODEL must be set explicitly`（シナリオ 3 の「よくある失敗」に記載） |
