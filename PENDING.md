@@ -1965,3 +1965,18 @@ docs から `recall_delta` を消すと FAILED することを確認。
 | `evaluate` | 21 | 12 |
 | `compare` | 1 | 7 |
 | `stats` / `config` / `doctor` | CLI テストで固定済み | — |
+
+### 複数モード JSON の docs が実装と違っていた（サイクル 92）
+
+docs の例は `{"mode","hits","error"}` と書かれていたが、実際は:
+
+| 階層 | キー |
+| --- | --- |
+| トップレベル | `answer` / `answer_error` / `any_truncated` / `degraded` / `meta` / `modes` / `question`（7） |
+| `modes[]` | `degraded` / `errors`（**複数形・配列**）/ `hits` / `mode` / `truncated` / `usage`（6） |
+| `meta` | `collection` / `modes` / `tool` / `version`（4） |
+
+docs の例を実態に直し、`e2e-local.sh` に複数モードのキー一致検査を追加した
+（期待リストから `any_truncated` を落とすと exit 1 になることを確認）。
+
+これで `query` の 3 形態（単一モード / hits / 複数モード）すべてがキー検査の対象になった。

@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 複数モード（`--mode a,b`）の JSON スキーマ記述を実装に合わせ（`errors` は配列、`any_truncated` / `degraded` / `meta` を明記）し、e2e でキー一致を検査
+
 - docs の `evaluate` 成果物キーの記述を実装に合わせた（`repeat` / `latency_stats` / `usage` は記録される）
 
 - `stats --output` が Qdrant 接続より後に出力先を検査していたのを、他コマンドと同じく先に検査するよう修正。出力先の作法を検証するテストを追加し、docs の古い記述も修正

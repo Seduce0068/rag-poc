@@ -154,15 +154,23 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 {
   "question": "...",
   "modes": [
-    {"mode": "dense", "hits": [ ... ], "error": null},
-    { "mode": "hybrid", "hits": [ ... ], "error": null}
+    {"mode": "dense", "hits": [ ... ], "errors": [], "degraded": false,
+     "truncated": false, "usage": null},
+    {"mode": "hybrid", "hits": [ ... ], "errors": [], "degraded": false,
+     "truncated": false, "usage": null}
   ],
   "answer": "...",
-  "answer_error": null
+  "answer_error": null,
+  "any_truncated": false,
+  "degraded": false,
+  "meta": { ... }
 }
 ```
 
-各 `modes[]` 要素の `hits` は単一モードと同じ hit 形式（`score` / `source` / `text` ほか）。
+`modes[]` のキーは `mode` / `hits` / `errors`（配列）/ `degraded` / `truncated` / `usage`。
+トップレベルは 7 キーで、`any_truncated` は各モードの `truncated` の OR、`degraded` も同様。
+`meta` は `collection` / `modes` / `tool` / `version` の 4 キー。
+各 `modes[].hits` は単一モードと同じ hit 形式（`score` / `source` / `text` ほか）。
 
 `--format json` は `answer` の `[n]` を `citations`（`index` / `source` / `id`、出現順・重複除去）へ
 構造化する。範囲外の引用番号が 1 つでもあれば `null` を返し、`answer` 側の検証結果と揃える。

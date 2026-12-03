@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 複数モード JSON の docs を実装に合わせ（`errors` は配列、`any_truncated`/`degraded`/`meta` を明記）し、e2e でキー一致を検査。`query` の 3 形態すべてが対象に
+
 - [x] `compare --format json` のスキーマを docs に追記し、キー集合 + docs 記載のテストを追加。全 JSON コマンドの成果物契約が docs とテストで結び付いた
 
 - [x] `query` 成果物のトップレベル 3 キー + hit 10 キーが docs に載っているかのテストを追加（`--input` 経由で Qdrant 不要）。docs からキーを消すと FAILED することを確認

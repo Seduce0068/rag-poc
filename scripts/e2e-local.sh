@@ -180,6 +180,28 @@ if [ "$expected_hit_keys" != "$actual_hit_keys" ]; then
 fi
 echo "hit JSON keys match docs/reference.md"
 
+# 複数モード（--mode a,b）の JSON も docs と同じキーか確認する。
+expected_multi_top="answer answer_error any_truncated degraded meta modes question"
+actual_multi_top=$("$BIN" query "セキュリティ" --mode keyword,hybrid --no-answer --format json 2>/dev/null \
+    | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin))))')
+if [ "$expected_multi_top" != "$actual_multi_top" ]; then
+    echo "multi-mode JSON keys differ from docs/reference.md" >&2
+    echo "  expected: $expected_multi_top" >&2
+    echo "  actual:   $actual_multi_top" >&2
+    exit 1
+fi
+expected_multi_row="degraded errors hits mode truncated usage"
+actual_multi_row=$("$BIN" query "セキュリティ" --mode keyword,hybrid --no-answer --format json 2>/dev/null \
+    | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin)["modes"][0])))')
+if [ "$expected_multi_row" != "$actual_multi_row" ]; then
+    echo "multi-mode row keys differ from docs/reference.md" >&2
+    echo "  expected: $expected_multi_row" >&2
+    echo "  actual:   $actual_multi_row" >&2
+    exit 1
+fi
+echo "multi-mode JSON keys match docs/reference.md"
+
+
 echo '--- query (hybrid-rerank) ---'
 "$BIN" query "セキュリティ" --mode hybrid-rerank --format json 2>/dev/null \
   | python3 -c "import sys,json;d=json.load(sys.stdin);print('hits:',len(d['hits']),'degraded:',d['degraded'],'answer:',d.get('answer'))"
