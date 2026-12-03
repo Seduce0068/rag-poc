@@ -21,3 +21,9 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 clap = { version = "4", features = ["derive", "env"] }
 url = "2"
 time = { version = "0.3", features = ["formatting"] }
+
+[profile.release]
+# 配布する CLI なので、サイズと実行速度を優先する（ビルド時間は少し伸びる）。
+lto = "thin"
+codegen-units = 1
+strip = true

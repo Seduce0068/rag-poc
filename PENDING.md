@@ -1744,3 +1744,23 @@ let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
 検証: わざと衝突する名前へ戻して `cargo test --test cli` を実行 → **48 件すべて成功**（以前は
 既存テストが FAILED になった）。一意化が効いていることを確認して元に戻した。
+
+### リリースビルドの設定が無かった（サイクル 83）
+
+`[profile.release]` が未設定だったので、`lto = "thin"` / `codegen-units = 1` / `strip = true` を足した。
+
+| 項目 | 設定前 | 設定後 |
+| --- | --- | --- |
+| バイナリサイズ | 6.53 MB | 5.00 MB（−23%） |
+| 41k チャンク `--recreate` | 19.5 秒 | 19.2 秒 |
+| クリーンビルド | 約 10 秒 | 約 40 秒 |
+
+速度はほぼ同じでサイズだけが下がった（計測は同一マシン・同一コーパスで 2 回ずつ）。
+`panic = "abort"` は入れていない（テストが unwind を必要とするため）。
+
+あわせて確認したこと:
+
+- 依存 9 クレートはすべて使用されている（`serde` / `serde_json` / `reqwest` / `clap` / `sha2` / `blake2` / `url` / `time`）
+- `cargo audit` は 164 クレートを走査して**脆弱性 0 件**
+- 重複依存は `base64`（0.22 / 0.23）の 1 組だけで、どちらも reqwest の推移的依存
+- `LICENSE`（AGPL-3.0-or-later）と `Cargo.toml` の `license` が一致
