@@ -307,7 +307,7 @@ JSON（`{"checks": [{"name", "status", "message", "suggestion"}]}`）を標準�
 | `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
 | `checkpoint` | `RAG_INGEST_CHECKPOINT` 有効時、既定パスの checkpoint が読めるか（キー数も表示）。壊れていると全量再取り込みになるため error |
 | `qrels` | `--qrels` 指定時のみ。スキーマ（`simple_queries` / `heldout_queries`）と各クエリの型を検証。両方が空なら error。simple に `expected`、heldout に `relevant_sources` が無い行があれば warn（該当行の指標は必ず 0 になるため。両方あれば 1 行にまとめて報告） |
-| `qrels_sources` | `--qrels` 指定時のみ。`relevant_sources` がコーパスに実在するか（先頭 5 件まで表示） |
+| `qrels_sources` | `--qrels` 指定時のみ。`relevant_sources` が**解決後のコーパス**に実在するか（先頭 5 件まで表示）。どのコーパスを見たかをメッセージに含めるので、`RAG_CORPUS_DIR` の取り違えに気づける |
 
 `status` は `ok` / `warn` / `error` / `skip`。`warn` は「失敗ではないが知っておくべき状態」
 （例: 点数が keyword の走査上限を超えている）で、**終了コードには影響しない**。

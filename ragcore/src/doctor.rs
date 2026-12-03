@@ -207,15 +207,18 @@ fn qrels_sources_check(path: &str) -> Check {
     }
     missing.sort();
     let shown: Vec<String> = missing.iter().take(5).cloned().collect();
+    // どのコーパスを見たのかを必ず示す（別ディレクトリを指していて「無い」と言われる誤解を防ぐ）。
+    let corpus_label = config.corpus_dir.display().to_string();
     make_check(
         "qrels_sources",
         STATUS_ERROR,
         format!(
-            "{} qrels relevant_sources are missing from the corpus: {}",
+            "{} qrels relevant_sources are missing from the corpus '{corpus_label}': {} \
+(files are matched relative to that directory; set RAG_CORPUS_DIR to the corpus the qrels was generated from)",
             missing.len(),
             shown.join(", ")
         ),
-        "Fix the paths in qrels or restore the files in the corpus.",
+        "Fix the paths in qrels, restore the files, or point RAG_CORPUS_DIR at the right corpus.",
     )
 }
 

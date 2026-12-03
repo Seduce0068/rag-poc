@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `doctor` の `qrels_sources` エラーに照合したコーパス名を表示（evaluate は通るのに doctor が落ちる理由が分からなかった）。docs も更新
+
 - [x] `gen-qrels` が heldout に使われない `expected` を生成していたのを修正（スケルトン + `--auto-fill` の 2 箇所）。`auto_filled` マーカーは維持しテストで固定
 
 - [x] `doctor --qrels` の検査を simple の `expected` 欠落にも拡張（`qrels_missing_targets()` に一般化）。両方ある場合は 1 行にまとめて報告

@@ -2900,3 +2900,19 @@ heldout の採点に使われるのは `relevant_sources` だけ。つまり「`
 テスト `qrels_skeleton_heldout_has_no_expected` を追加し、docs の `gen-qrels` 節も更新。
 
 **気づき**: 「自分で作った成果物を自分の検査に通す」と、こういう自己矛盾が見つかる。
+
+### `qrels_sources` のエラーが「どのコーパスを見たか」を言っていなかった（サイクル 141）
+
+`doctor --qrels` に `~/knowledge` から生成した qrels を渡すと、`RAG_CORPUS_DIR` が既定の
+`corpus-subset` のままなので `11 qrels relevant_sources are missing from the corpus` で error。
+一方 `evaluate` は同じ qrels で recall 1.000 を出す。**どちらも正しい**が、doctor のメッセージに
+コーパス名が無いため「なぜ evaluate は通るのに doctor は落ちるのか」が分からなかった。
+
+```console
+# 修正後
+[error] qrels_sources: 11 qrels relevant_sources are missing from the corpus 'corpus-subset':
+  concepts/languages/rust-async-book.md, ... (files are matched relative to that directory;
+  set RAG_CORPUS_DIR to the corpus the qrels was generated from)
+```
+
+`suggestion` にも「RAG_CORPUS_DIR を正しいコーパスへ向ける」を追加。docs の検査表も更新。
