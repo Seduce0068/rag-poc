@@ -570,6 +570,50 @@ mod tests {
     use super::*;
     use crate::config::CloudConfig;
 
+    /// `errors[]` のキー集合と分類を固定する（docs/reference.md と同じ契約）。
+    #[test]
+    fn search_error_row_matches_documented_schema() {
+        let error = SearchError::new("dense", "hybrid", "connection error: could not connect");
+        let row = serde_json::to_value(&error).expect("json");
+        let mut keys: Vec<&str> = row
+            .as_object()
+            .expect("object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec![
+                "attempts",
+                "error_code",
+                "message",
+                "mode",
+                "retryable",
+                "stage",
+                "type",
+            ]
+        );
+        // 接続失敗は connection / retryable。
+        assert_eq!(row["error_code"], serde_json::json!("connection"));
+        assert_eq!(row["retryable"], serde_json::json!(true));
+        assert_eq!(row["type"], serde_json::json!("Error"));
+        // docs に全キーの記載があること。
+        let docs = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("repo root")
+                .join("docs/reference.md"),
+        )
+        .expect("docs");
+        for key in keys {
+            assert!(
+                docs.contains(key),
+                "docs/reference.md に `{key}` がありません"
+            );
+        }
+    }
+
     #[test]
     fn degraded_tracks_search_errors() {
         let clean = SearchResult {

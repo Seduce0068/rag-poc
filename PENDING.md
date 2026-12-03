@@ -2098,3 +2098,19 @@ code: busy | retryable: True
 
 これで「利用者が直せる失敗」はすべて `validation` に揃い、`unknown` は「分類できない想定外」だけに
 絞られた（docs の分類表も更新）。
+
+### `errors[]` の契約をテストで固定（サイクル 98）
+
+部分失敗（埋め込みサーバ停止中の `--mode hybrid`）を実測すると、docs どおりの形だった:
+
+```json
+{"degraded": true, "hits": 10,
+ "errors": [{"stage":"dense","mode":"hybrid","type":"Error",
+             "message":"llama-server への接続に失敗しました (<masked>)",
+             "error_code":"connection","retryable":true,"attempts":0}]}
+```
+
+`message` はマスク境界を通っており URL が `<masked>` に置き換わっている（秘密漏えい防止が効いている）。
+この 7 キー（`attempts` / `error_code` / `message` / `mode` / `retryable` / `stage` / `type`）と
+`connection` / `retryable: true` の分類、docs への記載をテスト
+`search_error_row_matches_documented_schema` で固定した。

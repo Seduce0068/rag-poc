@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `errors[]` のキー集合・分類・docs 記載をテストで固定
+
 - フィルタ境界（`--min-score` の等値、`--modified-after` / `--modified-before` の包含）をテストで固定
 
 - `compare --format json` のスキーマを reference に追記し、キー集合をテストで固定

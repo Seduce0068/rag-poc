@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `errors[]` の 7 キー・分類（connection/retryable）・マスク・docs 記載をテストで固定。degraded 時の実出力も docs どおりであることを実測
+
 - [x] 主要エラー経路を総点検し、`unknown` に落ちていた 3 件（JSON 不正・不明 op・日本語の次元不一致）を validation に分類。日本語メッセージが分類パターンから漏れる問題も解消
 
 - [x] ロック競合を `busy` / `retryable: true` に分類（待てば通るのに再試行不可だった）。`already exists` 系を validation に。docs の分類表に追記しテストで固定
