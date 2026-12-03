@@ -2474,3 +2474,23 @@ $ ragcore query --input eval.json --format json   # 修正前: exit 0・評価�
 
 あわせて `--questions-file` 経路にも日付・空フィルタ・`--top-k`・`--sort` の検証が効いていること、
 `--input` 経路で `--top-k 0` がエラーになることを実測で確認した（検証の順序が分岐より前にあるため）。
+
+### `evaluate --baseline` に query 成果物を渡すと回帰ゲートが黙って無効化されていた（サイクル 117）
+
+`--baseline` に `hits` だけを持つ query 成果物を渡すと、エラーにならず評価が完走し、
+**回帰比較は 1 行も出ないまま終了コード 0** になっていた。CI で「ベースラインと比べて退行が無いか」
+を確認する用途では、これは**ゲートの無効化**と同じ。
+
+```console
+$ ragcore evaluate --qrels q.json --output out.json --baseline query-output.json   # 修正前: exit 0
+{"error":"--baseline expects an evaluation artifact (with `summary` / `results`);
+ query-output.json has neither (query artifacts have `hits`, not metrics)"}          # 修正後
+```
+
+- 検証は**評価を走らせる前**（`--output` と同一パスの検査の直後）に置いた。当初は後段に置いたが、
+  Qdrant 不通用のテストで「検索が先に失敗して検証に到達しない」ことが分かり、順序を直した
+- 既存テスト `evaluate_rejects_same_baseline_and_output` が「同一パス」のエラーを期待しているため、
+  形状検査より先に同一パス検査を置く必要があった（テストが順序を守らせてくれた）
+
+`compare` 側は元から型を検査していた（`--right has no hits array; not a query artifact`）ので、
+`--baseline` だけが穴だった。

@@ -97,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `evaluate --baseline` に評価成果物以外を渡すと回帰ゲートが黙って無効化されていたのを、評価前のエラーにした
+
 - `query --input` に `hits` を持たない JSON（評価成果物など）を渡すと黙って素通ししていたのを、明確なエラーにした
 
 - 空文字のメタデータフィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains`）を拒否（`--source-exclude ""` が全件除外になっていた）

@@ -187,7 +187,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--collection NAME` | コレクションを一時的に上書きする（既定 `RAG_COLLECTION`） |
 | `--qrels PATH` | 必須の正解ラベルファイル（3 種類の使い分けは[qrels ファイルの使い分け](#qrels-ファイルの使い分け)を参照） |
 | `--output PATH` | 必須の出力先。既存ファイルは上書きし、自動退避はしない |
-| `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1 |
+| `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1。評価成果物（`summary` / `results`）以外を渡すとエラー |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 | `--max-ndcg-drop F` | 許容する heldout nDCG@10 の低下幅（既定 `0.05`、0.0〜1.0） |
 | `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す。上書き時は `[warn] overwriting existing file`、親ディレクトリが無ければ**検索前に**止まる（JSON も書かない） |

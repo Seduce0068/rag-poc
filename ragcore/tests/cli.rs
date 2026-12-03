@@ -1170,6 +1170,48 @@ fn query_requires_question_only_for_plain_search() {
 /// 日付フィルタは両方向とも `YYYY-MM-DD`（ゼロ埋め）を要求し、`--input` 経路でも検証する。
 /// 空文字のメタデータフィルタは拒否する（`--source-exclude ""` は全件除外になるため）。
 /// `--input` に `hits` の無い JSON（評価成果物など）を渡したら、黙って空にせず断る。
+/// `--baseline` に評価成果物以外（query 成果物）を渡したら、黙って無視せずエラーにする。
+#[test]
+fn evaluate_baseline_requires_evaluation_artifact() {
+    let dir = temp_dir("baseline-shape");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let query_artifact = dir.join("query.json");
+    std::fs::write(
+        &query_artifact,
+        r##"{"mode":"keyword","hits":[],"truncated":false}"##,
+    )
+    .expect("query artifact");
+    let output = dir.join("eval.json");
+    let out = bin_command()
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--mode",
+            "keyword",
+            "--output",
+            &output.to_string_lossy(),
+            "--baseline",
+            &query_artifact.to_string_lossy(),
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--baseline expects an evaluation artifact"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn query_input_requires_hits_array() {
     let dir = temp_dir("input-without-hits");

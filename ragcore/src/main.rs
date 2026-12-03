@@ -2141,6 +2141,19 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                     );
                 }
             }
+            // baseline は評価成果物でなければならない。query 成果物などを渡されたときに
+            // 黙って「回帰なし」にするのは、ゲートを無効化するのと同じ。評価を走らせる前に断る。
+            if let Some(baseline_path) = &baseline {
+                let previous = read_json_file(Path::new(baseline_path))?;
+                if previous["summary"].as_object().is_none()
+                    && previous["results"].as_array().is_none()
+                {
+                    return Err(format!(
+                        "--baseline expects an evaluation artifact (with `summary` / `results`); \
+{baseline_path} has neither (query artifacts have `hits`, not metrics)"
+                    ));
+                }
+            }
             if let Some(value) = repeat {
                 if !(1..=100).contains(&value) {
                     return Err("--repeat must be between 1 and 100".to_string());
@@ -2191,6 +2204,15 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             };
             let current = read_json_file(Path::new(&output))?;
             let previous = read_json_file(Path::new(&baseline_path))?;
+            // baseline は評価成果物でなければならない。query 成果物などを渡されたときに
+            // 黙って「回帰なし」にするのは、ゲートを無効化するのと同じ。
+            if previous["summary"].as_object().is_none() && previous["results"].as_array().is_none()
+            {
+                return Err(format!(
+                    "--baseline expects an evaluation artifact (with `summary` / `results`); \
+{baseline_path} has neither (query artifacts have `hits`, not metrics)"
+                ));
+            }
             // baseline も同じ条件で測ったものかを確かめる（別条件なら差分は意味を持たない）。
             warn_incomparable_artifacts(&current, &previous);
             let rows = compare_recall(&current, &previous, max_recall_drop)?;
