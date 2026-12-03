@@ -247,7 +247,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | オプション | 動作 |
 | --- | --- |
 | `--collection NAME` | コレクションを一時的に上書きする（既定 `RAG_COLLECTION`） |
-| `--format FMT` | `text`（既定）/ `json`。コレクション名・`points_count`・`status`・`vector_size` と設定値の一致を表示 |
+| `--format FMT` | `text`（既定）/ `json`。`json` は `collection` / `points_count` / `status` / `vector_size`（実コレクション）/ `configured_vector_size`（`RAG_VECTOR_SIZE`）/ `matches_configured`（両者の一致）を返す |
 | `--output PATH` | 結果をファイルにも書き出す |
 
 `doctor`（`--format` の既定は **`json`**。他コマンドは `text` 既定なので注意）:
@@ -258,7 +258,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--format FMT` | `json`（既定）/ `text`。`text` は `[status] name: message` の 1 行形式 |
 
 設定・コーパス・Qdrant・コレクション・クラウド設定を読み取り専用で検査し、
-JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も追加する。
+JSON（`{"checks": [{"name", "status", "message", "suggestion"}]}`）を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も追加する。
 
 | 検査 | 内容 |
 | --- | --- |

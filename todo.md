@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `query` / `config` / `stats` / `doctor` の JSON キーを docs と突き合わせ、`stats` の `configured_vector_size` / `matches_configured` と `doctor` の `checks` が未記載だったのを追記。`config` のキー集合 22 件を CLI テストで固定
+
 - [x] `evaluate` 成果物のスキーマ（トップレベル 21 キー・行 12 キー・heldout 行差分）を reference に追加し、`artifact_key_set_is_documented` でキー集合を固定。キー変更時に docs 更新を強制
 
 - [x] doctor の検査名（10）と `error_code`（6）の docs 一致を `scripts/verify-docs-surface.sh` で CI 化。drift 検査 3 本（CLI フラグ / 環境変数 / 面）が `gates` で毎回走る

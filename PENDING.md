@@ -1278,3 +1278,20 @@ $ `invalid_response` を docs で改名 → "error_code が docs に無い: inva
 
 これで「実装 → docs」の drift 検出は、静的な 3 スクリプト（CLI フラグ / 環境変数 / 面）に加えて
 **成果物スキーマのテスト**でも効くようになった。
+
+### 出力 JSON のキー・ドリフト（サイクル 63）
+
+`query` / `config` / `stats` / `doctor` の JSON キーを docs と突き合わせた。
+
+| コマンド | キー数 | docs に無かったキー |
+| --- | --- | --- |
+| `query`（トップ） | 12 | なし |
+| `query`（hits） | 10 | なし |
+| `config` | 22 | なし |
+| `stats` | 6 | **`configured_vector_size` / `matches_configured`** |
+| `doctor` | 1 | **`checks`** |
+
+`stats` の「設定値と実コレクションの次元が一致しているか」を示す 2 キーと、`doctor` のトップレベル
+キーが未記載だったので表に追加した。あわせて `config` のキー集合（22）を CLI テスト
+`output_json_keys_are_documented` で固定し、増減時に docs 更新を促すようにした
+（秘密値の非混入も同じテストで確認）。

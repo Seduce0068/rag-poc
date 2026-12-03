@@ -690,6 +690,57 @@ fn init_message_matches_preset_needs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 出力 JSON のキー集合を固定する（docs/reference.md の各表と同じ契約）。
+/// 増減したら reference も更新すること。Qdrant が不要な範囲だけを対象にする。
+#[test]
+fn output_json_keys_are_documented() {
+    let config = Command::new(bin())
+        .args(["config", "--format", "json"])
+        .env("OPENCODE_GO_API_KEY", "sk-test-not-a-real-key")
+        .output()
+        .expect("run");
+    assert_eq!(config.status.code(), Some(0));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&config.stdout)).expect("json");
+    let mut keys: Vec<&str> = parsed
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "allow_external_corpus",
+            "allow_remote_endpoints",
+            "allowed_endpoint_hosts",
+            "answer_timeout_secs",
+            "chat_model",
+            "chat_session_id",
+            "checkpoint",
+            "chunk_overlap",
+            "chunk_size",
+            "cloud",
+            "collection",
+            "corpus_dir",
+            "embed_model",
+            "keyword_ngram",
+            "llama_timeout_secs",
+            "prune",
+            "qdrant_timeout_secs",
+            "question_max_chars",
+            "rerank_max_docs",
+            "rerank_prompt_style",
+            "top_k",
+            "vector_size",
+        ]
+    );
+    // 秘密値が入っていないことも同時に確認する。
+    let text = String::from_utf8_lossy(&config.stdout);
+    assert!(!text.contains("sk-test-not-a-real-key"), "secret leaked");
+}
+
 #[test]
 fn config_json_reports_effective_settings_without_secrets() {
     // config は「実際に効いている値」を見せる場所なので、キーの存在だけでなく
