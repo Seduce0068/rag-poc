@@ -1839,3 +1839,20 @@ verify-checks: NG
 
 release バイナリを一時退避した状態（debug のみ）で 6 項目すべて ok になることを確認した。
 スクリプトからバイナリを呼ぶときは呼び出し元から受け取る、をさらに徹底する。
+
+### `BIN` 解決を共通ライブラリに集約（サイクル 87）
+
+「release を既定にして CI（debug のみ）で落ちる」を 3 回繰り返したので、解決処理を
+`scripts/lib-bin.sh` の `resolve_ragcore_bin` に集約した。
+
+```bash
+# shellcheck source=scripts/lib-bin.sh
+. "$REPO_ROOT/scripts/lib-bin.sh"
+resolve_ragcore_bin "$REPO_ROOT"     # BIN 未指定なら debug → release の順
+```
+
+移行したスクリプト: `ci-smoke.sh` / `verify-checks.sh` / `verify-oracles.sh`。
+`bench-scale.sh` だけは**意図的に release 固定**（debug の計測値は意味がない）なので、
+理由と案内文をコメント・エラーメッセージに明記した。
+
+release バイナリを退避した「debug のみ」の状態で `ci-smoke`（11 項目）が通ることを再確認。

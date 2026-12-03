@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- バイナリ位置の解決を `scripts/lib-bin.sh` に集約（`ci-smoke` / `verify-checks` / `verify-oracles`）。ベンチマークのみ release 固定の理由を明記
+
 - リリースプロファイルを追加（`lto = "thin"` / `codegen-units = 1` / `strip = true`）。バイナリが 6.53 MB → 5.00 MB
 
 - 出力先の扱いを全コマンドで統一（親ディレクトリが無ければ走査前にエラー、上書き警告、原子的置換）。`ingest --summary` は自動作成をやめ、`stats --output` は統一メッセージと上書き警告を出す

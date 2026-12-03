@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `BIN` 解決を `scripts/lib-bin.sh` に集約し、3 スクリプトを移行。debug のみの環境で ci-smoke 11 項目が通ることを確認し、bench-scale は release 固定の理由を明記
+
 - [x] `scripts/verify-checks.sh` を追加し、docs を壊した一時コピーで 3 種の検査が失敗すること・正常なら成功することを CI（ci-smoke）で毎回検証
 
 - [x] `--format` / `--mode` の許容値が docs に載っているかの検査を追加（3 回空振りして検査側を直し、`tsv` 除去で検出を確認）

@@ -308,7 +308,7 @@ $ bash scripts/verify-checks.sh
 ## スクリプトからバイナリを呼ぶとき
 
 スクリプトが `ragcore` を呼ぶ場合は、**既定パスを release に固定しない**。`BIN` 環境変数で受け取り、
-未指定なら debug → release の順に探す。CI の `gates` ジョブは debug しかビルドしないため、
+未指定なら debug → release の順に探す（共通処理は `scripts/lib-bin.sh` の `resolve_ragcore_bin`）。CI の `gates` ジョブは debug しかビルドしないため、
 release 前提にすると検査が **黙ってスキップされる**（実際に 2 回やらかした）。
 
 ```bash

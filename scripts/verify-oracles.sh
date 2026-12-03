@@ -12,12 +12,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 cd "$REPO_ROOT" || exit 1
 
 # 実行者が BIN を渡すのが基本。無ければ debug → release の順に探す（CI は debug しか無い）。
-if [ -z "${BIN:-}" ]; then
-  for candidate in "$REPO_ROOT/ragcore/target/debug/ragcore" "$REPO_ROOT/ragcore/target/release/ragcore"; do
-    if [ -x "$candidate" ]; then BIN="$candidate"; break; fi
-  done
-fi
-BIN="${BIN:-$REPO_ROOT/ragcore/target/debug/ragcore}"
+# shellcheck source=scripts/lib-bin.sh
+. "$REPO_ROOT/scripts/lib-bin.sh"
+resolve_ragcore_bin "$REPO_ROOT"
 # 対象コレクションが無いと検証が空振りするため、前提として要求する。
 : "${RAG_COLLECTION:?RAG_COLLECTION must be set}"
 QRELS="${QRELS:-}"

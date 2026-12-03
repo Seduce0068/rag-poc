@@ -6,9 +6,11 @@
 set -euo pipefail
 
 CORPUS="${1:?usage: bench-scale.sh <corpus-dir>}"
+# ベンチマークは最適化ビルドが前提（debug の数値を出すと誤解を招くため、あえて release 固定）。
 BIN="${BIN:-ragcore/target/release/ragcore}"
 if [ ! -x "$BIN" ]; then
-  echo "bench-scale: $BIN がありません（cargo build --release を先に実行）" >&2
+  echo "bench-scale: $BIN がありません（cargo build --release を先に実行してください）" >&2
+  echo "  計測には最適化ビルドが必要です。debug バイナリでは意味のある数値になりません。" >&2
   exit 1
 fi
 

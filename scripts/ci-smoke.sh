@@ -4,7 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # ci-smoke は CI の gates ジョブ（debug ビルド）で走る前提。release を要求しない。
-BIN="${BIN:-ragcore/target/debug/ragcore}"
+# shellcheck source=scripts/lib-bin.sh
+. scripts/lib-bin.sh
+REPO_ROOT_REL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+resolve_ragcore_bin "$REPO_ROOT_REL"
 # 開発者シェルに残った設定でローカルだけ落ちないよう、外部依存の env を外す。
 unset RAG_CLOUD_ENABLED RAG_CLOUD_CHAT_ENABLED RAG_CLOUD_BASE_URL \
   RAG_CLOUD_EMBED_MODEL RAG_CLOUD_EMBED_DIMENSION RAG_CLOUD_MODEL \
