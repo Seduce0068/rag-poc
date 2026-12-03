@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] docs の既定値表 28 行を `config` の実効値と突き合わせ（不一致 0）。診断に必要なフラグ（allow_external_corpus / allow_remote_endpoints / allowed_endpoint_hosts / chat_session_id / cloud.timeout・encoding_format）が未公開だったので追加し、秘密非混入もテストで固定
+
 - [x] 環境変数の docs↔実装ドリフト検査 `scripts/verify-env-docs.sh` を追加（幽霊変数・未記載の両方向、OS 由来は除外）し CI に組み込み。現状差分 0 件（47 変数）
 
 - [x] `--help` と `docs/reference.md` のフラグを両方向で突き合わせる `scripts/verify-cli-docs.sh` を追加し CI に組み込み（現状差分 0）。`doctor` の Qdrant 接続失敗メッセージの二重案内を整理

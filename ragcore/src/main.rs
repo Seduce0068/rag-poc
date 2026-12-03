@@ -1395,12 +1395,19 @@ fn run_config_show(
             "llama_timeout_secs": config.llama_timeout_secs,
             "qdrant_timeout_secs": config.qdrant_timeout_secs,
             "answer_timeout_secs": config.answer_timeout_secs,
+            // 挙動の切り分けに効くフラグ類（秘密値は含めない）。
+            "allow_external_corpus": config.allow_external_corpus,
+            "allow_remote_endpoints": config.allow_remote_endpoints,
+            "allowed_endpoint_hosts": config.allowed_endpoint_hosts,
+            "chat_session_id": config.chat_session_id,
             "cloud": {
                 "enabled": config.cloud.enabled,
                 "chat_enabled": config.cloud.chat_enabled,
                 "base_url": config.cloud.base_url,
                 "embed_model": config.cloud.embed_model,
                 "model": config.cloud.model,
+                "timeout_secs": config.cloud.timeout_secs,
+                "encoding_format": config.cloud.encoding_format,
             },
         }))
         .map_err(|error| error.to_string())?

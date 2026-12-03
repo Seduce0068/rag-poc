@@ -239,7 +239,7 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 
 | オプション | 動作 |
 | --- | --- |
-| `--format FMT` | `text`（既定）/ `json`。`json` は構造化オブジェクトで、`collection` / `corpus_dir` / `vector_size` / `chunk_size` / `chunk_overlap` / `top_k` / `keyword_ngram` / `checkpoint` / `prune` / `rerank_max_docs` / `rerank_prompt_style` / `embed_model` / `chat_model` / `question_max_chars` / `llama_timeout_secs` / `qdrant_timeout_secs` / `answer_timeout_secs` / `cloud{enabled,chat_enabled,base_url,embed_model,model}` を含む。秘密値は含まない |
+| `--format FMT` | `text`（既定）/ `json`。`json` は構造化オブジェクトで、`collection` / `corpus_dir` / `vector_size` / `chunk_size` / `chunk_overlap` / `top_k` / `keyword_ngram` / `checkpoint` / `prune` / `rerank_max_docs` / `rerank_prompt_style` / `embed_model` / `chat_model` / `question_max_chars` / `llama_timeout_secs` / `qdrant_timeout_secs` / `answer_timeout_secs` / `allow_external_corpus` / `allow_remote_endpoints` / `allowed_endpoint_hosts` / `chat_session_id` / `cloud{enabled,chat_enabled,base_url,embed_model,model,timeout_secs,encoding_format}` を含む。秘密値は含まない |
 | `--output PATH` | 結果をファイルにも書き出す |
 
 `stats`:

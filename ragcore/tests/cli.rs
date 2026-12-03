@@ -727,8 +727,28 @@ fn config_json_reports_effective_settings_without_secrets() {
     }
 
     let cloud = parsed.get("cloud").expect("cloud section");
-    assert!(cloud.get("enabled").is_some(), "cloud: {cloud}");
-    assert!(cloud.get("base_url").is_some(), "cloud: {cloud}");
+    for key in [
+        "enabled",
+        "chat_enabled",
+        "base_url",
+        "embed_model",
+        "model",
+        "timeout_secs",
+        "encoding_format",
+    ] {
+        assert!(cloud.get(key).is_some(), "missing cloud.{key}: {cloud}");
+    }
+    // 切り分けに効くフラグ類も出す。
+    for key in [
+        "allow_external_corpus",
+        "allow_remote_endpoints",
+        "allowed_endpoint_hosts",
+        "chat_session_id",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key} in {text}");
+    }
+    assert!(parsed["allow_external_corpus"].is_boolean());
+    assert!(parsed["allowed_endpoint_hosts"].is_array());
 
     assert!(!text.contains("sk-do-not-leak-123456"), "secret leaked");
 }

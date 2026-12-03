@@ -1175,3 +1175,21 @@ verify-env-docs: 実装が読むが docs に無い: RAG_PROBE_VAR
 （最初は正規表現が `env_f64` を取りこぼして 3 件の偽陽性が出たため、数字を含む関数名にも対応した）。
 
 現状の差分は 0 件。`ci-smoke.sh` から呼ぶので `gates` ジョブで毎回検査される。
+
+### `config` が診断に必要なフラグを出していなかった（サイクル 58）
+
+docs の既定値表 28 行を `config --format json` の実効値と突き合わせたところ**不一致 0 件**だったが、
+その過程で「表にはあるが `config` に出ていない」項目が見つかった。
+
+| 変数 | 既定値 | 修正前 | 修正後 |
+| --- | --- | --- | --- |
+| `RAG_ALLOW_EXTERNAL_CORPUS` | `0` | 非公開 | `allow_external_corpus: false` |
+| `RAG_ALLOW_REMOTE_ENDPOINTS` | `0` | 非公開 | `allow_remote_endpoints: false` |
+| `RAG_ALLOWED_ENDPOINT_HOSTS` | 空 | 非公開 | `allowed_endpoint_hosts: []` |
+| `RAG_CHAT_SESSION_ID` | `ragcore-session` | 非公開 | `chat_session_id: "ragcore-session"` |
+| `RAG_CLOUD_TIMEOUT` | `60` | 非公開 | `cloud.timeout_secs: 60.0` |
+| `RAG_CLOUD_ENCODING_FORMAT` | 空 | 非公開 | `cloud.encoding_format: null` |
+
+「外部コーパスが拒否される」「クラウド接続が許可されない」といった切り分けで、フラグが実際に
+効いているかを見られないのは痛いので公開した。`cloud` オブジェクトは重複定義を避けて 1 か所に統合し、
+秘密値（`api_key`）は引き続き含まないことをテストで固定している（22 キー）。

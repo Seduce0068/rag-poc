@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `config` の出力に `allow_external_corpus` / `allow_remote_endpoints` / `allowed_endpoint_hosts` / `chat_session_id` / `cloud.timeout_secs` / `cloud.encoding_format` を追加
+
 - `scripts/verify-env-docs.sh`（docs と実装の環境変数を両方向で突き合わせ）を CI に追加
 
 - `scripts/verify-cli-docs.sh`（`--help` と reference のフラグを両方向で突き合わせ）を CI に追加
