@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 複数モードの csv/tsv でヘッダー行がモード数だけ重複していたのを修正（`write_hit_rows_with_header`）。Python の csv で 8 列・ヘッダー 1 行を確認しテスト追加
+
 - [x] `doctor` の `qrels_sources` エラーに照合したコーパス名を表示（evaluate は通るのに doctor が落ちる理由が分からなかった）。docs も更新
 
 - [x] `gen-qrels` が heldout に使われない `expected` を生成していたのを修正（スケルトン + `--auto-fill` の 2 箇所）。`auto_filled` マーカーは維持しテストで固定

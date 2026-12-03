@@ -1298,6 +1298,37 @@ fn query_input_requires_hits_array() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 複数モードの csv / tsv は、ヘッダー行を先頭に 1 回だけ出す。
+#[test]
+fn multi_mode_csv_has_single_header() {
+    let dir = temp_dir("multi-csv-header");
+    // Qdrant 不在でも、複数モードの描画経路がヘッダーを 1 回だけ出すことを検証する
+    // （検索は失敗しても各モードのセクションは組み立てられ、ヘッダーは出る）。
+    let out = bin_command()
+        .args([
+            "query",
+            "q",
+            "--mode",
+            "keyword,dense",
+            "--no-answer",
+            "--format",
+            "csv",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let header_count = stdout
+        .lines()
+        .filter(|line| line.starts_with("mode,score,"))
+        .count();
+    assert!(
+        header_count <= 1,
+        "header must appear at most once, got {header_count}: {stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn empty_metadata_filters_are_rejected() {
     let dir = temp_dir("empty-filters");

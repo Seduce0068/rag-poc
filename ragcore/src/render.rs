@@ -73,6 +73,20 @@ pub(crate) fn write_hit_rows(
     hits: &[Value],
     mode: Option<&str>,
 ) -> Result<bool, String> {
+    write_hit_rows_with_header(out, format, hits, mode, true)
+}
+
+/// `write_hit_rows` のヘッダー有無を選べる版。
+///
+/// 複数モードでは 1 回だけヘッダーを出したい（モードごとに出すとヘッダー行が
+/// データ行として読まれ、CSV として壊れる）。
+pub(crate) fn write_hit_rows_with_header(
+    out: &mut String,
+    format: &str,
+    hits: &[Value],
+    mode: Option<&str>,
+    header: bool,
+) -> Result<bool, String> {
     match format {
         "jsonl" => {
             for hit in hits {
@@ -96,17 +110,19 @@ pub(crate) fn write_hit_rows(
                     tsv_field(value)
                 }
             };
-            let mut header = String::new();
+            let mut header_row = String::new();
             if mode.is_some() {
-                header.push_str("mode");
-                header.push_str(sep);
+                header_row.push_str("mode");
+                header_row.push_str(sep);
             }
-            header.push_str(
+            header_row.push_str(
                 "score,base_score,llm_score,final_score,reranked_by_llm,source,text"
                     .replace(',', sep)
                     .as_str(),
             );
-            outln!(out, "{header}");
+            if header {
+                outln!(out, "{header_row}");
+            }
             for hit in hits {
                 let mut row = String::new();
                 if let Some(mode) = mode {

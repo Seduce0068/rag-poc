@@ -2916,3 +2916,28 @@ heldout の採点に使われるのは `relevant_sources` だけ。つまり「`
 ```
 
 `suggestion` にも「RAG_CORPUS_DIR を正しいコーパスへ向ける」を追加。docs の検査表も更新。
+
+### 複数モードの CSV がヘッダー行をモード数だけ繰り返していた（サイクル 142）
+
+`query --mode keyword,dense --format csv` の出力:
+
+```console
+修正前:
+mode,score,base_score,llm_score,final_score,reranked_by_llm,source,text
+mode,score,base_score,llm_score,final_score,reranked_by_llm,source,text   ← 2 行目がデータ扱い
+```
+
+`write_hit_rows` がモードごとに呼ばれ、その中でヘッダーを出していたため。多くの CSV パーサは
+2 行目のヘッダーを**データ行**として読むので、列数不一致で壊れる。
+
+`write_hit_rows_with_header()` を追加し、複数モードでは最初のセクションだけヘッダーを出すように
+した。検証:
+
+- 修正後はヘッダー 1 行・全行 8 列・`mode` 列に各モード名が入る（Python の `csv` で確認）
+- 単一モードの出力は不変
+- `tsv` も同じ経路で 1 回だけ
+
+CLI テスト `multi_mode_csv_has_single_header` を追加し、docs にも「ヘッダーは全体で 1 回」と明記。
+
+なお `query セキュリティ --mode keyword` が 0 件になるのは、コーパス（`~/knowledge`）に
+その語が含まれていないためで、不具合ではない（dense は類似検索なので 0 件にならない）。

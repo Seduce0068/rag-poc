@@ -114,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 複数モードの `csv` / `tsv` がヘッダー行をモード数だけ繰り返していたのを、先頭 1 回だけにした（CSV として壊れていた）
+
 - `doctor` の `qrels_sources` エラーに、実際に照合したコーパス名と `RAG_CORPUS_DIR` の確認を追加
 
 - `gen-qrels` が heldout に採点に使われない `expected` を書いていたのをやめ、docs のスキーマと一致させた（`--auto-fill` も同様）

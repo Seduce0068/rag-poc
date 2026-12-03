@@ -25,7 +25,7 @@ mod doctor;
 mod render;
 use render::{
     csv_field, effective_format_of, emit, ensure_known_format, first_line, fmt_delta, fmt_rate,
-    write_file_atomic, write_hit_rows,
+    write_file_atomic, write_hit_rows, write_hit_rows_with_header,
 };
 #[derive(Parser)]
 #[command(name = "ragcore", about = "Rust-only RAG CLI", version)]
@@ -914,10 +914,13 @@ fn run_multi_mode(
             }
         }
         "jsonl" | "csv" | "tsv" => {
+            // ヘッダーは最初のセクションだけに出す（モードごとに出すとデータ行として読まれる）。
+            let mut header_pending = true;
             for section in &sections {
                 let mode = section["mode"].as_str();
                 if let Some(hits) = section["hits"].as_array() {
-                    write_hit_rows(&mut out, format, hits, mode)?;
+                    write_hit_rows_with_header(&mut out, format, hits, mode, header_pending)?;
+                    header_pending = false;
                 }
             }
         }
