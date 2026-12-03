@@ -90,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `docs/reference.md` に `~/references` 全体（432,139 points）の実測表を追加（投入 151 秒、keyword は打ち切りあり 0.46 秒 / 完全 7.1 秒のトレードオフ）
+
 - `scripts/fuzz-cli.sh` を 53 ケースに拡張（`--format` 全値・数値系 env の異常値・出力先の異常）
 
 - docs のトラブル表に「チェックポイント書き込み失敗時は ingest が成功する」挙動を追記

@@ -2688,3 +2688,23 @@ ingest 経路に付け替えた（両方 `validation` を返すことを確認�
 天井を変えたときに文言も自動で追従する。docs の env 表にも「エラーに最大値を併記する」旨を追加。
 
 範囲外の指定（`0` / `200001` / `65`）が `validation` で弾かれることも実測で確認した。
+
+### `~/references` 全体（432,139 points）を実投入して規模特性を確認（サイクル 130）
+
+当初の目的（`$HOME/references` の RAG 化）を現行実装で通した。必要な設定は
+`--skip-unreadable` + `RAG_SCAN_MAX_FILES=30000` + `RAG_SCAN_MAX_DEPTH=64`。
+
+| 項目 | 実測 |
+| --- | --- |
+| 投入 | **151 秒**（約 2,860 チャンク/秒）、最大 RSS 92 MB |
+| dense | 10 ms 未満・打ち切りなし |
+| keyword（既定） | 0.46 秒・**打ち切りあり**（25,600 points） |
+| hybrid（既定） | 0.43 秒・**打ち切りあり** |
+| keyword（`RAG_QDRANT_MAX_SCROLL_PAGES=10000`） | **7.1 秒**・打ち切りなし |
+
+**分かったこと**: 43 万 point では keyword / hybrid が「速いが不完全」か「完全だが 16 倍遅い」の
+二択になる。`doctor` は `[warn] collection: … above the keyword scan limit 25600` を出し、
+検索時は stderr 警告 + `truncated: true` で知らせるので、**黙って間違った結果を返すことはない**
+（サイクル 55 の打ち切り検出が効いている）。
+
+docs の性能節にこの表と「大規模では dense か分割を選ぶ」指針を追記した。

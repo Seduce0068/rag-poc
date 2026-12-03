@@ -524,6 +524,23 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 | `query --mode keyword` | 41,311 points | 810 ms |
 | `query --mode hybrid` | 41,311 points | 390 ms |
 
+### `~/references` 全体（432,139 points）での実測
+
+`--skip-unreadable` と上限引き上げ（`RAG_SCAN_MAX_FILES=30000` / `RAG_SCAN_MAX_DEPTH=64`）で
+432,139 チャンクを投入したときの実測。
+
+| 項目 | 実測 |
+| --- | --- |
+| 投入（stub embedder 8 次元 → ローカル Qdrant） | **151 秒**（約 2,860 チャンク/秒）、最大 RSS 92 MB |
+| `query --mode dense` | 10 ms 未満（打ち切りなし） |
+| `query --mode keyword`（既定の走査上限） | 0.46 秒、**打ち切りあり**（25,600 points で停止） |
+| `query --mode hybrid`（既定の走査上限） | 0.43 秒、**打ち切りあり** |
+| `query --mode keyword`（`RAG_QDRANT_MAX_SCROLL_PAGES=10000`） | **7.1 秒**、打ち切りなし |
+
+つまり 43 万 point 規模では、keyword / hybrid は「**速いが不完全**（0.46 秒）」か
+「**完全だが遅い**（7.1 秒）」のどちらかになる。打ち切り時は stderr に警告が出て、JSON では
+`truncated: true` が返る。大規模コレクションで厳密な結果が要るなら dense（または分割）を選ぶ。
+
 走査は**既定の上限（10,000 ファイル / 深さ 16）を超える**ため、`~/references` 全体を測るときは
 上限を上げる。また `doc-specs/asciidoctor/test/fixtures/iso-8859-1.txt` のような非 UTF-8 ファイルが
 混じるので、`--skip-unreadable` を付けるか `RAG_SCAN_EXCLUDE` で除外する（既定は fail-close）。
