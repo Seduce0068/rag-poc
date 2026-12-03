@@ -2056,3 +2056,28 @@ config: "RAG_INGEST_PRUNE must be one of 0/1/false/true/no/off/on"
 ロックなしのテスト（`chunk_size_accepts_rag_prefixed_alias`）は新しいテストと重複するので削除した。
 
 3 回連続で `263 passed` を確認。`static Mutex::new(())` は const 初期化なので `OnceLock` は不要。
+
+### ロック競合が `validation` / 再試行不可になっていた（サイクル 96）
+
+同じコレクションに 2 つの `ingest` を走らせると、後発は正しく拒否されるが:
+
+```json
+{"error":"another ingest seems to be running for collection 'x' …",
+ "error_code":"validation","retryable":false}
+```
+
+「待てば通る」状況なのに **再試行不可**と分類されていた。スクリプトが `retryable` を見て
+リトライ可否を決める設計なので、これは実害がある。
+
+- `ErrorKind::Busy`（`error_code: busy`、`retryable: true`）を追加
+- `already exists; pass --force`（`init` / `gen-qrels`）は `validation` に分類されるよう
+  パターンを追加（従来は `unknown`）
+
+```console
+$ # 別プロセス実行中
+code: busy | retryable: True
+```
+
+`verify-docs-surface` が `busy` の未記載を検出したので docs の分類表にも追記（7 error codes）。
+テスト `classify_already_exists_as_validation` で「already exists → validation」
+「another ingest → busy かつ retryable」を固定。

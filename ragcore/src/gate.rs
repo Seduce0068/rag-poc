@@ -18,6 +18,8 @@ pub enum ErrorKind {
     Connection,
     /// 認証・認可の失敗（再試行しても無駄）。
     Auth,
+    /// 同じ資源を使う別プロセスが実行中（待てば成功する）。
+    Busy,
     /// 応答の形が期待と違う（パース失敗など。再試行で直る場合がある）。
     InvalidResponse,
     /// 入力や設定の誤り（利用者が直すべきもの）。
@@ -33,6 +35,7 @@ impl ErrorKind {
             ErrorKind::Timeout => "timeout",
             ErrorKind::Connection => "connection",
             ErrorKind::Auth => "auth",
+            ErrorKind::Busy => "busy",
             ErrorKind::InvalidResponse => "invalid_response",
             ErrorKind::Validation => "validation",
             ErrorKind::Unknown => "unknown",
@@ -40,10 +43,15 @@ impl ErrorKind {
     }
 
     /// 再試行が意味のある分類か（Auth / Validation は再試行しても成功しない）。
+    ///
+    /// `Busy` は「別プロセスが実行中」なので、待って再実行すれば通る＝再試行可能。
     pub fn is_retryable(self) -> bool {
         matches!(
             self,
-            ErrorKind::Timeout | ErrorKind::Connection | ErrorKind::InvalidResponse
+            ErrorKind::Timeout
+                | ErrorKind::Connection
+                | ErrorKind::InvalidResponse
+                | ErrorKind::Busy
         )
     }
 }
@@ -103,9 +111,15 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "not found",
         "no such file",
         "does not exist",
+        // 「既にある」系は利用者が直せる（--force / 別名 / 削除）。
+        "already exists",
     ];
 
     let lower = message.to_ascii_lowercase();
+    // 同じコレクションを別プロセスが処理中。待てば通るので独立の分類にする。
+    if lower.contains("another ingest seems to be running") {
+        return ErrorKind::Busy;
+    }
     // ステータス番号は固定文言（`cloud embeddings HTTP 401` 等）で届くので、
     // 再試行可否を先に決めてから汎用パターンへ落とす。
     if AUTH_STATUS.iter().any(|pattern| lower.contains(pattern)) {
@@ -457,6 +471,25 @@ mod tests {
 
     /// クラウドの HTTP ステータス文言が再試行可否まで含めて分類される。
     /// 日本語の固定文言（接続失敗・タイムアウト）も分類できる。
+    /// 「既にある」系のメッセージは validation（利用者が --force 等で直せる）。
+    #[test]
+    fn classify_already_exists_as_validation() {
+        for message in [
+            ".env already exists; pass --force to overwrite",
+            "/tmp/qrels.json already exists; pass --force to overwrite",
+        ] {
+            assert_eq!(
+                classify_error_message(message),
+                ErrorKind::Validation,
+                "message: {message}"
+            );
+        }
+        // 別プロセス実行中は「待てば通る」ので busy（再試行可能）。
+        let busy = classify_error_message("another ingest seems to be running for collection 'x'");
+        assert_eq!(busy, ErrorKind::Busy);
+        assert!(busy.is_retryable());
+    }
+
     #[test]
     fn classify_japanese_connection_messages() {
         use ErrorKind::*;

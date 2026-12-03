@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] ロック競合を `busy` / `retryable: true` に分類（待てば通るのに再試行不可だった）。`already exists` 系を validation に。docs の分類表に追記しテストで固定
+
 - [x] 接頭辞なしの 7 変数すべてに `RAG_` 別名を用意（共通ヘルパで自動解決、認証・接続先は対象外）。docs を併記に更新し、env ドリフト検査を 54 変数に拡張
 
 - [x] `RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` が黙って無視される問題を修正（別名として受理、接頭辞なしより優先）。docs を併記に更新し、環境変数ドリフト検査を 49 変数に拡張

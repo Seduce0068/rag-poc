@@ -974,7 +974,7 @@ text 形式では末尾に `> degraded: some search paths failed (see errors in 
 致命的エラーは stderr に次の形で出ます（`error` は従来どおり）。
 
 ```json
-{"error": "...", "error_code": "timeout|connection|auth|invalid_response|validation|unknown", "retryable": true}
+{"error": "...", "error_code": "timeout|connection|auth|busy|invalid_response|validation|unknown", "retryable": true}
 ```
 
 ## compare の回帰ゲート
@@ -1081,6 +1081,7 @@ wrote qrels.json with 11 heldout entries; auto-fill drafted query/expected for s
 | タイムアウト | `timeout` | true |
 | 接続失敗（`connection error: could not connect`） | `connection` | true |
 | 応答の形が不正 | `invalid_response` | true |
-| 利用者が直せる入力・設定の誤り（`unknown --mode` / `--top-k must be between` / `must be set` / `is required` / `not found` / `does not exist` など） | `validation` | false |
+| 同じコレクションを別プロセスが処理中（`another ingest seems to be running`） | `busy` | **true**（待てば通る） |
+| 利用者が直せる入力・設定の誤り（`unknown --mode` / `--top-k must be between` / `must be set` / `is required` / `not found` / `does not exist` / `already exists; pass --force` など） | `validation` | false |
 
 `RAG_CLOUD_CHAT_ENABLED=1` のときは `RAG_CLOUD_MODEL` が必須です（空文字は設定エラーとして拒否）。
