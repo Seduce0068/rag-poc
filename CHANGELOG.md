@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/verify-oracles.sh`（検証スクリプトが不一致を検出できるかの mutation テスト）を追加し、`e2e-local.sh` から実行
+
 - `shellcheck` を `ci-smoke.sh` に組み込み（未導入環境ではスキップ）。`release-check.sh` の `cd` 失敗無視を修正
 
 - `stats`（`configured_vector_size` / `matches_configured`）と `doctor`（`checks`）の JSON キーを reference に追記し、`config` のキー集合をテストで固定

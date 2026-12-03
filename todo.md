@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] オラクルの検出力チェックを `scripts/verify-oracles.sh` として自動化し、`e2e-local.sh` から毎回実行（正常系一致 + 2 種の改ざんで exit 1）。質問の空振りと前置き代入の罠も修正
+
 - [x] 独立検証スクリプト（verify-metrics / verify-filters）の検出力を mutation で確認。出力を改ざんすると NG で exit 1 になることを実証し、CONTRIBUTING に検証手順を記載
 
 - [x] スクリプト 12 本を shellcheck で点検（指摘 1 件 → 0 件）。`ci-smoke` に組み込み、未導入環境ではスキップ。検出可能なことも mutation で確認

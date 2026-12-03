@@ -191,4 +191,8 @@ echo '--- recreate (staging → promote) ---'
 echo '--- compare (self) ---'
 "$BIN" compare --left "$WORK/eval.json" --right "$WORK/eval.json" 2>&1 | head -2
 
+echo '--- oracles (検出力) ---'
+# 独立検証スクリプトが「不一致を検出できる」ことを確認する（一致するだけの検証は根拠にならない）。
+QRELS="$WORK/qrels.json" ORACLE_QUESTION="セキュリティ" bash scripts/verify-oracles.sh
+
 echo 'e2e-local: ok'

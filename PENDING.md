@@ -1335,3 +1335,34 @@ $ bash scripts/ci-smoke.sh; echo $?
 なお最初の mutation は**私の偽装スクリプト側の不備**（`evaluate` の `results` を書き換えていたが、
 比較対象は `summary` の heldout 率だった／`query` をパイプでなく stdout 置換で壊そうとしていた）で
 検出できず、2 回やり直して正しく NG を確認した。**道具を疑う前に、試験側を疑う**原則どおりの形。
+
+### オラクルの検出力を E2E で自動確認（サイクル 66）
+
+サイクル 65 で手作業で行った mutation を `scripts/verify-oracles.sh` に固定し、`e2e-local.sh` の
+最後で毎回走らせた。
+
+```console
+$ bash scripts/e2e-local.sh
+--- oracles (検出力) ---
+[ok] verify-metrics: 正常な成果物で一致
+[ok] verify-metrics: 改ざんを検出（exit 1）
+[ok] verify-filters: 改ざんを検出（exit 1）
+verify-oracles: ok
+e2e-local: ok
+```
+
+3 つの確認:
+
+1. **正常系は一致する**（オラクル側が壊れていないことの前提確認）
+2. **summary の nDCG を 0.5 に改ざんすると exit 1**
+3. **query の出力から 1 行落とすと exit 1**
+
+作る過程で 2 点つまずいた:
+
+- `verify-filters.py` の質問がコレクションに無い語（`セキュリティ` against rust コーパス）だと比較が
+  空振りして「一致」になる → `ORACLE_QUESTION` で差し替え可能にした
+- `REAL_BIN=x BIN=y python3 ...` の前置き代入は shellcheck が SC2097/SC2098 で咎める（実際にも
+  展開順で意図しない値が入りうる）→ `export` に変更
+
+`ci-smoke`（Qdrant 不要）ではなく `e2e-local`（Qdrant 必要）に置いたのは、実コレクションに対して
+検証する必要があるため。`gates` では skip され、`e2e-qdrant` で実行される。

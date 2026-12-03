@@ -274,6 +274,8 @@ $ BIN=/tmp/fake-query.sh python3 scripts/verify-filters.py "Rustonomicon"
 ```
 
 検証スクリプトを変更したら、同じ mutation を一度通してから信用すること。
+この手順は `scripts/verify-oracles.sh` として自動化してあり、`scripts/e2e-local.sh` の最後で毎回走る
+（Qdrant とスタブ埋め込みが要るので、`e2e-qdrant` ジョブで実行される）。
 
 ## シェルスクリプトの静的検査
 
