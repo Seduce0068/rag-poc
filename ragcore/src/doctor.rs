@@ -17,6 +17,8 @@ const STATUS_OK: &str = "ok";
 
 /// `--recreate` の staging コレクションに付く接尾辞（ingest 側と揃える）。
 const STAGING_SUFFIX: &str = "__staging";
+/// 終了コードには影響しないが、利用者が知っておくべき状態（結果が不完全になり得るなど）。
+const STATUS_WARN: &str = "warn";
 const STATUS_ERROR: &str = "error";
 const STATUS_SKIP: &str = "skip";
 
@@ -456,16 +458,34 @@ pub fn run_checks() -> Vec<Check> {
                         }
                         Ok(Some(info)) => match collection_dimension(&info) {
                             Some(dimension) if dimension == config.vector_size => {
-                                checks.push(make_check(
-                                    "collection",
-                                    STATUS_OK,
-                                    format!(
-                                        "collection exists with vector size {}{}",
-                                        dimension,
-                                        collection_summary(&info)
-                                    ),
-                                    "No action needed.",
-                                ));
+                                let points = info["result"]["points_count"].as_u64();
+                                let limit = keyword_scan_limit();
+                                match points {
+                                    // 走査上限を超えると keyword / hybrid が黙って不完全になるため、
+                                    // 事前に知らせる（dense は影響しない）。
+                                    Some(count) if count > limit => checks.push(make_check(
+                                        "collection",
+                                        STATUS_WARN,
+                                        format!(
+                                            "collection has {count} points, above the keyword scan limit {limit}{}",
+                                            collection_summary(&info)
+                                        ),
+                                        format!(
+                                            "keyword/hybrid results may be incomplete. Raise RAG_QDRANT_MAX_SCROLL_PAGES above {} or split the collection.",
+                                            count.div_ceil(256)
+                                        ),
+                                    )),
+                                    _ => checks.push(make_check(
+                                        "collection",
+                                        STATUS_OK,
+                                        format!(
+                                            "collection exists with vector size {}{}",
+                                            dimension,
+                                            collection_summary(&info)
+                                        ),
+                                        "No action needed.",
+                                    )),
+                                }
                             }
                             Some(dimension) => {
                                 checks.push(make_check(
@@ -763,6 +783,19 @@ pub fn parse_collections_response(value: &Value) -> Result<Vec<String>, String> 
     Ok(names)
 }
 
+/// keyword 検索が 1 回で走査できる件数（`RAG_QDRANT_MAX_SCROLL_PAGES` × ページサイズ）。
+///
+/// これを超えるコレクションでは keyword / hybrid の結果が不完全になり得るため、
+/// doctor で先に知らせる。
+fn keyword_scan_limit() -> u64 {
+    let pages = std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value >= 1)
+        .unwrap_or(100);
+    pages * 256
+}
+
 /// `GET /collections/{name}` の応答から points_count と status を 1 行にまとめる。
 /// 取得できない項目は黙って省く（表示専用で、判定には使わない）。
 fn collection_summary(info: &Value) -> String {
@@ -932,6 +965,15 @@ fn request_timeout(secs: f64) -> std::time::Duration {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// keyword の走査上限は RAG_QDRANT_MAX_SCROLL_PAGES × 256 で決まる。
+    #[test]
+    fn keyword_scan_limit_follows_env() {
+        // 環境変数を触らない既定値（100 ページ = 25,600）。
+        if std::env::var("RAG_QDRANT_MAX_SCROLL_PAGES").is_err() {
+            assert_eq!(keyword_scan_limit(), 25_600);
+        }
+    }
 
     #[test]
     fn make_check_preserves_fields() {

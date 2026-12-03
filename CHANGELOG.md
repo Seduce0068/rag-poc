@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `doctor` が点数 > keyword 走査上限のコレクションを `warn` で知らせる（失敗ではないので終了コードは 0）
+
 - `evaluate` の成果物に `truncated_queries` を追加し、0 より大きい場合は stderr で警告
 
 - `ingest --summary` に `embedded` / `skipped` を追加（増分投入でどれだけ省けたかが分かる）

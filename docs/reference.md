@@ -478,6 +478,9 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 | `query --mode keyword` | 41,311 points | 450 ms |
 | `query --mode hybrid` | 41,311 points | 432 ms |
 
+`doctor` は点数がこの上限を超えると `warn` で知らせる（終了コードは 0 のまま。失敗ではなく
+「結果が不完全になり得る」注意）。`RAG_QDRANT_MAX_SCROLL_PAGES` を上げれば `ok` に戻る。
+
 評価では、走査が打ち切られたクエリの件数を成果物の `truncated_queries` に記録し、
 0 より大きければ stderr に警告する。0 でない成果物の指標は候補集合が不完全なので比較に使わない。
 

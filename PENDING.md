@@ -941,3 +941,25 @@ $ RAG_QDRANT_MAX_SCROLL_PAGES=200 ragcore evaluate …  # 全件走査
 
 小規模コレクション（88 points）では `truncated_queries: 0` で警告なしを確認。
 単体テスト `artifact_counts_truncated_queries` を追加。
+
+### doctor が「点数 > keyword 走査上限」を事前に知らせていなかった（サイクル 48）
+
+打ち切りは query（サイクル 46）と evaluate（サイクル 47）で警告するようにしたが、`doctor` は
+`[ok] collection: collection exists with vector size 8, points_count=41311` と**問題なく緑**を返していた。
+
+```console
+# 修正前
+[ok] collection: collection exists with vector size 8, points_count=41311, status=green
+
+# 修正後（41,311 points、上限 25,600）
+[warn] collection: collection has 41311 points, above the keyword scan limit 25600, points_count=41311, status=green
+  hint: keyword/hybrid results may be incomplete. Raise RAG_QDRANT_MAX_SCROLL_PAGES above 162 or split the collection.
+
+# RAG_QDRANT_MAX_SCROLL_PAGES=200 を渡すと
+[ok] collection: collection exists with vector size 8, points_count=41311, status=green
+```
+
+- 新しいステータス `warn` を導入（`error` ではないので**終了コードは 0 のまま**）。
+  失敗と注意を混ぜると CI が常時赤くなるため。
+- 必要な `RAG_QDRANT_MAX_SCROLL_PAGES` の値（`ceil(points / 256)`）を hint に出す。
+- 単体テスト `keyword_scan_limit_follows_env` を追加。
