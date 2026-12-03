@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `ragcore/README.md` のモジュール表の欠落 6 件を補完し検証コマンドを更新。`verify-docs-surface.sh` にモジュール表の網羅性検査を追加（検出力確認済み）
+
 - [x] `fuzz-cli.sh` を 53 ケースに拡張（format 全値・数値系 env 8 種の異常値・出力先ディレクトリ）。走査上限を query で叩いていた誤りも修正
 
 - [x] `scripts/fuzz-cli.sh` を追加（38 通りの異常系で panic と未分類 error_code を検出）し ci-smoke に組み込み。初回で見つかった 7 件の `unknown` を validation に分類

@@ -110,6 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ragcore/README.md` のモジュール表に 6 モジュール（`doctor` / `embedder` / `fsutil` / `gate` / `main` / `render`）を追加し、検証コマンドを現行の形に更新
+- `verify-docs-surface.sh` がモジュール表の網羅性も検査するようにした
+
 - 既存コレクションの次元が `RAG_VECTOR_SIZE` と違う場合、埋め込みを始める前にエラーにする（`--dry-run` でも検出）
 
 - stdin op モードの入力欠損（`missing …`）を `validation` に分類（従来 `unknown`）

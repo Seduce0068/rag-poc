@@ -36,6 +36,21 @@ if missing_codes:
     print("verify-docs-surface: error_code が docs に無い:", ", ".join(missing_codes), file=sys.stderr)
     status = 1
 
+# ragcore/README.md のモジュール表が src の全ファイルを載せているか（新しいモジュールの書き漏れ検出）。
+crate_readme = docs_path.parent.parent / "ragcore" / "README.md"
+if crate_readme.is_file():
+    crate_text = crate_readme.read_text(encoding="utf-8")
+    missing_modules = [
+        path.name for path in sorted(src_dir.glob("*.rs")) if f"`{path.name}`" not in crate_text
+    ]
+    if missing_modules:
+        print(
+            "verify-docs-surface: ragcore/README.md のモジュール表に無い:",
+            ", ".join(missing_modules),
+            file=sys.stderr,
+        )
+        status = 1
+
 if status == 0:
     print(f"verify-docs-surface: ok ({len(check_names)} doctor checks, {len(codes)} error codes)")
 sys.exit(status)

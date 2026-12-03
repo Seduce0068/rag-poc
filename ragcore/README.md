@@ -64,12 +64,23 @@ diagnostics にはファイル名とキー名のみ含めます（値は含め�
 | `ingest.rs` | コーパス走査・投入 |
 | `query.rs` | 検索モードの統合 |
 | `evaluate.rs` | qrels 評価と成果物生成 |
+| `doctor.rs` | 設定・接続・コレクションの診断と `stats` |
+| `embedder.rs` | 埋め込みの共通インターフェース（local / cloud の切替） |
+| `gate.rs` | エラーの分類（`error_code` / `retryable`）と公開ゲート |
+| `fsutil.rs` | 原子的な書き込み・出力先の検査 |
+| `render.rs` | 出力の整形とファイル書き出し |
+| `main.rs` | CLI の引数解析と各コマンドの配線 |
 | `lib.rs` | 指標計算 op |
 
 ## 検証コマンド
 
 ```bash
+# まとめて通す（リポジトリ直下から）。fmt / build / test / clippy / rustdoc / markdownlint /
+# shellcheck / ci-smoke / docs drift / e2e / secrets を順に実行する。
+bash scripts/verify-all.sh
+
+# 個別に走らせるとき（`--locked` と `--all-targets` を忘れない）
 cargo fmt --manifest-path ragcore/Cargo.toml -- --check
-cargo test --manifest-path ragcore/Cargo.toml
-cargo clippy --manifest-path ragcore/Cargo.toml -- -D warnings -D clippy::undocumented_unsafe_blocks
+cargo test --manifest-path ragcore/Cargo.toml --locked
+cargo clippy --manifest-path ragcore/Cargo.toml --all-targets --locked -- -D warnings
 ```

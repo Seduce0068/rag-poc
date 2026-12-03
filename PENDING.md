@@ -2623,3 +2623,19 @@ exit 0（依存 164 crate をスキャン）。手順書に書かれた exit 2 �
 ingest 経路に付け替えた（両方 `validation` を返すことを確認）。
 
 `--format` 全値・env 異常値はすべて期待どおり（panic なし・既知の error_code）。
+
+### `ragcore/README.md` のモジュール表が 6 個欠けていた（サイクル 126）
+
+`src` には 14 ファイルあるが、README のモジュール表は 8 行しかなく、`doctor.rs` / `embedder.rs` /
+`fsutil.rs` / `gate.rs` / `main.rs` / `render.rs` が載っていなかった。検証コマンドも
+`--locked` / `--all-targets` 抜きの古い形だった。
+
+- 6 行を追加（役割付き）
+- 検証コマンドを `scripts/verify-all.sh` 中心に書き換え、個別実行は `--locked` /
+  `--all-targets` 付きで示す
+- `verify-docs-surface.sh` に「`src/*.rs` がすべて README のモジュール表にあるか」の検査を追加
+
+検出力も確認: 空の `probe_mod.rs` を置くと
+`verify-docs-surface: ragcore/README.md のモジュール表に無い: probe_mod.rs` で失敗する。
+
+副次的に確認したこと: `ragcore/README.md` の op 一覧 11 種はすべて実装済み（`unknown op` を返さない）。
