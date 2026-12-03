@@ -1415,3 +1415,84 @@ fn evaluate_rejects_same_baseline_and_output() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("must differ from"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `query` の成果物キー（トップレベル / hit）が docs/reference.md に載っていること。
+///
+/// `--input` は Qdrant 不要で保存済み成果物を再整形するので、CI でもそのまま検査できる。
+#[test]
+fn query_output_keys_are_documented() {
+    let dir = temp_dir("query-keys-documented");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let saved = dir.join("saved.json");
+    std::fs::write(
+        &saved,
+        r##"{"mode":"keyword","hits":[{"source":"a.md","heading":"# A","text":"本文","score":0.9,
+            "base_score":0.9,"final_score":0.9,"id":1,"modified":"2026-01-01T00:00:00Z",
+            "llm_score":null,"reranked_by_llm":false}],"truncated":false}"##,
+    )
+    .expect("saved");
+    let output = Command::new(bin())
+        .args([
+            "query",
+            "--input",
+            &saved.to_string_lossy(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("json");
+    let mut top: Vec<&str> = parsed
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    top.sort_unstable();
+    assert_eq!(top, vec!["hits", "mode", "truncated"]);
+
+    let mut hit: Vec<&str> = parsed["hits"][0]
+        .as_object()
+        .expect("hit object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    hit.sort_unstable();
+    assert_eq!(
+        hit,
+        vec![
+            "base_score",
+            "final_score",
+            "heading",
+            "id",
+            "llm_score",
+            "modified",
+            "reranked_by_llm",
+            "score",
+            "source",
+            "text",
+        ]
+    );
+
+    let docs = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .join("docs/reference.md"),
+    )
+    .expect("docs/reference.md");
+    for key in top.iter().chain(hit.iter()) {
+        assert!(
+            docs.contains(key),
+            "docs/reference.md に `{key}` の記載がありません（成果物のキーを追加したら docs も更新すること）"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

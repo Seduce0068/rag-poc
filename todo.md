@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `query` 成果物のトップレベル 3 キー + hit 10 キーが docs に載っているかのテストを追加（`--input` 経由で Qdrant 不要）。docs からキーを消すと FAILED することを確認
+
 - [x] `evaluate` 成果物キーが docs に載っているかのテストを追加（mutation は「元の文字列を含まない語」に置換する原則も記録）
 
 - [x] docs の `evaluate` 成果物キー記述を実態（21 キー、`repeat`/`latency_stats`/`usage` を含む）に修正。`gen-qrels --heldout-limit` と `evaluate --repeat` の端の挙動も実測

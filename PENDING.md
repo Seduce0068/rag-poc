@@ -1916,3 +1916,26 @@ docs/reference.md に `qrels_schema_version` の記載がありません（成�
 ```
 
 **mutation は「元の文字列を含まない値」に置き換える**のが原則。
+
+### `query` 成果物キーも docs とテストで固定（サイクル 90）
+
+`evaluate` は成果物キーを docs と突き合わせるテストがあったが、`query` は e2e で
+**ハードコードした期待値**と比べているだけで、docs との一致は見ていなかった。
+
+`query --input saved.json` は Qdrant 不要で保存済み成果物を再整形するので、CI でもそのまま
+検査できる。CLI テスト `query_output_keys_are_documented` を追加:
+
+- トップレベル 3 キー（`hits` / `mode` / `truncated`）
+- hit 10 キー（`base_score` / `final_score` / `heading` / `id` / `llm_score` / `modified` /
+  `reranked_by_llm` / `score` / `source` / `text`）
+- すべてが `docs/reference.md` に載っていること
+
+検証（docs から `reranked_by_llm` を**完全に別の語**へ置換）:
+
+```console
+test query_output_keys_are_documented ... FAILED
+docs/reference.md に `reranked_by_llm` の記載がありません
+```
+
+なお生文字列で `heading":"# A"` を書くと `"#` が終端と解釈されてコンパイルできないため、
+`r##"..."##` にする必要があった（初学者が踏みやすい罠）。

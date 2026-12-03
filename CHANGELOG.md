@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `query` の成果物キー（トップレベル / hit）が `docs/reference.md` に記載されているかをテストで検証するようにした
+
 - `evaluate` の成果物キーが `docs/reference.md` に記載されているかをテストで検証するようにした
 
 - `scripts/verify-script-paths.sh`（`$BIN` を使うスクリプトが `lib-bin.sh` を経由しているか、または `# release-only:` を宣言しているかを検査）
