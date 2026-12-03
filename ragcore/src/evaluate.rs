@@ -756,6 +756,25 @@ where
 RAG_QDRANT_MAX_SCROLL_PAGES を上げるか、コレクションを分割してから再評価してください"
         );
     }
+    // expected が空だと recall は必ず 0 になる。指標として意味が無いので知らせる。
+    let empty_expected = artifact["results"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| {
+                    row["expected"]
+                        .as_array()
+                        .is_none_or(|values| values.is_empty())
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    if empty_expected > 0 {
+        eprintln!(
+            "[warn] {empty_expected} 件の行で expected が空です（recall は必ず 0 になります）。\
+qrels の expected を埋めてから再評価してください"
+        );
+    }
     Ok(())
 }
 
@@ -1474,6 +1493,46 @@ mod tests {
     }
 
     /// 走査が打ち切られたクエリを集計し、成果物に `truncated_queries` を出す。
+    /// `expected` が空の行は recall が必ず 0 になるので、成果物にその事実を残す
+    /// （利用者が「0 点の実測」と誤解しないように警告も出す）。
+    #[test]
+    fn empty_expected_rows_are_visible_in_artifact() {
+        let dir = std::env::temp_dir().join(format!("ragcore-emptyexp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let qrels = dir.join("qrels.json");
+        std::fs::write(
+            &qrels,
+            r#"{"simple_queries":[{"id":"s1","query":"q","expected":[]}],"heldout_queries":[]}"#,
+        )
+        .unwrap();
+        let output = dir.join("eval.json");
+        let search = |_config: &Config, _question: &str, _mode: &str, _k: usize| {
+            Ok(SearchResult {
+                hits: vec![json!({"source": "a.md", "score": 1.0})],
+                errors: Vec::new(),
+                degraded: false,
+                unchanged: None,
+                truncated: false,
+                usage: None,
+            })
+        };
+        let config = Config {
+            collection: "c".to_string(),
+            ..test_config()
+        };
+        run_with_search(&config, &qrels, &output, Some(1), search).unwrap();
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+        let rows = parsed["results"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        for row in rows {
+            assert_eq!(row["recall"], json!(false));
+            assert_eq!(row["expected"], json!([]));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn artifact_counts_truncated_queries() {
         let dir = std::env::temp_dir().join(format!("ragcore-trunc-{}", std::process::id()));

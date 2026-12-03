@@ -963,3 +963,34 @@ $ RAG_QDRANT_MAX_SCROLL_PAGES=200 ragcore evaluate …  # 全件走査
   失敗と注意を混ぜると CI が常時赤くなるため。
 - 必要な `RAG_QDRANT_MAX_SCROLL_PAGES` の値（`ceil(points / 256)`）を hint に出す。
 - 単体テスト `keyword_scan_limit_follows_env` を追加。
+
+### qrels の `expected` が空でも無警告だった（サイクル 49）
+
+不正な qrels 8 パターンを試したところ、メッセージは概ね明快だったが、`expected: []` だけは
+**警告なしで `recall 0.000`** を返していた。docs には「空にしないこと」と書いてあるが、
+出てくる数値は「実測の低スコア」と区別が付かない。
+
+```console
+# 修正前
+$ ragcore evaluate --qrels empty_expected.json --output eo.json --mode keyword
+[evaluate] wrote eo.json
+keyword: recall 0.000, nDCG@10 -
+
+# 修正後
+[evaluate] wrote eo.json
+[warn] 1 件の行で expected が空です（recall は必ず 0 になります）。qrels の expected を埋めてから再評価してください
+keyword: recall 0.000, nDCG@10 -
+```
+
+不正 qrels のメッセージ一覧（すべて exit 1、`unknown` / 非 retryable）:
+
+| 入力 | メッセージ |
+| --- | --- |
+| `{}` / `[]` | `simple_queries must be an array` |
+| `{"simple_queries":[]}` | `heldout_queries must be an array` |
+| 両方空 | `qrels has no queries: simple_queries and heldout_queries are both empty` |
+| `[{}]` | `simple_queries[0].query is required` |
+| `<FILL_QUERY>` 残り | `… still contains a placeholder (<FILL_QUERY>)…` |
+| `expected: []` | **（修正前は無警告）** → 修正後は警告 |
+
+単体テスト `empty_expected_rows_are_visible_in_artifact` を追加。

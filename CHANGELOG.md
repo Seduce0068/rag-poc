@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- qrels の `expected` が空の行があると、無警告で `recall 0.000` を返していたのを警告するようにした
+
 - keyword 検索の走査打ち切り（既定 25,600 points）を text 出力でも警告するようにした（従来は JSON の `truncated` のみ）
 
 - 依存サービスへの接続失敗が `error_code: unknown`（非 retryable）になっていたのを `connection`（retryable）に修正し、確認すべき設定名をメッセージに追加

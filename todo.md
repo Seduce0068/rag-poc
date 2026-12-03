@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 不正 qrels 8 パターンのメッセージを点検。`expected` が空だと無警告で `recall 0.000` になる問題を修正し、行数つきで警告。docs とテストを更新
+
 - [x] `doctor` が「点数 > keyword 走査上限（既定 25,600）」を検出せず緑を返していたのを修正。`warn` ステータスを新設し、必要な `RAG_QDRANT_MAX_SCROLL_PAGES` を hint に出す（終了コードは 0 のまま）
 
 - [x] `evaluate` が走査打ち切りのある候補集合で指標を出しても無警告だったのを修正。成果物に `truncated_queries` を追加し 0 より大きければ stderr 警告。上限引き上げで 0 になることを実測

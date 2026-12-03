@@ -777,6 +777,9 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 - `recall` / `recall_rates`: **query-level hit@k**。上位 k 件に正解が 1 件でも含まれれば 1.0、無ければ 0.0。標準的な recall@k（`|正解∩取得| / |正解|`）ではない。
 - `ndcg_at`: gain=1、discount=log2(rank+1)。同じ正解は最初の 1 回だけ計上し、理想値（IDCG）も正解の重複を除いた件数で計算する。
 - 正解が 0 件のクエリは 0.0 になる。qrels の `expected` は空にしないこと。
+  `expected` が空の行があると `evaluate` は
+  `[warn] N 件の行で expected が空です（recall は必ず 0 になります）` を stderr に出す
+  （0.000 を「実測の低スコア」と誤読しないため）。
 - RRF の同点は `str(id)` の辞書順で決める（文字列 ID に引用符は付けない）。
 
 ### `query` の 3 つの動作モード
