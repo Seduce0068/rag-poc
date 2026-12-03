@@ -146,7 +146,9 @@ fn error_paths_exit_with_code_one() {
         if let Some(payload) = stdin {
             use std::io::Write as _;
             use std::process::Stdio;
-            cmd.stdin(Stdio::piped());
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
             let mut child = cmd.spawn().expect("spawn");
             child
                 .stdin
@@ -154,8 +156,13 @@ fn error_paths_exit_with_code_one() {
                 .expect("stdin")
                 .write_all(payload.as_bytes())
                 .expect("write");
-            let status = child.wait().expect("wait");
-            assert_eq!(status.code(), Some(1), "{name} should exit 1");
+            let output = child.wait_with_output().expect("wait");
+            assert_eq!(output.status.code(), Some(1), "{name} should exit 1");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("unknown op"),
+                "{name} should say which op is unknown: {stderr}"
+            );
             continue;
         }
         let output = cmd.output().expect("run");
@@ -353,9 +360,18 @@ fn ingest_dry_run_does_not_require_existing_collection() {
         .env("RAG_COLLECTION", "cli-dry-run-missing-collection")
         .output()
         .expect("run");
-    // 到達できない Qdrant でも、404 由来のメッセージにはならない。
+    // 到達できない Qdrant でも、404 由来のメッセージにはならず、接続エラーとして扱われる。
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("HTTP 404"), "stderr: {stderr}");
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    // 進捗行の後に JSON のエラー行が出るので、JSON 行だけを取り出して検証する。
+    let json_line = stderr
+        .lines()
+        .find(|line| line.trim_start().starts_with('{'))
+        .unwrap_or_else(|| panic!("no JSON error line: {stderr}"));
+    let parsed: serde_json::Value = serde_json::from_str(json_line).expect("json error");
+    assert_eq!(parsed["error_code"], serde_json::json!("connection"));
+    assert_eq!(parsed["retryable"], serde_json::json!(true));
 }
 
 /// フィルタ系のオプションは Qdrant 無しでも「引数として通る」ことを確認する
@@ -535,7 +551,7 @@ fn compare_reports_no_hit_differences_explicitly() {
 }
 
 #[test]
-fn ingest_dry_run_reports_skipped_from_checkpoint() {
+fn ingest_dry_run_prints_skip_summary() {
     let dir = temp_dir("dry-run-skip");
     std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
     let collection = format!("cli-dry-skip-{}", std::process::id());
@@ -554,25 +570,59 @@ fn ingest_dry_run_reports_skipped_from_checkpoint() {
         .expect("run");
     let stderr = String::from_utf8_lossy(&first.stderr);
     // Qdrant に到達できない環境でも、スキップ数の集計行は出る。
+    // （チェックポイントによる実スキップの検証は e2e-local.sh が実 Qdrant で行う）
     assert!(
         stderr.contains("skipped="),
         "skip 集計が出ていない: {stderr}"
+    );
+    assert!(
+        stderr.contains("embed="),
+        "埋め込み予定数の集計が出ていない: {stderr}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn query_json_includes_meta() {
-    // 検索対象が無くても成功する経路（keyword + 空コレクション名）は重いので、
-    // 引数検証で止まる経路ではなく meta の形を JSON で確認できる minimum を使う。
+fn config_json_reports_effective_settings_without_secrets() {
+    // config は「実際に効いている値」を見せる場所なので、キーの存在だけでなく
+    // 既定値と型まで確認する（既定の配線が崩れると切り分けが効かなくなる）。
     let output = Command::new(bin())
         .args(["config", "--format", "json"])
+        .env("OPENCODE_GO_API_KEY", "sk-do-not-leak-123456")
         .output()
         .expect("run");
     assert_eq!(output.status.code(), Some(0));
-    let parsed: serde_json::Value =
-        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("json");
-    assert!(parsed.get("cloud").is_some());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+
+    assert_eq!(parsed["chunk_size"], serde_json::json!(800), "json: {text}");
+    assert_eq!(parsed["chunk_overlap"], serde_json::json!(100));
+    assert_eq!(parsed["top_k"], serde_json::json!(10));
+    assert_eq!(parsed["rerank_max_docs"], serde_json::json!(5));
+    assert!(parsed["vector_size"].is_u64(), "vector_size type");
+
+    for key in [
+        "collection",
+        "corpus_dir",
+        "keyword_ngram",
+        "checkpoint",
+        "prune",
+        "rerank_prompt_style",
+        "embed_model",
+        "chat_model",
+        "question_max_chars",
+        "llama_timeout_secs",
+        "qdrant_timeout_secs",
+        "answer_timeout_secs",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key} in {text}");
+    }
+
+    let cloud = parsed.get("cloud").expect("cloud section");
+    assert!(cloud.get("enabled").is_some(), "cloud: {cloud}");
+    assert!(cloud.get("base_url").is_some(), "cloud: {cloud}");
+
+    assert!(!text.contains("sk-do-not-leak-123456"), "secret leaked");
 }
 
 #[test]
@@ -581,56 +631,22 @@ fn fatal_errors_include_code_and_retryable() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     let parsed: serde_json::Value = serde_json::from_str(stderr.trim()).expect("json error");
-    assert!(parsed.get("error").is_some());
-    assert!(parsed.get("error_code").is_some(), "stderr: {stderr}");
-    assert!(parsed.get("retryable").is_some(), "stderr: {stderr}");
+    // 利用者の指定漏れなので、分類は unknown / 再試行不可でなければならない。
+    assert_eq!(
+        parsed["error_code"],
+        serde_json::json!("unknown"),
+        "stderr: {stderr}"
+    );
+    assert_eq!(
+        parsed["retryable"],
+        serde_json::json!(false),
+        "stderr: {stderr}"
+    );
+    let message = parsed["error"].as_str().unwrap_or_default();
+    assert!(message.contains("question is required"), "stderr: {stderr}");
 }
 
 /// `config --format json` は実際に効く設定を出し、秘密値を含まない。
-#[test]
-fn config_json_exposes_effective_settings_without_secrets() {
-    let output = Command::new(bin())
-        .args(["config", "--format", "json"])
-        .env("OPENCODE_GO_API_KEY", "dummy-secret-value")
-        .output()
-        .expect("run");
-    assert_eq!(output.status.code(), Some(0));
-    let text = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
-    for key in [
-        "rerank_max_docs",
-        "rerank_prompt_style",
-        "llama_timeout_secs",
-        "qdrant_timeout_secs",
-        "answer_timeout_secs",
-        "question_max_chars",
-        "embed_model",
-        "chat_model",
-    ] {
-        assert!(parsed.get(key).is_some(), "missing key: {key}");
-    }
-    assert!(!text.contains("dummy-secret-value"), "secret leaked");
-}
-
-#[test]
-fn config_json_is_structured_and_hides_secrets() {
-    let output = Command::new(bin())
-        .args(["config", "--format", "json"])
-        .env("OPENCODE_GO_API_KEY", "sk-do-not-leak-123456")
-        .env("RAG_CLOUD_ENABLED", "0")
-        .output()
-        .expect("run");
-    assert_eq!(output.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        !stdout.contains("sk-do-not-leak-123456"),
-        "secret leaked: {stdout}"
-    );
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).expect("valid json");
-    for key in ["collection", "vector_size", "cloud"] {
-        assert!(parsed.get(key).is_some(), "missing key: {key}");
-    }
-}
 
 #[test]
 fn config_rejects_unknown_format() {

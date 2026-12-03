@@ -810,3 +810,34 @@ $ ragcore ingest --recreate --yes --summary s3.json
 
 CI で `skipped == chunks` を検査するような使い方ができる。回帰テスト
 `ingest_summary_reports_embedded_and_skipped` を追加（Qdrant に触らないよう prune とチェックポイントを切る）。
+
+### Rust CLI のレイテンシ基準値（サイクル 44）
+
+release バイナリ + stub embedder（8 次元）+ ローカル Qdrant、`knowledge_probe`（88 points）で
+`query --no-answer` を各モード 10 回実行した実測（プロセス起動込み）。
+
+| モード | min | median | max |
+| --- | --- | --- | --- |
+| `keyword` | 4.5 ms | 4.9 ms | 5.4 ms |
+| `dense` | 4.0 ms | 4.8 ms | 5.4 ms |
+| `hybrid` | 6.2 ms | 6.5 ms | 7.1 ms |
+
+stub のため埋め込み計算と LLM 回答は含まない（ローカル処理と HTTP 往復のみ）。
+旧 Python 実装の資料にある秒オーダーの値とは条件が違うので直接比較しない。
+再測定は同じ条件（release / stub / 88 points）で行うこと。
+
+### テストの実効性レビュー（サイクル 44 / cy16-a の指摘を検証して反映）
+
+子エージェントの「このテストはバグを検出できるのか」という指摘を、親が実コードで再確認したうえで
+6 件中 5 件を採用した（1 件は重複統合として処理）。
+
+| テスト | 問題（実コードで確認） | 対応 |
+| --- | --- | --- |
+| `query_json_includes_meta` | 名前は query の meta だが、実体は `config --format json` の `cloud` キーだけを見ていた | `config_json_reports_effective_settings_without_secrets` に統合し、query の meta は e2e が担当することをコメントで明示 |
+| `ingest_dry_run_reports_skipped_from_checkpoint` | 1 回しか実行せず checkpoint を作らないので「checkpoint による skip」を検証していない | `ingest_dry_run_prints_skip_summary` に改名し、`skipped=` と `embed=` の集計行を検証。実スキップは e2e が担当 |
+| `ingest_dry_run_does_not_require_existing_collection` | `!stderr.contains("HTTP 404")` だけで、終了コードも分類も見ていない | 終了コード 1、`error_code == connection`、`retryable == true` まで検証 |
+| `error_paths_exit_with_code_one` の stdin ケース | 終了コードだけを見ていた | `unknown op` の文言まで検証（stdout/stderr を捕捉） |
+| `fatal_errors_include_code_and_retryable` | キーの存在だけ | `error_code == unknown`、`retryable == false`、`question is required` の文言まで検証 |
+| config の 3 テスト | 同じ `config --format json` を 3 回実行してキー存在だけを見る重複 | 1 本に統合し、既定値（chunk_size 800 / overlap 100 / top_k 10 / rerank 5）と型、秘密非漏えいを検証 |
+
+CLI テストは 42 → 40 件に減ったが、検証している契約は増えている。
