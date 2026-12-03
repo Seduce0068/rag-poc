@@ -903,6 +903,7 @@ ragcore compare --left q1.json --right q2.json
 ```
 
 - しきい値は評価成果物にだけ適用できます（query 成果物に付けるとエラー）
+- `evaluate --baseline` でも同じ判定を行い、条件が違えば同じ警告を出す
 - 左右で `qrels_label` / `collection` / `corpus_sha256` が違う場合は
   `[warn] 比較対象の条件が揃っていません: qrels (a.json vs b.json)…` を stderr に出す。
   別条件の指標差は意味を持たないため、警告が出た比較結果を回帰判定に使わない

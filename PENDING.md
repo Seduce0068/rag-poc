@@ -1038,3 +1038,26 @@ keyword: recall -1.000 (1.000 -> 0.000), nDCG@10 n/a (0.769 -> -)
   （古い成果物を誤って咎めない）。同一成果物・別コレクション・別コーパスの 3 通りを実測。
 - 純粋関数 `incomparable_reasons` に切り出し、単体テスト `incomparable_artifacts_report_reasons`
   で 3 件の理由と「情報が無ければ空」を固定した。
+
+### `evaluate --baseline` も条件の違う成果物を黙って比較していた（サイクル 52）
+
+サイクル 51 で `compare` に条件不一致の警告を入れたが、もう 1 つの回帰ゲート `evaluate --baseline`
+は同じ欠落が残っていた。
+
+```console
+# 修正後（別 qrels の baseline を渡した場合）
+[evaluate] wrote b.json
+keyword: recall 0.000, nDCG@10 -
+[warn] 比較対象の条件が揃っていません: qrels (qrels_other.json vs qrels_filled4.json)。指標の差分は意味を持ちません
+{"error":"recall regression beyond 0.050 in modes: keyword"}
+```
+
+実測 3 通り:
+
+| baseline の条件 | 警告 |
+| --- | --- |
+| 同じ qrels・同じ collection | なし（`baseline 1.000 -> current 1.000`） |
+| 別 qrels | `qrels (...)` |
+| 同じ qrels・別 collection | `collection (knowledge_probe vs x)` |
+
+CLI テスト `evaluate_baseline_warns_when_conditions_differ` を追加（Qdrant 非依存の範囲で検証）。

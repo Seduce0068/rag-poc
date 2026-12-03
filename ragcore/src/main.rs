@@ -2021,6 +2021,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             };
             let current = read_json_file(Path::new(&output))?;
             let previous = read_json_file(Path::new(&baseline_path))?;
+            // baseline も同じ条件で測ったものかを確かめる（別条件なら差分は意味を持たない）。
+            warn_incomparable_artifacts(&current, &previous);
             let rows = compare_recall(&current, &previous, max_recall_drop)?;
             for (mode, before, after) in &rows {
                 println!("{mode} recall: baseline {before:.3} -> current {after:.3}");

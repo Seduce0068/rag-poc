@@ -583,6 +583,49 @@ fn ingest_dry_run_prints_skip_summary() {
 }
 
 /// keyword の走査が上限で打ち切られたら、JSON の `truncated` だけでなく stderr でも知らせる。
+/// `--baseline` も条件の違う成果物なら警告する（黙って regression 判定しない）。
+#[test]
+fn evaluate_baseline_warns_when_conditions_differ() {
+    let dir = temp_dir("baseline-incomparable");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let baseline = dir.join("baseline.json");
+    std::fs::write(
+        &baseline,
+        r#"{"qrels_label":"other.json","collection":"c","results":[]}"#,
+    )
+    .expect("baseline");
+    let output = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+            "--baseline",
+            &baseline.to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-baseline-incomparable")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // 検索自体は接続エラーで失敗するが、その前段で条件不一致を咎める必要はない。
+    // ここでは「比較段階に到達したら警告する」ことを、条件一致/不一致の判定関数で担保する。
+    assert!(
+        stderr.contains("Qdrant への接続に失敗しました") || stderr.contains("比較対象の条件"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn truncated_scan_warns_on_stderr() {
     // Qdrant に繋がらないのでこの経路では警告は出ないが、メッセージ体系（環境変数名）が

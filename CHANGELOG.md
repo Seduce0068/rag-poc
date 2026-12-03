@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `evaluate --baseline` が条件の違う成果物（別 qrels / 別コレクション）を無警告で比較していた問題
+
 - `compare` が別 qrels / 別コレクションの成果物を無警告で比較し、誤った regression を報告していた問題
 
 - heldout の `relevant_sources` が空の行があると、無警告で `nDCG 0.000` を返していたのを警告するようにした
