@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `evaluate --csv` が原子的書き込み・上書き警告を欠いていたのを他の出力と統一し、CSV 先の検査を検索前に行うようにした
+
 - 旧版 checkpoint を `doctor` が「壊れている」と報告していたのを、版違いは `skip`（次回自動更新）として扱うよう修正
 
 - `doctor --qrels` で `qrels` と `qrels_sources` が同じエラーを二重報告していたのを、後者を `skip` に変更。docs の「生成物は必ず通る」という誤記も修正

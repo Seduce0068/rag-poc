@@ -2020,6 +2020,11 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             csv,
             repeat,
         } => {
+            // 検索を始める前に出力先を検査する（計算を無駄にしない）。
+            ragcore::fsutil::ensure_output_dir(std::path::Path::new(&output))?;
+            if let Some(csv_path) = &csv {
+                ragcore::fsutil::ensure_output_dir(std::path::Path::new(csv_path))?;
+            }
             // 範囲外のしきい値は baseline の有無に関わらず受け付けない。
             for (name, value) in [
                 ("--max-recall-drop", max_recall_drop),
@@ -2080,8 +2085,8 @@ fn run_cli(cli: Cli) -> Result<(), String> {
             if let Some(csv_path) = &csv {
                 let artifact = read_json_file(Path::new(&output))?;
                 let body = results_csv(&artifact);
-                std::fs::write(csv_path, body)
-                    .map_err(|error| format!("failed to write {csv_path}: {error}"))?;
+                // 他の出力と同じ作法（上書き警告 + 原子的置換）に揃える。
+                render::emit_file_only(&body, csv_path)?;
             }
             let Some(baseline_path) = baseline else {
                 return Ok(());

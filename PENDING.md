@@ -1658,3 +1658,22 @@ skip  checkpoint | checkpoint was written with an older payload schema; the next
 | 現行版 | `ok`（キー数を表示） |
 
 回帰テスト `checkpoint_state_distinguishes_version_from_corruption` で 3 状態を固定。
+
+### `evaluate --csv` だけ非原子的・無警告だった（サイクル 79）
+
+サイクル 39 で「出力の原子的置換」を入れたが、`evaluate --csv` は `std::fs::write` のまま
+残っていた（同じ関数内の別の分岐を見落としていた）。他の出力と同じ `render::emit_file_only`
+（上書き警告 + 一時ファイル → fsync → rename）に統一した。
+
+あわせて、CSV の親ディレクトリが無い場合は**検索を始める前に**止まるようにした（以前は
+JSON を書いた後に失敗し、中途半端な成果物が残った）。
+
+```console
+$ ragcore evaluate ... --csv /tmp/nodir/x.csv
+{"error":"output directory does not exist: /tmp/nodir (create it, or pass a path in an existing directory)"}
+# JSON も書かれていない
+$ ragcore evaluate ... --csv /tmp/x.csv   # 2 回目
+[warn] overwriting existing file: /tmp/x.csv
+```
+
+CLI テスト `evaluate_csv_path_is_checked_before_searching` で「失敗時に JSON を書かない」を固定。

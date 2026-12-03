@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `evaluate --csv` を他の出力と同じ作法（原子的置換 + 上書き警告）に統一し、CSV 先の検査を検索前に移動。`RAG_CHECKPOINT_PATH`・コレクション別 checkpoint が `doctor` に正しく反映されることも実測
+
 - [x] 旧版 checkpoint を `doctor` が error 報告していたのを修正（版違い → Outdated → skip、破損のみ error）。3 状態をテストで固定し、既定環境で `[skip]` になることを実測
 
 - [x] `doctor --qrels` の二重報告（qrels と qrels_sources が同じ文言）を解消し、後者を skip に。docs の「素の gen-qrels 生成物は doctor を通る」という誤記を実測に基づいて修正

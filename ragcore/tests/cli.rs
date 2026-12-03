@@ -229,6 +229,48 @@ fn query_rejects_conflicting_ngram_flags() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used together"));
 }
 
+/// `evaluate --csv` も他と同じ作法（失敗時は JSON を書かない）。
+#[test]
+fn evaluate_csv_path_is_checked_before_searching() {
+    let dir = temp_dir("evaluate-csv");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = dir.join("out.json");
+    let missing_csv = dir.join("nodir").join("out.csv");
+
+    let bad = Command::new(bin())
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &output.to_string_lossy(),
+            "--csv",
+            &missing_csv.to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(
+        !output.exists(),
+        "output JSON must not be written when the CSV path is unusable"
+    );
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("output directory does not exist"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
     let dir = temp_dir("thresholds");

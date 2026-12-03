@@ -177,7 +177,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--baseline PATH` | 比較対象の既存評価結果。モード別 recall 率を比較し、`--max-recall-drop` を超える低下があれば終了コード 1 |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`、0.0〜1.0） |
 | `--max-ndcg-drop F` | 許容する heldout nDCG@10 の低下幅（既定 `0.05`、0.0〜1.0） |
-| `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す |
+| `--csv PATH` | クエリ別の結果（`set,mode,query,hits,recall,error`）を CSV でも書き出す。上書き時は `[warn] overwriting existing file`、親ディレクトリが無ければ**検索前に**止まる（JSON も書かない） |
 | `--repeat N` | 各クエリ・モードの計測回数（既定 `RAG_EVAL_REPEAT`（`evaluate.rs` の `eval_repeat()` が読む）、1〜100）。範囲外はエラー |
 
 `--baseline` による回帰検出で失敗しても、`--output` の JSON と `--csv` の CSV は
