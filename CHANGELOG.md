@@ -112,6 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 設定不足（`requires RAG_…`）のエラーを `validation` に分類（従来 `unknown`）
+
 - `query --format markdown` でファイル名にバッククォートが含まれるとコードスパンが壊れていたのを修正（`md_code()`）
 
 - `doctor` の keyword 走査上限の案内を「above N」から「to at least N」に修正（off-by-one の誤解を避ける）

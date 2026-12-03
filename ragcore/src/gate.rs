@@ -128,6 +128,8 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "invalid json",
         "expects an evaluation artifact",
         "expects a saved query artifact",
+        // 設定値の組み合わせ不足（利用者が env を足せば直る）。
+        "requires rag_",
         // フラグ同士の衝突・排他指定（利用者が直せる）。
         "cannot be used together",
         "do not pass --format",

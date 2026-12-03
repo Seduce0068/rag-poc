@@ -2786,3 +2786,21 @@ query の markdown 出力 2 箇所と複数モード出力 1 箇所を経由さ�
 - `csv`: `"a,comma.md"` / `"line1
 line2, ""quoted"""` → Python の `csv` で 7 列として正しく読める
 - `tsv`: 改行を空白に畳んで 1 行を保つ（意図どおり）
+
+### 設定不足のエラーが `unknown` だった（サイクル 134）
+
+クラウド埋め込みで `RAG_CLOUD_EMBED_MODEL` に既知でないモデルを指定し
+`RAG_CLOUD_EMBED_DIMENSION` を付けないと、`unknown RAG_CLOUD_EMBED_MODEL requires
+RAG_CLOUD_EMBED_DIMENSION` が返る。**env を 1 つ足せば直る**のに `unknown`（再試行不可）だった。
+
+`requires rag_` を分類パターンに追加して `validation` にした。docs の分類表にも追記。
+
+あわせて**秘密値の非漏出**を実測した（`OPENCODE_API_KEY=sk-SECRET-abc123` を設定した状態）:
+
+| コマンド | `sk-SECRET` の出現回数 |
+| --- | --- |
+| `config --format json` | 0 |
+| `doctor --format json` | 0 |
+| `ingest` のエラー出力 | 0 |
+
+`config` が出すのは `cloud.base_url` / `embed_model` / `model` / `timeout_secs` などの非秘密項目のみ。
