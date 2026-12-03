@@ -1366,3 +1366,20 @@ e2e-local: ok
 
 `ci-smoke`（Qdrant 不要）ではなく `e2e-local`（Qdrant 必要）に置いたのは、実コレクションに対して
 検証する必要があるため。`gates` では skip され、`e2e-qdrant` で実行される。
+
+### CI だけ落ちた原因: 既定 `BIN` が release 固定だった（サイクル 66 の追補）
+
+`verify-oracles.sh` の既定を `ragcore/target/release/ragcore` にしたため、**debug しかビルドしない
+CI の `e2e-qdrant`** で `not found` になり落ちた（ローカルは release があるので通っていた）。
+
+```text
+verify-oracles: /home/runner/work/rag-poc/rag-poc/ragcore/target/release/ragcore not found
+##[error]Process completed with exit code 1.
+```
+
+- `e2e-local.sh` から `BIN="$BIN"`（debug）を明示的に渡す
+- `verify-oracles.sh` 側も、未指定なら debug → release の順に探す
+
+ローカルで release バイナリを一時退避してフォールバックが効くことも確認した。
+**「ローカルで通ったのに CI で落ちる」はビルド成果物のパス前提が原因**という典型例で、
+今後スクリプトからバイナリを呼ぶときは実行元から受け取る形にする。
