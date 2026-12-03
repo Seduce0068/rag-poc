@@ -30,6 +30,7 @@ ragcore init       # プリセットから .env を作る
 ragcore gen-qrels  # qrels の雛形を生成する
 ragcore compare    # 2 つの評価結果をモード別に比較する
 ragcore stats      # コレクションの件数・状態を表示する
+ragcore config     # 実効設定を表示する（text / json。秘密値は含めない）
 ```
 
 ## op 一覧

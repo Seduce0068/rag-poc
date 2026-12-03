@@ -124,7 +124,7 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 `--json` は `query` だけの後方互換別名である。`doctor` は `--format text|json`、`evaluate` は JSON 成果物と `--csv` を使う。新しいコマンドに `--json` は追加しない。
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--questions-file PATH` | 1 行 1 質問（プレーンテキスト）のファイルをまとめて検索する。出力は **JSONL 固定**（`--format`/`--json` はエラー、未指定なら JSONL）。フィルタ・`--sort`・複数 `--mode` は適用され、各 hit に `question` と `mode` が付く |
-| `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用。`--sort`/`--order` は適用、検索系オプションは無視） |
+| `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用）。フィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains` / `--modified-after` / `--modified-before` / `--min-score`）、`--top-k`、`--sort`/`--order` を保存済み hits に適用する |
 | `--source-prefix P` | `source` が `P` で始まる hit だけを残す（検索後のクライアント側フィルタ。`--top-k` はフィルタ前の件数） |
 | `--heading-contains S` | `heading`（投入時のセクション見出し）に `S` を含む hit だけを残す（大文字小文字を無視）。メタデータを持たない旧コレクションでは 0 件になり、stderr に再投入を促す警告が出る |
 | `--source-exclude S` | `source` に `S` を含む hit を除外する |
@@ -752,7 +752,7 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 | モード | 指定 | 動作 |
 | --- | --- | --- |
 | 通常検索 | `query "<質問>"` | 検索して結果（と既定では回答）を返す |
-| 再描画 | `query x --input PATH` | 保存済み JSON を読み、検索し直さずに再整形する（`--sort` は適用） |
+| 再描画 | `query --input PATH` | 保存済み JSON を読み、検索し直さずに再整形する（フィルタ・`--top-k`・`--sort` を適用） |
 | バッチ | `query --questions-file PATH` | 1 行 1 質問（プレーンテキスト）をまとめて検索し JSONL で返す（`--format`/`--json` はエラー、未指定なら JSONL） |
 
 `--input` と `--questions-file` の同時指定はエラー。両モードでは位置引数 `<質問>` を省略できる。
@@ -786,7 +786,8 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 `source_matches` は完全一致、または `/` を含む期待値の suffix 一致だけを認めるため、**basename 単体（例: `doc.md`）は suffix 照合されません**。`docs/doc.md` のように `/` を含めてください。
 
 `<FILL_QUERY>` / `<FILL_TERM>` などのプレースホルダが残っている qrels は `evaluate` がエラーにします。
-`--auto-fill` は **heldout のみ**を埋めるので、`simple_queries` は手で埋めてください。
+`--auto-fill` は `simple_queries` と `heldout_queries` の**両方**の `query` / `expected` を下書きします
+（既にプレースホルダでない値が入っている項目はそのまま残します）。生成された下書きは必ず目視で確認してください。
 
 ### 評価するモードを限定する
 

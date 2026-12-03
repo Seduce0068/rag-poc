@@ -841,3 +841,26 @@ stub のため埋め込み計算と LLM 回答は含まない（ローカル処�
 | config の 3 テスト | 同じ `config --format json` を 3 回実行してキー存在だけを見る重複 | 1 本に統合し、既定値（chunk_size 800 / overlap 100 / top_k 10 / rerank 5）と型、秘密非漏えいを検証 |
 
 CLI テストは 42 → 40 件に減ったが、検証している契約は増えている。
+
+### ドキュメント整合レビュー（サイクル 44 / cy16-b の指摘を検証して反映）
+
+子エージェントの指摘 4 件を、文書と実装の両方を読んで確認したうえで全件採用した。
+
+| 文書 | 記述（修正前） | 実装（実測） | 対応 |
+| --- | --- | --- | --- |
+| `docs/reference.md:127` | `--input` は「`--sort` は適用、検索系オプションは無視」 | フィルタ・`--top-k`・`--sort` を適用（サイクル 37 で修正済み） | 適用範囲を明記 |
+| `docs/reference.md:755` | 「`--sort` は適用」のみ | 同上 | 同上 |
+| `docs/reference.md:789` | 「`--auto-fill` は heldout のみ」 | `simple` と `heldout` の両方を下書き | 両方と明記 |
+| `CONTRIBUTING.md:137` | 期待結果 `llama-server への接続に失敗しました` | `… (connection error: …); LLAMA_SERVER_URL と起動状態を確認してください` | 現在の文言に更新 |
+| `ragcore/README.md` | サブコマンド一覧に `config` が無い | `Command::Config` が存在 | 一覧に追加 |
+
+実測での裏取り:
+
+```console
+$ ragcore query --input /tmp/inp.json --source-prefix docs/ --min-score 0.85 --no-answer --format jsonl
+['docs/a.md']                      # フィルタが効いている（無視されていない）
+
+$ ragcore gen-qrels --corpus-dir corpus-subset --output qf.json --auto-fill
+[gen-qrels] auto-fill: filled 1 simple_queries      # simple も埋まる
+[gen-qrels] auto-fill: filled 6, left as-is 0
+```

@@ -134,7 +134,8 @@ RAG_COLLECTION=ragcore_verify_tmp $B ingest --corpus-dir corpus-subset --yes
 curl -s http://127.0.0.1:6333/collections | grep -c ragcore_verify_tmp   # 0
 ```
 
-期待結果: 1 は `200`、2 は 0 以上の件数、3 は `llama-server への接続に失敗しました`、
+期待結果: 1 は `200`、2 は 0 以上の件数、3 は `llama-server への接続に失敗しました` で始まる
+メッセージ（`connection error: ...` と `LLAMA_SERVER_URL` の案内を含む）、
 4 は 2 行目の grep が `0`（失敗時にコレクションを作らない fail-close）。
 
 ## 手動検証（クラウド埋め込み）
