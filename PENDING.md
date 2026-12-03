@@ -1856,3 +1856,23 @@ resolve_ragcore_bin "$REPO_ROOT"     # BIN 未指定なら debug → release の
 理由と案内文をコメント・エラーメッセージに明記した。
 
 release バイナリを退避した「debug のみ」の状態で `ci-smoke`（11 項目）が通ることを再確認。
+
+### バイナリ解決の規約を静的検査で強制（サイクル 88）
+
+`lib-bin.sh` への集約だけでは「新しいスクリプトが release 固定で書かれる」のを防げないので、
+規約違反を検出する `scripts/verify-script-paths.sh` を追加した。
+
+規則: `$BIN` を使うスクリプトは **(1) `scripts/lib-bin.sh` を source** するか、
+**(2) 先頭 20 行に `# release-only: 理由`** を書く。
+
+```console
+$ bash scripts/verify-script-paths.sh
+verify-script-paths: ok (8 scripts)
+
+$ # 違反スクリプトを置くと
+verify-script-paths: バイナリ解決の規約違反（lib-bin.sh を source するか `# release-only:` で理由を書く）: scripts/tmp-violation.sh
+```
+
+これに合わせて `verify-cli-docs.sh` と `verify-all.sh` も `lib-bin.sh` 経由に移行し、
+`e2e-local.sh`（debug を明示ビルド）と `bench-scale.sh`（release 必須）は理由を宣言した。
+`ci-smoke` と `verify-all` の両方から走る。

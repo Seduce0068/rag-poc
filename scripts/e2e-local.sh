@@ -4,6 +4,7 @@
 # 埋め込みサーバ（llama-server）やクラウド鍵が無くても、決定的な擬似埋め込みを返す
 # スタブを立てて実 Qdrant 相手に全経路を確認する。Qdrant が無い環境では skip する。
 #
+# release-only: ここでは debug を明示的に使い、無ければ自分でビルドする（CI と同じ条件）。
 # 使い方:
 #   bash scripts/e2e-local.sh            # 検証後に一時コレクションを削除
 #   bash scripts/e2e-local.sh --keep     # 一時コレクションを残す

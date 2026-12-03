@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] バイナリ解決の規約を `scripts/verify-script-paths.sh` で強制（lib-bin.sh 経由 or `# release-only:` 宣言）。`verify-cli-docs` / `verify-all` も共通ライブラリへ移行し、違反検出を実測
+
 - [x] `BIN` 解決を `scripts/lib-bin.sh` に集約し、3 スクリプトを移行。debug のみの環境で ci-smoke 11 項目が通ることを確認し、bench-scale は release 固定の理由を明記
 
 - [x] `scripts/verify-checks.sh` を追加し、docs を壊した一時コピーで 3 種の検査が失敗すること・正常なら成功することを CI（ci-smoke）で毎回検証

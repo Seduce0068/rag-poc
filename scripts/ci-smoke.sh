@@ -94,6 +94,9 @@ if command -v shellcheck >/dev/null 2>&1; then
     # 検査スクリプト自身が壊れた docs を検出できるか（mutation テスト）。
 BIN="$BIN" bash scripts/verify-checks.sh
 
+# バイナリ解決の規約（release 固定で CI が落ちる事故の再発防止）。
+bash scripts/verify-script-paths.sh
+
 echo 'ci-smoke: shellcheck ok'
   else
     echo 'ci-smoke: shellcheck failed' >&2

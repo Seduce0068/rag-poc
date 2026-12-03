@@ -10,7 +10,10 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-bin="${BIN:-$repo_root/ragcore/target/release/ragcore}"
+# shellcheck source=scripts/lib-bin.sh
+. "$repo_root/scripts/lib-bin.sh"
+resolve_ragcore_bin "$repo_root"
+bin="$BIN"
 docs="${DOCS:-$repo_root/docs/reference.md}"
 
 if [ ! -x "$bin" ]; then

@@ -13,7 +13,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 cd "$REPO_ROOT" || exit 1
 
 MANIFEST=ragcore/Cargo.toml
-BIN="${BIN:-ragcore/target/debug/ragcore}"
+# shellcheck source=scripts/lib-bin.sh
+. scripts/lib-bin.sh
+resolve_ragcore_bin "$REPO_ROOT"
 
 step() { printf '\n=== %s ===\n' "$*"; }
 
@@ -51,6 +53,7 @@ bash scripts/verify-cli-docs.sh
 bash scripts/verify-env-docs.sh
 bash scripts/verify-docs-surface.sh
 bash scripts/verify-checks.sh
+bash scripts/verify-script-paths.sh
 
 if [ "${SKIP_E2E:-0}" != "1" ]; then
   step 'e2e-local'

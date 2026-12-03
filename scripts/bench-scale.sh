@@ -3,6 +3,7 @@
 #
 # 使い方: bash scripts/bench-scale.sh ~/references
 # 環境変数: BIN（既定 ragcore/target/release/ragcore）、RAG_SCAN_MAX_FILES、RAG_SCAN_MAX_DEPTH
+# release-only: ベンチマークは最適化ビルドが前提（debug の数値は意味がないため、あえて release 固定）。
 set -euo pipefail
 
 CORPUS="${1:?usage: bench-scale.sh <corpus-dir>}"

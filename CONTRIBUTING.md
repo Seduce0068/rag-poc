@@ -290,6 +290,12 @@ SKIP_E2E=1 bash scripts/verify-all.sh # Qdrant が無い環境向け
 CI は `gates`（fmt / clippy / test / audit / ci-smoke / markdownlint）、`e2e-qdrant`、
 `msrv`（1.88）、`secret-scan` の 4 ジョブで同じ内容を検査する。
 
+## バイナリ解決の規約
+
+`$BIN` を使うスクリプトは、`scripts/lib-bin.sh` を source するか、先頭 20 行に
+`# release-only: <理由>` を書くこと（`scripts/verify-script-paths.sh` が `ci-smoke` から検査する）。
+既定を release に固定すると、debug しかビルドしない CI で落ちる（実際に 3 回やらかした）。
+
 ## 検査そのものの検証
 
 `scripts/verify-cli-docs.sh` / `verify-env-docs.sh` / `verify-docs-surface.sh` は「docs と実装の
