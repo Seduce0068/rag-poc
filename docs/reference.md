@@ -545,6 +545,13 @@ stub embedder（8 次元）とローカル Qdrant で測った実測値。マシ
 | `query --mode keyword`（既定の走査上限） | 0.46 秒、**打ち切りあり**（25,600 points で停止） |
 | `query --mode hybrid`（既定の走査上限） | 0.43 秒、**打ち切りあり** |
 | `query --mode keyword`（`RAG_QDRANT_MAX_SCROLL_PAGES=10000`） | **7.1 秒**、打ち切りなし |
+| `query --mode keyword`（全件走査・432,139 points）の**最大 RSS** | **約 1.04 GB**（打ち切り時は 69 MB） |
+| `query --mode dense` の最大 RSS | 7 MB |
+
+全件走査のメモリは**ほぼ線形**（41,311 points で 113 MB / 432,139 points で 1.04 GB、
+およそ 2.5 KB/point）。100 万 point を全件走査すると 2.5 GB 前後を見込むことになる。
+keyword / hybrid を大規模コレクションで完全一致させたい場合は、メモリも含めて見積もるか、
+コレクションを分割するか、dense（メモリは点数の影響を受けない）を選ぶ。
 
 つまり 43 万 point 規模では、keyword / hybrid は「**速いが不完全**（0.46 秒）」か
 「**完全だが遅い**（7.1 秒）」のどちらかになる。打ち切り時は stderr に警告が出て、JSON では
