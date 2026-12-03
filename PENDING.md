@@ -2989,3 +2989,18 @@ docs/reference.md には追記済みだが、最初に読む README には無か
 
 あわせて `README.md` / `docs/*.md` / `CONTRIBUTING.md` の**相対リンクとアンカーを全数検査**し、
 リンク切れ 0 件・アンカー不整合 0 件であることも確認した。
+
+### ドキュメントのリンク検査を常設化（サイクル 146）
+
+前ラウンドで一度だけ実行したリンク・アンカー検査を `scripts/verify-doc-links.sh` として常設化し、
+`ci-smoke.sh` から毎回走らせた（ネットワーク不要なので CI の `gates` ジョブで実行される）。
+
+- 対象 11 ファイル（README / CONTRIBUTING / SECURITY / PENDING / CHANGELOG / todo /
+  ragcore/README / docs/*.md）
+- 相対リンクの解決と、`#見出し` の存在を検査（GitHub 風アンカー）
+- 外部 URL は対象外
+
+検出力も確認: 存在しないファイルへのリンクと存在しない見出しへのアンカーを README に入れると
+両方とも検出され、元に戻すと `ok (11 files)` に戻る。
+
+これで「ドキュメントを書き換えたらリンクが壊れる」類の事故が CI で止まる。

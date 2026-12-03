@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] ドキュメントの相対リンク・アンカー検査を `scripts/verify-doc-links.sh` として常設化し ci-smoke に組み込み（検出力確認済み）
+
 - [x] README に大規模コーパス（`~/references` 全体）投入の前提を追記し、記載コマンドを実測（432,139 チャンクまで走査）。docs のリンク・アンカー全数検査も 0 件
 
 - [x] 形式 × モードのマトリクス検証を `scripts/verify-output-matrix.sh` として常設化し e2e に組み込み。ヘッダー規則はユニットテストでも固定
