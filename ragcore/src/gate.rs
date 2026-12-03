@@ -90,6 +90,10 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "http 5",
     ];
     const INVALID_RESPONSE: &[&str] = &[
+        // 日本語で返す「応答の形が不正」系。
+        "解析できませんでした",
+        "レスポンスに data がありません",
+        "content を取得できませんでした",
         "invalid cloud embeddings response",
         "invalid cloud chat response",
         "invalid response",
@@ -120,6 +124,9 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "次元が一致しません",
         "走査の上限件数に到達",
         "走査の上限深さに到達",
+        // URL/入力の形が違う（利用者が直せる）。
+        "クライアントを構築できません",
+        "が必要です",
     ];
 
     let lower = message.to_ascii_lowercase();
@@ -481,6 +488,32 @@ mod tests {
     /// 「既にある」系のメッセージは validation（利用者が --force 等で直せる）。
     /// 入力起因の失敗（JSON 不正・不明な op・次元不一致）は validation。
     /// 走査上限に達したときのエラーも validation（環境変数で直せる入力・設定の誤り）。
+    /// 日本語で返す「応答の形が不正」は invalid_response、URL/入力の誤りは validation。
+    #[test]
+    fn classify_japanese_response_and_input_failures() {
+        for message in [
+            "embeddings レスポンスに data がありません",
+            "llama-server の応答を解析できませんでした",
+            "Qdrant points 応答を解析できませんでした",
+            "Qdrant count 応答を解析できませんでした",
+            "chat 応答の content を取得できませんでした",
+        ] {
+            let kind = classify_error_message(message);
+            assert_eq!(kind, ErrorKind::InvalidResponse, "message: {message}");
+            assert!(kind.is_retryable(), "message: {message}");
+        }
+        for message in [
+            "Qdrant クライアントを構築できません（QDRANT_URL の形式を確認してください）",
+            "paths の各要素には content（または text）が必要です",
+        ] {
+            assert_eq!(
+                classify_error_message(message),
+                ErrorKind::Validation,
+                "message: {message}"
+            );
+        }
+    }
+
     #[test]
     fn classify_scan_limits_as_validation() {
         for message in [

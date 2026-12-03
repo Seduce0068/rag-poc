@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 日本語エラーメッセージ 9 件が `unknown` だったのを分類（応答不正 5 件 → invalid_response、URL/入力 2 件 → validation）。分類関数に実際に通して確認しテストで固定
+
 - [x] 走査上限（件数・深さ）のエラーを `validation` に分類（日本語メッセージのため英語パターンで拾えていなかった）。`__staging` 予約名と `RAG_SCAN_EXCLUDE` の動作も実測
 
 - [x] `--recreate` の昇格で全 point を clone していたのを除去し、最大メモリを 420 MB → 206 MB に削減（41k チャンク）。通常 ingest 29 MB との対比を docs に記録

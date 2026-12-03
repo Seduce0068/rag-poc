@@ -2325,3 +2325,27 @@ docs の分類表にも追記。
 
 あわせて `__staging` 予約名の拒否（`RAG_COLLECTION must not end with '__staging'`）と
 `RAG_SCAN_EXCLUDE` の除外動作も実測し、docs どおりであることを確認した。
+
+### 日本語の「応答不正」系が全部 `unknown` だった（サイクル 109）
+
+`gate::classify_error_message` の対象メッセージを機械的に洗い出したところ、日本語で返している
+9 件がすべて `unknown`（再試行不可）だった:
+
+| メッセージ | 修正後の分類 |
+| --- | --- |
+| `embeddings レスポンスに data がありません` | `invalid_response`（retryable） |
+| `llama-server の応答を解析できませんでした` | `invalid_response` |
+| `Qdrant points 応答を解析できませんでした` | `invalid_response` |
+| `Qdrant count 応答を解析できませんでした` | `invalid_response` |
+| `chat 応答の content を取得できませんでした` | `invalid_response` |
+| `Qdrant クライアントを構築できません（QDRANT_URL…）` | `validation` |
+| `paths の各要素には content（または text）が必要です` | `validation` |
+
+`解析できませんでした` / `レスポンスに data がありません` / `content を取得できませんでした` を
+invalid_response に、`クライアントを構築できません` / `が必要です` を validation に追加した。
+
+分類の可否は**実際に分類関数へ通して確認**した（一時テストで 9 件の結果を印字し、すべて Unknown
+だったことを確認してから修正）。テスト `classify_japanese_response_and_input_failures` で固定。
+
+残る `Qdrant count が大きすぎます` は u64 範囲外という内部異常なので `unknown` のままにした
+（`usize` に収まらない点数のコレクションは現実的でなく、利用者の操作で直せる種類ではない）。
