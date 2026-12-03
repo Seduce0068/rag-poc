@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/verify-okf.sh`（docs の OKF フロントマター検査）を追加し ci-smoke から実行。CONTRIBUTING が言及していた「OKF 検証」を実体化
+
 - `scripts/verify-doc-links.sh`（相対リンクとアンカーの検査）を追加し ci-smoke から実行
 
 - `scripts/verify-output-matrix.sh`（形式 × モード 49 通りの総当たり検証）を追加し e2e から実行。ヘッダー規則は `render` のユニットテストでも固定

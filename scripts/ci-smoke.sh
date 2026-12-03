@@ -80,6 +80,9 @@ echo 'ci-smoke: shell examples ok'
 
 # docs と CLI のフラグが一致しているか（幽霊フラグ・未記載フラグの検出）。
 # ci-smoke が使っている binary をそのまま渡す（release 固定だと debug しか無い CI で skip される）。
+# docs の OKF フロントマター。
+bash scripts/verify-okf.sh
+
 # Markdown の相対リンクとアンカー（ネットワーク不要）。
 bash scripts/verify-doc-links.sh
 

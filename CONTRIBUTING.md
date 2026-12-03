@@ -56,7 +56,7 @@ npx -y markdownlint-cli2 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.m
 betterleaks git
 
 # CI では `rust-gates.yml@v1` の `extra_gates` が同じ `scripts/ci-smoke.sh` と
-# markdownlint を実行する。OKF 検証はローカル検証として残す。
+# markdownlint と OKF フロントマター検査（scripts/verify-okf.sh）を実行する。
 # ローカル pre-commit にも markdownlint-cli2 フックを追加済み。
 ```
 
