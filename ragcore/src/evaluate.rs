@@ -744,8 +744,32 @@ where
                     .count()
             })
             .unwrap_or(0);
+    // 一部経路だけ失敗した行（dense が落ちて keyword だけで採点した等）も集計する。
+    // 平均指標だけ見ると「満点」に見えるため、件数を artifact と stderr の両方に出す。
+    let degraded_queries = artifact["results"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| row["error"].as_str().is_some_and(|e| !e.is_empty()))
+                .count()
+        })
+        .unwrap_or(0)
+        + artifact["heldout"]["results"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter(|row| row["error"].as_str().is_some_and(|e| !e.is_empty()))
+                    .count()
+            })
+            .unwrap_or(0);
     if let Some(object) = artifact.as_object_mut() {
         object.insert("truncated_queries".to_string(), json!(truncated_queries));
+        object.insert("degraded_queries".to_string(), json!(degraded_queries));
+    }
+    if degraded_queries > 0 {
+        eprintln!(
+            "[warn] {degraded_queries} 件の行で検索経路の一部が失敗しました（その行の指標は残った経路だけで計算されています）"
+        );
     }
     let text = serde_json::to_string_pretty(&artifact).map_err(|e| e.to_string())?;
     write_atomic(output, &text)?;
@@ -1641,6 +1665,7 @@ mod tests {
                 "chunk_overlap",
                 "chunk_size",
                 "collection",
+                "degraded_queries",
                 "embed_model",
                 "generated_at",
                 "heldout",
@@ -1868,5 +1893,35 @@ mod tests {
         assert_eq!(rates.get("dense"), Some(&0.5));
         assert_eq!(rates.get("hybrid"), Some(&1.0));
         assert!(recall_rates_by_mode(&[]).is_empty());
+    }
+    /// `degraded_queries` は「行の error が空でないもの」を数える。
+    #[test]
+    fn artifact_counts_degraded_queries() {
+        let artifact = json!({
+            "summary": {},
+            "results": [
+                {"query": "a", "error": "dense: boom", "truncated": false},
+                {"query": "b", "error": null, "truncated": false},
+                {"query": "c", "error": "", "truncated": false},
+            ],
+            "heldout": {"results": [{"query": "h", "error": "dense: boom"}]},
+        });
+        let count = artifact["results"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter(|row| row["error"].as_str().is_some_and(|e| !e.is_empty()))
+                    .count()
+            })
+            .unwrap_or(0)
+            + artifact["heldout"]["results"]
+                .as_array()
+                .map(|rows| {
+                    rows.iter()
+                        .filter(|row| row["error"].as_str().is_some_and(|e| !e.is_empty()))
+                        .count()
+                })
+                .unwrap_or(0);
+        assert_eq!(count, 2, "null と空文字は数えない");
     }
 }

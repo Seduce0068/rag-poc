@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `evaluate` 成果物に `degraded_queries` を追加（検索経路の一部が失敗した行数）。要約が「満点」に見える問題を解消し、docs・テストを更新
+
 - [x] 複数モードで 1 つ失敗すると全体がエラーになっていたのを修正（per-mode の degraded/errors に載せ、他モードの結果は返す。全失敗時のみ exit 1）。docs 追記と e2e 検査を追加
 
 - [x] `errors[]` の 7 キー・分類（connection/retryable）・マスク・docs 記載をテストで固定。degraded 時の実出力も docs どおりであることを実測

@@ -2140,3 +2140,33 @@ docs に上記の規則を明記し、`e2e-local.sh` に検査を追加（`LLAMA
 
 なお検査を追加した直後に e2e が落ちたが、原因は**debug バイナリが古かった**こと
 （e2e は debug を使う／release だけ再ビルドしていた）。`cargo build` して再実行したら通った。
+
+### 劣化した評価が「満点」に見えていた（サイクル 100）
+
+埋め込みサーバが落ちている状態で `evaluate --mode hybrid` を実行すると、dense 経路は失敗して
+keyword だけで採点されるのに、出力は:
+
+```console
+$ ragcore evaluate --qrels qrels.json --mode hybrid --output eval.json
+hybrid: recall 1.000, nDCG@10 0.769      # 劣化していることが分からない
+```
+
+stderr には per-query の警告が出るが、要約行と成果物だけを見ると気付けない。
+
+- 成果物に `degraded_queries`（`error` が空でない行数）を追加（21 → **22 キー**）
+- 0 より大きければ stderr に「N 件の行で検索経路の一部が失敗しました」と出す
+- docs に意味を明記（`truncated_queries` と対になる指標）
+
+```console
+$ # 修正後
+[warn] 12 件の行で検索経路の一部が失敗しました（その行の指標は残った経路だけで計算されています）
+degraded_queries: 12
+```
+
+テスト `artifact_counts_degraded_queries` で「null と空文字は数えない」ことも固定。
+
+#### 補足: キー固定テストが新しいキーを検出した
+
+`degraded_queries` を足した直後、`artifact_key_set_is_documented` が FAILED になった
+（期待リストが 21 キーのままだった）。**テストが設計どおり機能した**例なので記録しておく。
+期待リストに 1 行足すだけで通り、docs の記載チェックも同時に走る。

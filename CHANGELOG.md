@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `evaluate` の成果物に `degraded_queries`（検索経路の一部が失敗した行数）を追加し、0 より大きいとき stderr に警告
+
 - `errors[]` のキー集合・分類・docs 記載をテストで固定
 
 - フィルタ境界（`--min-score` の等値、`--modified-after` / `--modified-before` の包含）をテストで固定
