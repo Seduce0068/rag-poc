@@ -2527,3 +2527,19 @@ $ RAG_VECTOR_SIZE=16 ragcore ingest --dry-run   # 修正前: 成功扱い
 なお追加したメッセージは、前ラウンドで作った `tests/error_messages.rs` に**即座に検出された**
 （`Qdrant collection 情報の取得に失敗: HTTP {}` が未分類）。既存の `status_error` に寄せて解消。
 検査が自分の変更を捕まえる状態になっている。
+
+### `doctor` が実 Qdrant に対して一度も検証されていなかった（サイクル 120）
+
+`doctor` の検査は CLI テストでは Qdrant が無いため `skip` になり、`verify-docs-surface.sh` は
+ラベル文字列の存在しか見ていなかった。つまり **`qdrant` / `collection` / `embedding` が実際に
+`ok` を返すかは CI で一度も確かめていなかった**。
+
+e2e（Qdrant + スタブ埋め込みが動く環境）の ingest 直後に `doctor --format json` を実行し、
+error が無いこと・3 検査が `ok` であることを確認するステップを追加した。
+
+```console
+doctor: all checks ok (qdrant/collection/embedding verified against live Qdrant)
+```
+
+検出力も確認済み: `RAG_COLLECTION=nonexistent_probe` で実行すると
+`FAIL detected: doctor collection should be ok after ingest, got error` になる。

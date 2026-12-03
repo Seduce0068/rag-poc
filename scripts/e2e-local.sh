@@ -150,6 +150,21 @@ cd "$REPO_ROOT"
 echo '--- ingest ---'
 "$BIN" ingest 2>&1 | tail -2
 
+# doctor を実 Qdrant に対して実行し、error が無いことを確認する
+# （qdrant / collection / embedding の検査は Qdrant が無いと skip され、CI では検証されない）。
+doctor_json=$("$BIN" doctor --format json 2>/dev/null)
+printf '%s' "$doctor_json" | python3 -c '
+import json, sys
+report = json.load(sys.stdin)
+checks = {c["name"]: c["status"] for c in report["checks"]}
+errors = [name for name, status in checks.items() if status == "error"]
+assert not errors, f"doctor reported errors: {errors} ({checks})"
+# ingest 直後なので、Qdrant 側の検査は実際に ok になっているはず。
+for name in ("qdrant", "collection", "embedding"):
+    assert checks.get(name) == "ok", f"doctor {name} should be ok after ingest, got {checks.get(name)}"
+print("doctor: all checks ok (qdrant/collection/embedding verified against live Qdrant)")
+'
+
 echo '--- query (dense) ---'
 "$BIN" query "セキュリティ" --mode dense --no-answer --format jsonl 2>/dev/null | head -2 | cut -c1-100
 

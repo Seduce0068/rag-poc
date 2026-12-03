@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] e2e に `doctor` の実 Qdrant 検証を追加（従来は skip のまま CI を通っていた）。失敗検出も確認済み
+
 - [x] 既存コレクションの次元不一致を埋め込み前に検出（`QdrantClient::collection_vector_size()` 追加、dry-run でも検査、`--recreate` は対象外）
 
 - [x] stdin op モードの欠損フィールド（`missing …`）を `validation` に分類。`unknown op` と併せて op モードの入力誤りが全て validation になった
