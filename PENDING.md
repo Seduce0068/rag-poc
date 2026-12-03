@@ -2708,3 +2708,24 @@ ingest 経路に付け替えた（両方 `validation` を返すことを確認�
 （サイクル 55 の打ち切り検出が効いている）。
 
 docs の性能節にこの表と「大規模では dense か分割を選ぶ」指針を追記した。
+
+### CI が外部要因（GitHub の支払い制限）で起動しない（サイクル 130 時点）
+
+`gh run view` の注釈:
+
+> The job was not started because recent account payments have failed or your spending limit
+> needs to be increased. Please check the 'Billing & plans' section in your settings
+
+4 ジョブすべてが **2〜3 秒で failure**（ステップは 1 つも実行されていない）。`gh run rerun` でも
+同じ。直前のラウンド（`47094870738`）は success だったので、コードの変更ではなく**アカウント側**の
+問題。
+
+切り分け済み:
+
+- ローカル `bash scripts/verify-all.sh` は **VERIFY OK**（fmt / build / test / clippy / rustdoc /
+  markdownlint / shellcheck / ci-smoke / docs drift / e2e / secrets の 11 段）
+- 失敗ジョブは `gates` / `e2e-qdrant` / `msrv` / `secret-scan` のすべてで、ログが 1 行も無い
+  （課金エラーはワークフロー開始前に判定されるため）
+
+支払い設定はユーザー側の操作が必要なので、こちらからは変更しない。CI が復旧したら
+`gh run rerun` で再確認する。
