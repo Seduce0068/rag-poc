@@ -85,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 入力起因の失敗（JSON 不正・`unknown op`・埋め込み次元の不一致）が `error_code: unknown` になっていたのを `validation` に修正（日本語メッセージの分類漏れも解消）
+
 - 同一コレクションの同時 ingest を `error_code: busy` / `retryable: true` に分類（従来は validation / false）。`already exists; pass --force` は validation に分類
 
 - 接頭辞なしの設定変数すべて（`CHAT_MODEL` / `EMBED_MODEL` / `LLAMA_CHAT_URL` / `LLAMA_TIMEOUT` / `QDRANT_TIMEOUT` / `CHUNK_SIZE` / `CHUNK_OVERLAP`）が `RAG_` つきの別名でも設定できるようにした

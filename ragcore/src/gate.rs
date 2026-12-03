@@ -113,6 +113,11 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "does not exist",
         // 「既にある」系は利用者が直せる（--force / 別名 / 削除）。
         "already exists",
+        // 入力ファイル・引数の誤り。
+        "is not valid json",
+        "unknown op",
+        // 日本語で返すメッセージ（埋め込み次元の不一致は利用者が設定で直せる）。
+        "次元が一致しません",
     ];
 
     let lower = message.to_ascii_lowercase();
@@ -472,6 +477,22 @@ mod tests {
     /// クラウドの HTTP ステータス文言が再試行可否まで含めて分類される。
     /// 日本語の固定文言（接続失敗・タイムアウト）も分類できる。
     /// 「既にある」系のメッセージは validation（利用者が --force 等で直せる）。
+    /// 入力起因の失敗（JSON 不正・不明な op・次元不一致）は validation。
+    #[test]
+    fn classify_user_input_failures_as_validation() {
+        for message in [
+            "/tmp/bad.json is not valid JSON: expected ident at line 1 column 2",
+            "unknown op: nope",
+            "埋め込みベクトルの次元が一致しません; keyword search does not need embeddings",
+        ] {
+            assert_eq!(
+                classify_error_message(message),
+                ErrorKind::Validation,
+                "message: {message}"
+            );
+        }
+    }
+
     #[test]
     fn classify_already_exists_as_validation() {
         for message in [

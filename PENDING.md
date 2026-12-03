@@ -2081,3 +2081,20 @@ code: busy | retryable: True
 `verify-docs-surface` が `busy` の未記載を検出したので docs の分類表にも追記（7 error codes）。
 テスト `classify_already_exists_as_validation` で「already exists → validation」
 「another ingest → busy かつ retryable」を固定。
+
+### 入力起因の失敗が `unknown` に落ちていた（サイクル 97）
+
+主要なエラー経路を一通り叩いて分類を確認したところ、3 件が `unknown`（再試行不可）だった。
+
+| 状況 | 修正前 | 修正後 |
+| --- | --- | --- |
+| `--input` に JSON でないファイル | `unknown` | `validation` |
+| 埋め込み次元の不一致（日本語メッセージ） | `unknown` | `validation` |
+| stdin op モードの `unknown op: nope` | `unknown` | `validation` |
+
+分類パターンは英語前提だったため、**日本語で返しているメッセージ**（`次元が一致しません`）が
+素通りしていた。`is not valid json` / `unknown op` / `次元が一致しません` を追加し、
+テスト `classify_user_input_failures_as_validation` で固定。
+
+これで「利用者が直せる失敗」はすべて `validation` に揃い、`unknown` は「分類できない想定外」だけに
+絞られた（docs の分類表も更新）。
