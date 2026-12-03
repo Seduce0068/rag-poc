@@ -236,6 +236,10 @@ pub fn run_stats(format: &str, output: Option<&str>) -> Result<(), String> {
     if !matches!(format, "text" | "json") {
         return Err(format!("unknown --format '{format}'; use text | json"));
     }
+    // 接続より先に出力先を検査する（接続できない環境でもパスの誤りにすぐ気付ける）。
+    if let Some(path) = output {
+        ragcore::fsutil::ensure_output_dir(std::path::Path::new(path))?;
+    }
     let config = Config::from_env().and_then(|config| config.validate().map(|()| config))?;
     let endpoint = config.qdrant_endpoint()?;
     let info = fetch_collection(&endpoint, &config.collection, config.qdrant_timeout_secs)?;

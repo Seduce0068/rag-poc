@@ -1192,6 +1192,90 @@ fn doctor_rejects_unknown_format() {
 }
 
 /// 不正な qrels では `qrels_sources` を skip にし、同じエラーを二重報告しない。
+/// 出力系フラグは全コマンドで同じ作法（親が無ければ走査前にエラー）であること。
+#[test]
+fn all_output_flags_reject_missing_parent_directories() {
+    let dir = temp_dir("output-flags-uniform");
+    std::fs::create_dir_all(dir.join("corpus")).expect("corpus");
+    std::fs::write(dir.join("corpus/a.md"), "# A\n本文\n").expect("doc");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let missing = dir.join("nodir");
+    let cases: Vec<(&str, Vec<String>)> = vec![
+        (
+            "stats",
+            vec![
+                "--output".into(),
+                missing.join("a.txt").to_string_lossy().into(),
+            ],
+        ),
+        (
+            "config",
+            vec![
+                "--output".into(),
+                missing.join("b.txt").to_string_lossy().into(),
+            ],
+        ),
+        (
+            "doctor",
+            vec![
+                "--output".into(),
+                missing.join("c.json").to_string_lossy().into(),
+            ],
+        ),
+        (
+            "query",
+            vec![
+                "q".into(),
+                "--no-answer".into(),
+                "--output".into(),
+                missing.join("d.json").to_string_lossy().into(),
+            ],
+        ),
+        (
+            "ingest",
+            vec![
+                "--corpus-dir".into(),
+                dir.join("corpus").to_string_lossy().into(),
+                "--summary".into(),
+                missing.join("e.json").to_string_lossy().into(),
+            ],
+        ),
+        (
+            "evaluate",
+            vec![
+                "--qrels".into(),
+                qrels.to_string_lossy().into(),
+                "--mode".into(),
+                "keyword".into(),
+                "--output".into(),
+                missing.join("f.json").to_string_lossy().into(),
+            ],
+        ),
+    ];
+    for (command, args) in cases {
+        let out = Command::new(bin())
+            .arg(command)
+            .args(&args)
+            .env("QDRANT_URL", "http://127.0.0.1:9")
+            .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+            .output()
+            .expect("run");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{command}: {stderr}");
+        assert!(
+            stderr.contains("output directory does not exist"),
+            "{command} must explain the missing directory: {stderr}"
+        );
+    }
+    assert!(!missing.exists(), "no directory may be created implicitly");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn doctor_skips_qrels_sources_when_qrels_is_invalid() {
     let dir = temp_dir("doctor-qrels-skip");

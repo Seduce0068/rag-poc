@@ -1764,3 +1764,17 @@ let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 - `cargo audit` は 164 クレートを走査して**脆弱性 0 件**
 - 重複依存は `base64`（0.22 / 0.23）の 1 組だけで、どちらも reqwest の推移的依存
 - `LICENSE`（AGPL-3.0-or-later）と `Cargo.toml` の `license` が一致
+
+### 出力先の統一をテストで固定し、`stats` の順序も直した（サイクル 84）
+
+サイクル 81 で出力先の扱いを揃えたが、**機械的な保証が無かった**。6 コマンド
+（`stats` / `config` / `doctor` / `query` / `ingest --summary` / `evaluate`）を回して
+「親が無ければ exit 1 + 同じ文言 + ディレクトリを作らない」を検証するテスト
+`all_output_flags_reject_missing_parent_directories` を追加した。
+
+テストを書いたことで `stats` の問題が見つかった: Qdrant 接続を**出力先より先に**試していたため、
+接続できない環境では「出力先が無い」ではなく「接続失敗」が返っていた。接続より先に検査するよう
+順序を直した（他のコマンドと揃う）。
+
+あわせて docs の `--summary` 行に残っていた「親ディレクトリは自動作成」という**古い記述**を修正
+（サイクル 81 で自動作成を廃止したのに、行が二重に存在していて片方だけ直していた）。
