@@ -1007,12 +1007,15 @@ fn incomparable_reasons(left: &Value, right: &Value) -> Vec<String> {
             reasons.push(format!("{label} ({l} vs {r})"));
         }
     }
-    // 検索経路の一部が失敗した成果物は、指標が「残った経路だけ」で計算されている。
-    // 正常な成果物と比べると差分が能力差に見えるため、比較不能として扱う。
-    let degraded = |artifact: &Value| -> u64 { artifact["degraded_queries"].as_u64().unwrap_or(0) };
-    let (l, r) = (degraded(left), degraded(right));
-    if l != r {
-        reasons.push(format!("degraded_queries ({l} vs {r})"));
+    // 検索経路の一部が失敗した成果物は指標が「残った経路だけ」で計算され、
+    // 走査が打ち切られた成果物は候補集合が不完全なまま採点されている。
+    // どちらも正常な成果物との差分が能力差に見えるため、比較不能として扱う。
+    for field in ["degraded_queries", "truncated_queries"] {
+        let count = |artifact: &Value| -> u64 { artifact[field].as_u64().unwrap_or(0) };
+        let (l, r) = (count(left), count(right));
+        if l != r {
+            reasons.push(format!("{field} ({l} vs {r})"));
+        }
     }
     reasons
 }
@@ -2454,6 +2457,19 @@ mod init_tests {
     }
 
     /// 劣化した成果物（degraded_queries > 0）は比較不能として扱う。
+    /// 走査打ち切りの件数が違う成果物も比較不能として扱う。
+    #[test]
+    fn incomparable_artifacts_report_truncated_queries() {
+        let clean = json!({"truncated_queries": 0, "degraded_queries": 0});
+        let truncated = json!({"truncated_queries": 3, "degraded_queries": 0});
+        let reasons = super::incomparable_reasons(&truncated, &clean);
+        assert!(
+            reasons.iter().any(|r| r.contains("truncated_queries")),
+            "reasons: {reasons:?}"
+        );
+        assert!(super::incomparable_reasons(&truncated, &truncated).is_empty());
+    }
+
     #[test]
     fn incomparable_artifacts_report_degraded_queries() {
         let clean = json!({"qrels_label": "a", "collection": "c", "degraded_queries": 0});

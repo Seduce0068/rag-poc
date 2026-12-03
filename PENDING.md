@@ -2193,3 +2193,21 @@ hybrid: recall +0.000 (1.000 -> 1.000), nDCG@10 -0.181 (0.769 -> 0.587)
 - 古い成果物（キーが無い）は 0 として扱い、誤って咎めない
 - 両方とも同じ件数だけ劣化している場合は警告しない（同条件）
 - テスト `incomparable_artifacts_report_degraded_queries` で 3 ケースを固定
+
+### `truncated_queries` も比較不能条件に追加（サイクル 102）
+
+サイクル 101 で `degraded_queries` を比較不能条件に入れたが、同じ性質の `truncated_queries`
+（走査打ち切りの行数）が漏れていた。打ち切られた成果物は候補集合が不完全なまま採点されるので、
+正常な成果物との差分は能力差ではない。
+
+```rust
+for field in ["degraded_queries", "truncated_queries"] {
+    // 件数が違えば「比較不能」として警告する
+}
+```
+
+テスト `incomparable_artifacts_report_truncated_queries` を追加（同条件なら警告しないことも確認）。
+docs の比較不能条件の箇条書きも更新。
+
+なお最初のパッチは**置換文字列が一致せず無言で失敗**し、テストが `reasons: []` で落ちて気付いた。
+`str.replace` を使う編集では、置換後にファイルを読んで反映を確認する必要がある。

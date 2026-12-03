@@ -89,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `compare` の比較不能条件に `truncated_queries`（走査打ち切り行数）も追加
+
 - `compare` が `degraded_queries` の異なる成果物を比較不能として警告するようにした（劣化による差分を回帰と誤判定しない）
 
 - 複数モード（`--mode a,b`）で 1 つのモードが失敗すると全体がエラーになっていたのを、per-mode の `degraded` / `errors` として報告し他モードの結果を返すよう修正（全モード失敗時のみ終了コード 1）

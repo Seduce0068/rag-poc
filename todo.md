@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `compare` の比較不能条件に `truncated_queries` を追加（劣化と同じく不完全な候補集合に基づく指標のため）。テストと docs を更新
+
 - [x] `compare` の比較不能条件に `degraded_queries` を追加（劣化による差分を回帰と誤判定しない）。古い成果物・同条件の劣化は咎めないことをテストで固定
 
 - [x] `evaluate` 成果物に `degraded_queries` を追加（検索経路の一部が失敗した行数）。要約が「満点」に見える問題を解消し、docs・テストを更新
