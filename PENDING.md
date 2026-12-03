@@ -2833,3 +2833,18 @@ RAG_CLOUD_EMBED_DIMENSION` が返る。**env を 1 つ足せば直る**のに `u
 
 いずれも `bash -n` と shellcheck で確認。CI の shellcheck は `scripts/*.sh` 全体を見るため、
 追加した heredoc（`cat <<'USAGE'`）も検査対象になる。
+
+### `diff-behavior.sh` の動作を実測（サイクル 137）
+
+未実行だった比較スクリプトを実際に動かして確認した。
+
+- 同一バイナリ比較: 7 項目すべて `[same]`、`diff-behavior: 出力は一致`、終了コード 0
+- **検出力**: `config` の出力だけを書き換える偽バイナリを用意して比較 → `[DIFF] config json` /
+  `diff-behavior: 差分あり` / 終了コード 1
+
+つまり「一致なら 0、差分なら 1」が正しく機能しており、CI 相当のゲートとして使える。
+引数不足時は `usage: diff-behavior.sh <old-bin> <new-bin>` を出して停止する。
+
+`bench-scale.sh` / `verify-all.sh` / `e2e-local.sh` の `--help` 未対応は前ラウンドで直した。
+残る未実行スクリプトは `verify-oracles.sh`（`e2e-local.sh` の最後で毎回走る）のみで、
+これは e2e 経由で検証済み。

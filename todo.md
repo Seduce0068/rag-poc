@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `diff-behavior.sh` を実測（一致で exit 0、差分で `[DIFF]` + exit 1）。偽バイナリで検出力も確認
+
 - [x] `--help` を扱わないスクリプトを修正（bench-scale は引数として誤解釈、verify-all は全 11 段実行、e2e-local は unknown argument）。コーパス存在チェックも追加
 
 - [x] `latency_stats` の単位（秒）・キー・`count` の意味を docs に明記。`--repeat` が指標を変えず標本数だけ増やすこと、成果物 22 キーが docs と完全一致することも確認
