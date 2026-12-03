@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tests/error_messages.rs`（日本語のエラーメッセージが `Unknown` に分類されていないかをソース走査で検査）。これにより 7 件の未分類メッセージを検出し分類を追加
+
 - `evaluate` の成果物に `degraded_queries`（検索経路の一部が失敗した行数）を追加し、0 より大きいとき stderr に警告
 
 - `errors[]` のキー集合・分類・docs 記載をテストで固定

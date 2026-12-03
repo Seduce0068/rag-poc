@@ -92,6 +92,9 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
     const INVALID_RESPONSE: &[&str] = &[
         // 日本語で返す「応答の形が不正」系。
         "解析できませんでした",
+        "応答の読み取りに失敗",
+        "embedding を取得できませんでした",
+        "応答の json 解析に失敗",
         "レスポンスに data がありません",
         "content を取得できませんでした",
         "invalid cloud embeddings response",
@@ -127,10 +130,19 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         // URL/入力の形が違う（利用者が直せる）。
         "クライアントを構築できません",
         "が必要です",
+        // コーパス側の読み取り・走査の失敗（権限・文字コード・設定で直せる）。
+        "チャンク化に失敗",
+        "ディレクトリ走査に失敗",
+        "ファイルの読み取りに失敗",
+        "ファイル種別の判定に失敗",
     ];
 
     let lower = message.to_ascii_lowercase();
     // 同じコレクションを別プロセスが処理中。待てば通るので独立の分類にする。
+    // 日本語の接続失敗（doctor の HTTP 送信など）。
+    if lower.contains("送信に失敗しました") {
+        return ErrorKind::Connection;
+    }
     if lower.contains("another ingest seems to be running") {
         return ErrorKind::Busy;
     }
