@@ -2494,3 +2494,17 @@ $ ragcore evaluate --qrels q.json --output out.json --baseline query-output.json
 
 `compare` 側は元から型を検査していた（`--right has no hits array; not a query artifact`）ので、
 `--baseline` だけが穴だった。
+
+### stdin op モードの入力欠損が `unknown` だった（サイクル 118）
+
+`echo '{"op":"recall"}' | ragcore` のような呼び出しで、必須フィールドが無いときのエラーが
+`unknown`（再試行不可）になっていた。入力の誤りなので `validation` が正しい。
+
+```console
+{"op":"recall"}  -> validation | missing or invalid array field: relevant
+{}               -> validation | missing "op" field; see docs/reference.md for the available ops
+```
+
+`missing`（空白付き）を分類パターンに追加（`missing or invalid …` / `missing "op" field …` の両方をカバー）。
+`collection 'x' does not exist; run ingest first` も validation であることをテストで確認し、
+docs の分類表にも `missing …` を追記した。

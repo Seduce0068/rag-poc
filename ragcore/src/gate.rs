@@ -120,6 +120,8 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "does not exist",
         // 「既にある」系は利用者が直せる（--force / 別名 / 削除）。
         "already exists",
+        // 入力 JSON の欠損（stdin op モードなど）。
+        "missing ",
         // 入力ファイル・引数の誤り。
         "is not valid json",
         "unknown op",
@@ -517,6 +519,22 @@ mod tests {
         for message in [
             "Qdrant クライアントを構築できません（QDRANT_URL の形式を確認してください）",
             "paths の各要素には content（または text）が必要です",
+        ] {
+            assert_eq!(
+                classify_error_message(message),
+                ErrorKind::Validation,
+                "message: {message}"
+            );
+        }
+    }
+
+    /// stdin op モードの入力欠損は validation（利用者が直せる）。
+    #[test]
+    fn classify_missing_input_as_validation() {
+        for message in [
+            "missing or invalid array field: relevant",
+            "missing \"op\" field; see docs/reference.md for the available ops",
+            "collection 'x' does not exist; run ingest first",
         ] {
             assert_eq!(
                 classify_error_message(message),

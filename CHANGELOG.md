@@ -97,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- stdin op モードの入力欠損（`missing …`）を `validation` に分類（従来 `unknown`）
+
 - `evaluate --baseline` に評価成果物以外を渡すと回帰ゲートが黙って無効化されていたのを、評価前のエラーにした
 
 - `query --input` に `hits` を持たない JSON（評価成果物など）を渡すと黙って素通ししていたのを、明確なエラーにした

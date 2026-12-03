@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] stdin op モードの欠損フィールド（`missing …`）を `validation` に分類。`unknown op` と併せて op モードの入力誤りが全て validation になった
+
 - [x] `evaluate --baseline` に query 成果物を渡すと回帰ゲートが黙って無効化されていたのを、評価前の検証でエラーに（同一パス検査との順序も既存テストに合わせて調整）
 
 - [x] `query --input` に評価成果物（`hits` 無し）を渡すと素通ししていたのをエラーにし、代わりの使い方を案内。バッチ経路・`--input` 経路の検証順も実測
