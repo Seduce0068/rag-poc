@@ -1319,3 +1319,19 @@ $ bash scripts/ci-smoke.sh; echo $?
 ```
 
 これで `ci-smoke` は 7 項目（rustdoc / op モード / シェル例 / CLI フラグ / 環境変数 / 面 / shellcheck）。
+
+### 独立検証スクリプトの検出力を mutation で確認（サイクル 65）
+
+`verify-metrics.py` / `verify-filters.py` は「独立実装で再計算して一致を確認する」道具だが、
+**不一致を検出できないと意味が無い**。わざと出力を壊したバイナリを `BIN` に渡して確かめた。
+
+| スクリプト | 改ざん内容 | 結果 |
+| --- | --- | --- |
+| `verify-metrics.py` | `summary.heldout_ndcg_rates` を 0.5 に | `[NG] nDCG@10 (heldout): got=0.5 expected=0.768581` / **exit 1** |
+| `verify-filters.py` | `query` の出力から 1 行削除 | `[NG] no filter: got=11 expected=12` / **exit 1** |
+
+正常時は両方 exit 0（`verify-metrics: 一致` / `verify-filters: すべて一致`）。
+
+なお最初の mutation は**私の偽装スクリプト側の不備**（`evaluate` の `results` を書き換えていたが、
+比較対象は `summary` の heldout 率だった／`query` をパイプでなく stdout 置換で壊そうとしていた）で
+検出できず、2 回やり直して正しく NG を確認した。**道具を疑う前に、試験側を疑う**原則どおりの形。

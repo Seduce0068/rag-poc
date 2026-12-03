@@ -257,6 +257,24 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
 引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。
 
+## 独立検証スクリプトの「検出力」
+
+`scripts/verify-filters.py` / `scripts/verify-metrics.py` / `scripts/diff-behavior.sh` は、
+CLI の出力を**別実装で計算し直して**突き合わせる。これらは「一致した」と言うだけでは意味が無いので、
+**わざと出力を壊して NG になること**を確認してある（mutation テスト）。
+
+```bash
+# verify-metrics: summary の nDCG を 0.5 に改ざんしたバイナリを渡す
+$ BIN=/tmp/fake-summary.sh python3 scripts/verify-metrics.py qrels.json
+[NG] nDCG@10 (heldout): got=0.5 expected=0.768581   # exit 1
+
+# verify-filters: query の出力から 1 行落としたバイナリを渡す
+$ BIN=/tmp/fake-query.sh python3 scripts/verify-filters.py "Rustonomicon"
+[NG] no filter: got=11 expected=12                  # exit 1
+```
+
+検証スクリプトを変更したら、同じ mutation を一度通してから信用すること。
+
 ## シェルスクリプトの静的検査
 
 `scripts/*.sh` は `shellcheck` で検査する（`ci-smoke.sh` から呼ぶ。未導入の環境ではスキップ）。

@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 独立検証スクリプト（verify-metrics / verify-filters）の検出力を mutation で確認。出力を改ざんすると NG で exit 1 になることを実証し、CONTRIBUTING に検証手順を記載
+
 - [x] スクリプト 12 本を shellcheck で点検（指摘 1 件 → 0 件）。`ci-smoke` に組み込み、未導入環境ではスキップ。検出可能なことも mutation で確認
 
 - [x] `query` / `config` / `stats` / `doctor` の JSON キーを docs と突き合わせ、`stats` の `configured_vector_size` / `matches_configured` と `doctor` の `checks` が未記載だったのを追記。`config` のキー集合 22 件を CLI テストで固定

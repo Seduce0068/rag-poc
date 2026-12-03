@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 独立検証スクリプト（`verify-metrics.py` / `verify-filters.py`）が実際に不一致を検出することを mutation で確認（docs に手順を追加）
+
 - `doctor` の `status` 説明に `warn` が抜けていたのを修正（実装はサイクル 48 で追加済み）
 
 - 利用者が直せる入力エラーが `error_code: unknown` に落ちていたのを `validation`（非 retryable）に分類するよう修正（判定パターンが実際のメッセージと一致していなかった）
