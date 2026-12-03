@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `evaluate` の成果物キーが `docs/reference.md` に記載されているかをテストで検証するようにした
+
 - `scripts/verify-script-paths.sh`（`$BIN` を使うスクリプトが `lib-bin.sh` を経由しているか、または `# release-only:` を宣言しているかを検査）
 
 - `scripts/verify-checks.sh`（各検査が壊れた docs を検出できるかを mutation で確認）を追加し、`ci-smoke` から実行
@@ -76,6 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 出力先の扱いを全コマンドで統一（親ディレクトリが無ければ走査前にエラー、上書き警告、原子的置換）。`ingest --summary` は自動作成をやめ、`stats --output` は統一メッセージと上書き警告を出す
 
 ### Fixed
+
+- docs の `evaluate` 成果物キーの記述を実装に合わせた（`repeat` / `latency_stats` / `usage` は記録される）
 
 - `stats --output` が Qdrant 接続より後に出力先を検査していたのを、他コマンドと同じく先に検査するよう修正。出力先の作法を検証するテストを追加し、docs の古い記述も修正
 

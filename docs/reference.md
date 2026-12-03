@@ -401,7 +401,9 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 - 数値系 env は空文字を未設定として扱い、解釈できない値はエラーにする。
 - タイムアウトは有限かつ `(0, 86400]` 秒。数値として読めない値・範囲外の値は設定検証で拒否する（既定への暗黙フォールバックはしない。空文字は未設定扱い）。
 - 認証キーは `OPENCODE_GO_API_KEY` が空の場合だけ `OPENCODE_API_KEY` を使う。値はログ・例外・成果物へ出力しない。
-- 現行 `evaluate` の成果物には `collection` / `embed_model` / `chat_model` / `vector_size` / `top_k` / `qrels_label` / `modes` を記録する。`corpus_sha256`・`repeat`・回答・レイテンシ・usage は記録しない。
+- 現行 `evaluate` の成果物（トップレベル 21 キー）は `schema_version` / `tool_version` / `generated_at` / `collection` / `embed_model` / `chat_model` / `vector_size` / `chunk_size` / `chunk_overlap` / `top_k` / `rerank_max_docs` / `rerank_prompt_style` / `qrels_label` / `qrels_schema_version` / `modes` / `repeat` / `summary` / `results` / `heldout` / `truncated_queries` / `latency_stats` を記録する。
+  `summary` は `recall_rates` / `heldout_recall_rates` / `heldout_ndcg_rates` / `latency_stats` / `usage`。
+  `corpus_sha256` と回答本文は記録しない（回答は `query` 側の成果物に含まれる）。
 
 ## qrels ファイルの使い分け
 

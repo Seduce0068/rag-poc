@@ -27,6 +27,10 @@ status: draft
 
 ## 完了
 
+- [x] `evaluate` 成果物キーが docs に載っているかのテストを追加（mutation は「元の文字列を含まない語」に置換する原則も記録）
+
+- [x] docs の `evaluate` 成果物キー記述を実態（21 キー、`repeat`/`latency_stats`/`usage` を含む）に修正。`gen-qrels --heldout-limit` と `evaluate --repeat` の端の挙動も実測
+
 - [x] バイナリ解決の規約を `scripts/verify-script-paths.sh` で強制（lib-bin.sh 経由 or `# release-only:` 宣言）。`verify-cli-docs` / `verify-all` も共通ライブラリへ移行し、違反検出を実測
 
 - [x] `BIN` 解決を `scripts/lib-bin.sh` に集約し、3 スクリプトを移行。debug のみの環境で ci-smoke 11 項目が通ることを確認し、bench-scale は release 固定の理由を明記

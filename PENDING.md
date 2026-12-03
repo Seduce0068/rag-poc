@@ -1876,3 +1876,43 @@ verify-script-paths: バイナリ解決の規約違反（lib-bin.sh を source �
 これに合わせて `verify-cli-docs.sh` と `verify-all.sh` も `lib-bin.sh` 経由に移行し、
 `e2e-local.sh`（debug を明示ビルド）と `bench-scale.sh`（release 必須）は理由を宣言した。
 `ci-smoke` と `verify-all` の両方から走る。
+
+### docs の「成果物キー」記述が実装より古かった（サイクル 89）
+
+「現行 `evaluate` の成果物には … を記録する。`corpus_sha256`・**`repeat`**・回答・レイテンシ・usage は
+記録しない」とあったが、実装は `repeat` も `latency_stats` も `usage` も記録している。
+
+実測したトップレベル 21 キー:
+
+```text
+chat_model chunk_overlap chunk_size collection embed_model generated_at heldout
+latency_stats modes qrels_label qrels_schema_version repeat rerank_max_docs
+rerank_prompt_style results schema_version summary tool_version top_k
+truncated_queries vector_size
+```
+
+`summary` は `heldout_ndcg_rates` / `heldout_recall_rates` / `latency_stats` / `recall_rates` / `usage`。
+docs をこの実態に合わせ、記録しないもの（`corpus_sha256`・回答本文）だけを残した。
+
+あわせて `gen-qrels --heldout-limit` と `evaluate --repeat` の端を確認:
+`0` はどちらも validation エラー（`must be positive` / `must be between 1 and 100`）、
+上限超えは「あるだけ生成」（コーパス 6 件で `--heldout-limit 999` → 6 件）。
+
+### 成果物キーの docs ドリフトをテストで防ぐ（サイクル 89）
+
+`evaluate` の成果物キー集合を固定するテスト `artifact_key_set_is_documented` に、
+**docs/reference.md に全キーの記載があるか**の検査を追加した（キーを足したら docs も更新する
+ことを機械的に強制する）。
+
+検証で**同じ罠を 2 回**踏んだので記録しておく。キーを消すつもりで
+`qrels_schema_version` → `qrels_schema_versionX` と置換したが、**元の文字列を部分文字列として
+含む**ため `docs.contains(key)` が真になり検出できなかった（サイクル 85 の `jsonl` → `jsonline` と
+同じ失敗）。`REMOVED_KEY_XYZ` のような**完全に別の語**に置き換えて、ようやく検出を確認した。
+
+```console
+$ # 完全置換した場合
+test evaluate::tests::artifact_key_set_is_documented ... FAILED
+docs/reference.md に `qrels_schema_version` の記載がありません（成果物のキーを追加したら docs も更新すること）
+```
+
+**mutation は「元の文字列を含まない値」に置き換える**のが原則。

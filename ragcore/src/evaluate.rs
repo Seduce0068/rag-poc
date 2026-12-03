@@ -1686,6 +1686,19 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);
+        // キー集合が docs/reference.md に載っているか（ドキュメント・ドリフト防止）。
+        // キーを足したら reference も更新すること、をテストで強制する。
+        let docs_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .join("docs/reference.md");
+        let docs = std::fs::read_to_string(&docs_path).expect("docs/reference.md");
+        for key in top.iter().chain(row.iter()) {
+            assert!(
+                docs.contains(key),
+                "docs/reference.md に `{key}` の記載がありません（成果物のキーを追加したら docs も更新すること）"
+            );
+        }
     }
 
     #[test]
