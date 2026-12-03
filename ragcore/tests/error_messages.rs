@@ -4,6 +4,11 @@
 //! 日本語で返すメッセージが `unknown`（再試行不可）に落ちる事故を 4 回繰り返した。
 //! ソース中の文字列リテラルから「エラーらしい日本語」を集め、`classify_error_message`
 //! が `Unknown` を返さないことを機械的に確かめる。
+//!
+//! 英語の文言は対象外。`skipped because …` のようなエラーではない文やテスト用の
+//! フィクスチャ（`example.invalid` など）が多く、機械判定に馴染まないため
+//! （英語の致命的メッセージは `gate` の個別テストで固定している）。
+//! `#[cfg(test)]` 以降は走査対象から外す。
 
 use std::path::{Path, PathBuf};
 
@@ -161,8 +166,17 @@ fn japanese_error_messages_are_classified() {
 
     for path in entries {
         let source = std::fs::read_to_string(&path).expect("source");
-        for literal in string_literals(&source) {
+        // テスト用のフィクスチャ文字列（`example.invalid` など）を拾わないよう、
+        // 最初の `#[cfg(test)]` 以降は対象外にする。
+        let production = source
+            .find("#[cfg(test)]")
+            .map(|index| &source[..index])
+            .unwrap_or(&source[..]);
+        for literal in string_literals(production) {
             // 日本語を含み、エラーらしい語を含むものだけを対象にする。
+            // 日本語のメッセージだけを対象にする。英語は `skipped because …` のような
+            // エラーではない文やテスト用フィクスチャが多く、機械的な判定に馴染まない
+            // （英語の致命的メッセージは個別のテストで固定している）。
             let has_japanese = literal.chars().any(|c| {
                 ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c)
             });

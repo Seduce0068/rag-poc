@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `tests/error_messages.rs` の走査対象を日本語メッセージに限定し、`#[cfg(test)]` 以降を除外（ノイズ除去）。除外理由を docstring に明記
+
 - `ingest --recreate` の昇格で全 point を clone していたのをやめ、最大メモリを 420 MB → 206 MB に削減（41,311 チャンク・8 次元）
 
 - `doctor` の未使用コレクション一覧を先頭 10 件 + `(+N more)` に制限（1 行 1,092 文字 → 185 文字）
