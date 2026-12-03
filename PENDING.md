@@ -1778,3 +1778,23 @@ let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
 あわせて docs の `--summary` 行に残っていた「親ディレクトリは自動作成」という**古い記述**を修正
 （サイクル 81 で自動作成を廃止したのに、行が二重に存在していて片方だけ直していた）。
+
+### `--format` / `--mode` の許容値ドリフト検出を追加（サイクル 85）
+
+不正値を渡すと `unknown --format 'x'; use text | json | jsonl | ...` の形で許容値が返るので、
+それを docs/reference.md と突き合わせる検査を `verify-cli-docs.sh` に足した。
+
+作る過程で 3 回空振りした。原因はすべて**検査側**:
+
+1. docs を消しても README の言及で通っていた → 正本を `docs/reference.md` のみに限定
+2. `query` は位置引数が無いと「question is required」で先に止まる → コマンド別のダミー引数を渡す
+3. 検証に使った改変が `jsonl` → `jsonline` で、**部分文字列として残っていた** → `tsv` → `tsx` に変えて再確認
+
+最終確認:
+
+```console
+$ # docs から tsv を消す
+verify-cli-docs: docs に無い許容値: query --format tsv
+$ # 復元
+verify-cli-docs: ok (41 flags, 9 subcommands)
+```

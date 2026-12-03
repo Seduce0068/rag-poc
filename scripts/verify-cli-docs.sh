@@ -5,6 +5,8 @@
 # 2. `--help` にあるフラグが docs に書かれているか
 #
 # 片方向だけだと「docs にだけある幽霊フラグ」や「実装したが未記載」を見逃すため両方向を見る。
+# 3. `--help` に説明（doc コメント）が無い引数
+# 4. `--format` / `--mode` の許容値が docs/reference.md に載っているか
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +24,7 @@ fi
 
 python3 - "$bin" "$docs" <<'PY'
 import re
+import os
 import subprocess
 import sys
 
@@ -74,6 +77,40 @@ for sub in subcommands:
 if missing_help:
     print(
         "verify-cli-docs: --help に説明が無い引数: " + "; ".join(missing_help),
+        file=sys.stderr,
+    )
+    status = 1
+
+
+# 4. `--format` / `--mode` の許容値が docs に載っているか。
+#    不正値を渡すと「unknown --format 'x'; use a | b」の形で許容値が返るので突き合わせる。
+# 正本は docs/reference.md（README 側の言及では通さない）。
+docs_all = docs
+missing_values = []
+# 位置引数が要るコマンドにはダミーを渡す（質問が無いと別のエラーで止まる）。
+dummy_args = {"query": ["dummy question"], "evaluate": ["--qrels", "/nonexistent.json"],
+              "compare": ["--left", "/nonexistent.json", "--right", "/nonexistent.json"],
+              "ingest": ["--corpus-dir", "/nonexistent-dir"]}
+for sub in subcommands:
+    for flag in ("--format", "--mode"):
+        out = subprocess.run(
+            [bin_path, sub, *dummy_args.get(sub, []), flag, "bogus"],
+            capture_output=True,
+            text=True,
+        )
+        text = out.stderr + out.stdout
+        if "unknown " not in text or "use " not in text:
+            continue
+        tail = text.split("use ", 1)[1]
+        tail = tail.split('"')[0]
+        if "|" not in tail:
+            continue
+        for value in [v.strip() for v in tail.split("|") if v.strip()]:
+            if value not in docs_all:
+                missing_values.append(f"{sub} {flag} {value}")
+if missing_values:
+    print(
+        "verify-cli-docs: docs に無い許容値: " + "; ".join(sorted(set(missing_values))),
         file=sys.stderr,
     )
     status = 1

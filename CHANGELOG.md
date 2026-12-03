@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `verify-cli-docs.sh` が `--format` / `--mode` の許容値を docs と突き合わせるようにした
+
 - `e2e-local.sh` で hits の JSON キーも `docs/reference.md` と突き合わせるようにした
 
 - `evaluate` の要約に失敗クエリ（最大 3 件）を表示し、改善対象が分かるようにした
