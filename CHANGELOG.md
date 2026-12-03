@@ -96,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `docs/design-generalization.md` の「現状の確認」を現行実装に合わせて更新（解消済み 3 項目を明示）
+
 - `verify-okf.sh` が `verified.at >= generated.at` と `stale_after` も検査するようにした（警告のみ）
 
 - README に「大きなコーパスを入れるとき」の節を追加（走査上限と `--skip-unreadable`）。相対リンク・アンカーの全数検査で不整合 0 件を確認

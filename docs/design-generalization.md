@@ -30,23 +30,23 @@ status: "draft"
 
 ## 現状の確認（実測）
 
-根拠は現行コードと docs の該当行。
+> この節は起案時点（2026-11-26）の実測である。以降に解消した項目には取り消し線ではなく
+> **「解消済み」**と現在の値を併記する（提案の前提を読み違えないように）。
 
 - 既定コーパスが `passkey-gateway/docs` で、現行リポジトリに存在しない
-  （`ragcore/src/config.rs:285`, `docs/reference.md:135`）。
-- 環境変数は `docs/reference.md:122-190` に 33 件が記載され、`config.rs` が読む分を含めると
-  さらに増える。`--help` に出るのは `corpus_dir` / `collection` / `top_k` 程度
-  （`ragcore/src/main.rs:24-51`）。
+  → **解消済み**: 既定は `corpus-subset`（現行リポジトリに存在）。
+- 環境変数は `docs/reference.md` に 33 件が記載され、`--help` に出るのは 3 つ程度だった
+  → **改善済み**: env は 54 件（別名含む）、`query --help` だけで 19 フラグを表示する。
 - 次元が二重管理。`RAG_VECTOR_SIZE`（ローカル・Qdrant）と
   `RAG_CLOUD_EMBED_DIMENSION`（クラウド）が一致していないと起動時に落ちる
-  （`ragcore/src/config.rs:535-542`）。
-- 設定は単一 `collection` 前提（`ragcore/src/config.rs:292`）。
-- 評価は 4 モード固定・固定 k（`ragcore/src/evaluate.rs:11-12`）。
-- `query` は常に chat 生成を実行する（`ragcore/src/main.rs:103`）。
-  埋め込み専用の llama-server だと `answer_error` になる。
-- 増分投入は opt-in（`RAG_INGEST_CHECKPOINT`、既定無効、`ragcore/src/config.rs:289`）。
-- クラウド埋め込みは `input_type` と部分 `index` の省略に対応済み
-  （`ragcore/src/cloud.rs`）。Gemini / NVIDIA NIM の無料枠で e2e 実測済み。
+  → **維持**: 現行も起動時に検証する（`config.rs` の `validate()`）。
+- 設定は単一 `collection` 前提 → **維持**（`--collection` で一時上書きのみ）。
+- 評価は 4 モード固定・固定 k → **維持**（`--mode` / `--top-k` で指定可）。
+- `query` は常に chat 生成を実行し、埋め込み専用サーバだと `answer_error` になる
+  → **解消済み**: `--no-answer` がある（既定は生成する）。
+- 増分投入は opt-in（`RAG_INGEST_CHECKPOINT`、既定無効）→ **維持**。
+- クラウド埋め込みは `input_type` と部分 `index` の省略に対応済み（`cloud.rs`）。
+  Gemini / NVIDIA NIM の無料枠で e2e 実測済み。
 
 ## 1. 汎用化
 

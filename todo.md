@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 設計文書の「現状の確認（実測）」を現行実装と突き合わせ、解消済み 3 項目（既定コーパス・env/ヘルプ・`--no-answer`）を現在値付きで更新
+
 - [x] `verify-okf.sh` に OKF の時刻規則（`verified.at >= generated.at`、`stale_after`）を警告として追加し、検出力を確認
 
 - [x] CONTRIBUTING が言及していた OKF 検証を実体化（`scripts/verify-okf.sh`、ci-smoke から実行、検出力確認済み）
