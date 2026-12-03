@@ -10,7 +10,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 cd "$REPO_ROOT" || exit 1
 
 python3 - <<'PY'
+import datetime
 import pathlib
+import re
 import sys
 
 docs = sorted(pathlib.Path("docs").glob("*.md"))
@@ -52,6 +54,34 @@ for path in docs:
     for recommended in ("title", "description"):
         if recommended not in keys:
             warnings.append(f"{path}: 推奨キー `{recommended}` が無い")
+
+    # OKF の時刻規則: `verified.at >= generated.at` のときだけ信頼レベルに効く。
+    generated_at = re.search(
+        r"^generated:\s*\n(?:\s+.*\n)*?\s+at:\s*\"([^\"]+)\"", text, re.MULTILINE
+    )
+    verified_at = re.search(
+        r"^verified:\s*\n(?:\s+.*\n)*?\s+at:\s*\"([^\"]+)\"", text, re.MULTILINE
+    )
+    stale_after = keys.get("stale_after", "").strip().strip('"')
+
+    def parse(value):
+        if not value:
+            return None
+        try:
+            return datetime.datetime.fromisoformat(value)
+        except ValueError:
+            return None
+
+    generated = parse(generated_at.group(1)) if generated_at else None
+    verified = parse(verified_at.group(1)) if verified_at else None
+    if generated and verified and verified < generated:
+        warnings.append(f"{path}: verified.at が generated.at より古い")
+
+    stale = parse(stale_after)
+    if stale is not None:
+        now = datetime.datetime.now(stale.tzinfo)
+        if now > stale:
+            warnings.append(f"{path}: stale_after（{stale_after}）を過ぎている。内容を再確認する")
 
 for message in warnings:
     print("verify-okf: 警告:", message, file=sys.stderr)

@@ -3022,3 +3022,20 @@ CONTRIBUTING には「OKF 検証はローカル検証として残す」と書か
 「予約ファイルにフロントマターがある」で失敗し、戻すと `ok (4 docs)`。
 
 `ci-smoke.sh` から毎回実行し、CONTRIBUTING の記述も実体に合わせて直した。
+
+### OKF の時刻規則も検査対象に追加（サイクル 148）
+
+前ラウンドで作った `verify-okf.sh` は必須キーだけを見ていたが、OKF v0.3 には時刻の規則がある。
+2 つを警告として追加した（失敗にはしない。経年で自然に発生するため）。
+
+- `verified.at >= generated.at` でないと、検証済みとして扱えない
+- `stale_after` を過ぎたら内容の再確認が必要
+
+検出力を確認:
+
+```console
+verify-okf: 警告: docs/reference.md: verified.at が generated.at より古い
+verify-okf: 警告: docs/explanation.md: stale_after（2026-01-01T00:00:00+09:00）を過ぎている。内容を再確認する
+```
+
+現在の docs は 4 件とも警告なし（`stale_after` は 2026-12-26 で、今日 2026-12-03 時点では有効）。

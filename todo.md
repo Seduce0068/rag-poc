@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `verify-okf.sh` に OKF の時刻規則（`verified.at >= generated.at`、`stale_after`）を警告として追加し、検出力を確認
+
 - [x] CONTRIBUTING が言及していた OKF 検証を実体化（`scripts/verify-okf.sh`、ci-smoke から実行、検出力確認済み）
 
 - [x] ドキュメントの相対リンク・アンカー検査を `scripts/verify-doc-links.sh` として常設化し ci-smoke に組み込み（検出力確認済み）

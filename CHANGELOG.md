@@ -96,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `verify-okf.sh` が `verified.at >= generated.at` と `stale_after` も検査するようにした（警告のみ）
+
 - README に「大きなコーパスを入れるとき」の節を追加（走査上限と `--skip-unreadable`）。相対リンク・アンカーの全数検査で不整合 0 件を確認
 
 - 出力形式 × モードの組み合わせ 49 通りを機械検証（ヘッダー重複・列数不一致・panic なしを確認）
