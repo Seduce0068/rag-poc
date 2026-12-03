@@ -477,12 +477,18 @@ fn ensure_output_dir(output: &Path) -> Result<(), String> {
 }
 
 /// `RAG_EVAL_REPEAT` を evaluate.rs 内で読み、1..=100 にクランプする。
-pub fn eval_repeat() -> usize {
-    std::env::var("RAG_EVAL_REPEAT")
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or(1)
-        .clamp(1, 100)
+pub fn eval_repeat() -> Result<usize, String> {
+    // 数値系 env の共通規則に合わせる: 空文字は未設定、解釈できない値はエラー
+    // （黙って既定へ落とすと打ち間違いに気付けない）。範囲外は 1〜100 にクランプ。
+    match std::env::var("RAG_EVAL_REPEAT") {
+        Ok(value) if value.trim().is_empty() => Ok(1),
+        Ok(value) => value
+            .trim()
+            .parse::<usize>()
+            .map(|repeat| repeat.clamp(1, 100))
+            .map_err(|_| "RAG_EVAL_REPEAT must be a positive integer (1-100)".to_string()),
+        Err(_) => Ok(1),
+    }
 }
 
 /// HTTP に依存しない検索注入版。`search_fn` は `(config, question, mode, top_k)` を受け取る。
@@ -513,7 +519,10 @@ where
     F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
 {
     let raw = fs::read_to_string(qrels_path).map_err(|e| format!("qrels read failed: {e}"))?;
-    let repeat = repeat_override.unwrap_or_else(eval_repeat).clamp(1, 100);
+    let repeat = match repeat_override {
+        Some(repeat) => repeat.clamp(1, 100),
+        None => eval_repeat()?,
+    };
     // 埋め込みが使えない環境では dense を外して keyword だけ評価したい。指定があればそれに従う。
     let selected: Vec<&str> = match modes {
         Some(list) if !list.is_empty() => list
@@ -1027,6 +1036,9 @@ pub fn run_with_modes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 環境変数を書き換えるテスト同士の競合を防ぐ。
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     use crate::config::CloudConfig;
     use crate::point_id;
     use crate::query::SearchResult;
@@ -1923,5 +1935,29 @@ mod tests {
                 })
                 .unwrap_or(0);
         assert_eq!(count, 2, "null と空文字は数えない");
+    }
+    /// `RAG_EVAL_REPEAT` は空文字を未設定、解釈できない値をエラー、範囲外をクランプ。
+    #[test]
+    fn eval_repeat_follows_numeric_env_rules() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        std::env::remove_var("RAG_EVAL_REPEAT");
+        assert_eq!(eval_repeat().unwrap(), 1);
+
+        std::env::set_var("RAG_EVAL_REPEAT", "");
+        assert_eq!(eval_repeat().unwrap(), 1, "空文字は未設定扱い");
+
+        std::env::set_var("RAG_EVAL_REPEAT", "0");
+        assert_eq!(eval_repeat().unwrap(), 1, "下限にクランプ");
+
+        std::env::set_var("RAG_EVAL_REPEAT", "999");
+        assert_eq!(eval_repeat().unwrap(), 100, "上限にクランプ");
+
+        std::env::set_var("RAG_EVAL_REPEAT", "abc");
+        assert!(
+            eval_repeat().is_err(),
+            "解釈できない値は黙って既定へ落とさない"
+        );
+
+        std::env::remove_var("RAG_EVAL_REPEAT");
     }
 }
