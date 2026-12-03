@@ -183,7 +183,14 @@ fn qrels_sources_check(path: &str) -> Check {
     let sources = match ragcore::evaluate::qrels_relevant_sources(std::path::Path::new(path)) {
         Ok(sources) => sources,
         Err(error) => {
-            return make_check("qrels_sources", STATUS_ERROR, error, "Fix the qrels file.")
+            // 同じ失敗を `qrels` チェックが既に報告しているので、ここは skip にする
+            // （同じ文言を 2 行並べても利用者の助けにならない）。
+            return make_check(
+                "qrels_sources",
+                STATUS_SKIP,
+                format!("skipped because the qrels file could not be read: {error}"),
+                "Fix the qrels file first.",
+            );
         }
     };
     let mut missing: Vec<String> = sources

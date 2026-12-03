@@ -1111,6 +1111,44 @@ fn doctor_rejects_unknown_format() {
     assert!(!String::from_utf8_lossy(&output.stderr).is_empty());
 }
 
+/// 不正な qrels では `qrels_sources` を skip にし、同じエラーを二重報告しない。
+#[test]
+fn doctor_skips_qrels_sources_when_qrels_is_invalid() {
+    let dir = temp_dir("doctor-qrels-skip");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"<FILL_QUERY>","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = Command::new(bin())
+        .args([
+            "doctor",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--format",
+            "json",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+    let checks = parsed["checks"].as_array().expect("checks");
+    let qrels_check = checks
+        .iter()
+        .find(|c| c["name"] == serde_json::json!("qrels"))
+        .expect("qrels check");
+    let sources_check = checks
+        .iter()
+        .find(|c| c["name"] == serde_json::json!("qrels_sources"))
+        .expect("qrels_sources check");
+    assert_eq!(qrels_check["status"], serde_json::json!("error"));
+    assert_eq!(sources_check["status"], serde_json::json!("skip"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn doctor_reports_invalid_qrels() {
     let dir = temp_dir("doctor-qrels");

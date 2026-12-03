@@ -198,7 +198,11 @@ chat を要する `hybrid-rerank` は chat 未設定・未起動だと `error` �
 
 既存コーパスから qrels のスケルトンを生成する。`relevant_sources` はコーパス内の
 Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM>` の
-プレースホルダを置く。生成物は `doctor --qrels` を通過する。
+プレースホルダを置く。
+
+- 素の生成物は**プレースホルダを含むため `doctor --qrels` は error にする**（意図した fail-close）。
+  `qrels_sources` はその場合 `skip`（同じ失敗を二重に報告しない）。
+- `--auto-fill` を付けた生成物は下書きが入るため `doctor --qrels` を通過する（内容の正しさは別途確認）。
 
 | オプション | 動作 |
 | --- | --- |

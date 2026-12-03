@@ -63,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `doctor --qrels` で `qrels` と `qrels_sources` が同じエラーを二重報告していたのを、後者を `skip` に変更。docs の「生成物は必ず通る」という誤記も修正
+
 - `--help` に説明が無かった引数（`query --top-k` / `evaluate --qrels` / `--output`）に説明を追加し、CI で「説明の無いオプション」を検出するようにした
 
 - 中断 → 再実行で点が欠落する問題（同一ファイル内に同じ本文のチャンクがあると checkpoint キーが衝突していた）。キーに `chunk_index` を含めた（`CHECKPOINT_VERSION=2`）

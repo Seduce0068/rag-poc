@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `doctor --qrels` の二重報告（qrels と qrels_sources が同じ文言）を解消し、後者を skip に。docs の「素の gen-qrels 生成物は doctor を通る」という誤記を実測に基づいて修正
+
 - [x] CI の検査 8 種を mutation で一通り検証し、すべて検出力があることを確認。hits スキーマのキー一致検査を e2e に追加（期待リストを崩すと exit 1）
 
 - [x] `--help` に説明の無い引数（query --top-k / evaluate --qrels・--output）を修正し、CI に検出を追加（最初の実装は検出力ゼロで、書き直して有効性を確認）。41k 規模の同時 ingest ロックも実測

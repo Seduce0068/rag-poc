@@ -1607,3 +1607,28 @@ kill 後の points: 15168
 
 新たに **hits スキーマ**の検査を `e2e-local.sh` に追加した（トップレベルのキーは既に見ていたが、
 hits の 10 キーは未検査だった）。期待リストから `text` を落とすと exit 1 になることを確認。
+
+### `qrels_sources` が同じエラーを二重に報告していた（サイクル 77）
+
+`doctor --qrels` にプレースホルダ入りの qrels を渡すと、`qrels` と `qrels_sources` が
+**同じ文言で 2 行 error** になっていた。原因は `qrels_sources` が読み込み失敗をそのまま
+自分のエラーとして出していたこと。
+
+```console
+# 修正前
+[error] qrels: simple_queries[0].query still contains a placeholder (<FILL_QUERY>)…
+[error] qrels_sources: simple_queries[0].query still contains a placeholder (<FILL_QUERY>)…
+
+# 修正後
+[error] qrels: simple_queries[0].query still contains a placeholder (<FILL_QUERY>)…
+[skip] qrels_sources: skipped because the qrels file could not be read: …
+```
+
+あわせて docs の記述を直した。reference には「生成物は `doctor --qrels` を通過する」とあったが、
+**素の生成物はプレースホルダを含むので意図的に error になる**（`--auto-fill` 版は通過する）。
+実測で確認した:
+
+| 生成方法 | `doctor --qrels` の qrels / qrels_sources |
+| --- | --- |
+| 素の `gen-qrels` | `error`（プレースホルダ） / `skip` |
+| `gen-qrels --auto-fill` | `ok` / `ok` |
