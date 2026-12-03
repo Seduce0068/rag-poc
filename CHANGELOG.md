@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `scripts/verify-cli-docs.sh`（`--help` と reference のフラグを両方向で突き合わせ）を CI に追加
+
 - README に「シナリオ 3: 埋め込みだけクラウド（検索専用）」を追加（設計の 3 シナリオのうち未記載だった構成）
 
 - `doctor` が点数 > keyword 走査上限のコレクションを `warn` で知らせる（失敗ではないので終了コードは 0）

@@ -257,6 +257,17 @@ bash scripts/e2e-local.sh --cleanup  # 過去に残った一時コレクショ�
 MSRV は `rust-toolchain.toml` と `ragcore/Cargo.toml` の `rust-version` で固定している。
 引き上げる場合は両方と CI の `msrv` ジョブを同じコミットで更新する。
 
+## CLI とドキュメントのドリフト検出
+
+`bash scripts/verify-cli-docs.sh` は `ragcore --help`（と各サブコマンドの `--help`）に出るフラグと
+`docs/reference.md` に書かれたフラグを**両方向で**突き合わせる。
+
+- docs にあるが実装に無い → 幽霊フラグ（利用者が実行して失敗する）
+- 実装にあるが docs に無い → 未記載（利用者が存在に気づけない）
+
+`scripts/ci-smoke.sh` から呼ばれるので、`gates` ジョブで毎回検査される。フラグを増減したら
+reference の表も同じコミットで更新すること。
+
 ## 公開 API のドキュメント
 
 `ragcore` は `#![deny(missing_docs)]` を有効にしているため、公開項目に rustdoc コメントが無いとビルドが失敗する。

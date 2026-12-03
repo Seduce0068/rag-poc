@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `--help` と `docs/reference.md` のフラグを両方向で突き合わせる `scripts/verify-cli-docs.sh` を追加し CI に組み込み（現状差分 0）。`doctor` の Qdrant 接続失敗メッセージの二重案内を整理
+
 - [x] README のコピペ例がシェルとして壊れる（`export KEY=<SET_ME>`）のを修正し、設計の 3 シナリオのうち未記載だった「埋め込みだけクラウド（検索専用）」をシナリオ 3 として追加。各構成の設定検証を実測
 
 - [x] README のクイックスタートを新規利用者として逐語実行。`init --preset local` が存在しない `<SET_ME>` を探させていたのを修正し、CLI テストで両方向（local は出さない／クラウドは出す）を固定

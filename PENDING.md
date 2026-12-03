@@ -1131,3 +1131,24 @@ export OPENCODE_GO_API_KEY="ここに実際のキーを入れる"   # 山かっ�
 | シナリオ 2 の最小 env（実キー相当） | `config` が通る |
 | シナリオ 3（chat 無効） | `cloud.enabled=True, chat_enabled=False, embed_model=gemini-embedding-2` |
 | `RAG_CLOUD_ENABLED=1` で embed モデル未指定 | `RAG_CLOUD_EMBED_MODEL must be set explicitly`（シナリオ 3 の「よくある失敗」に記載） |
+
+### CLI と docs のフラグ・ドリフト検出を CI に追加（サイクル 56）
+
+`--help` に出るフラグと `docs/reference.md` の記述を機械的に突き合わせる
+`scripts/verify-cli-docs.sh` を追加した（両方向）。
+
+```console
+$ bash scripts/verify-cli-docs.sh
+verify-cli-docs: ok (41 flags, 9 subcommands)
+
+# docs に存在しないフラグを足すと止まる
+$ echo '| `--ghost-flag F` | 存在しない |' >> docs/reference.md
+verify-cli-docs: docs にあるが --help に無い: --ghost-flag
+```
+
+現状の差分は 0 件（`--version` はトップレベル専用のため許容）。`ci-smoke.sh` から呼ぶので
+`gates` ジョブで毎回検査される。
+
+あわせて `doctor` の Qdrant 接続失敗メッセージから重複した案内を削った
+（`…（Qdrant が起動しているか確認してください）（QDRANT_URL を確認して再実行してください）` →
+`… 接続を拒否されました` + `hint:` 行）。同じ対処を 2 回書くと読みにくいため。

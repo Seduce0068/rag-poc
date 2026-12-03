@@ -888,13 +888,12 @@ fn list_collections(
             let cause = if error.is_timeout() {
                 "タイムアウト"
             } else if error.is_connect() {
-                "接続拒否（Qdrant が起動しているか確認してください）"
+                "接続を拒否されました"
             } else {
-                "送信失敗"
+                "送信に失敗しました"
             };
-            format!(
-                "Qdrant への接続に失敗しました: {cause}（QDRANT_URL を確認して再実行してください）"
-            )
+            // 対処は hint 行に書くので、ここでは原因だけを述べる（同じ案内を二重に出さない）。
+            format!("Qdrant への接続に失敗しました: {cause}")
         })?;
     let status = response.status().as_u16();
     if status >= 400 {

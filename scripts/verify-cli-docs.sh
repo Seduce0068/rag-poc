@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# docs と CLI のドリフト検出。
+#
+# 1. docs に書かれた `--flag` が実際の `--help` に存在するか
+# 2. `--help` にあるフラグが docs に書かれているか
+#
+# 片方向だけだと「docs にだけある幽霊フラグ」や「実装したが未記載」を見逃すため両方向を見る。
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+bin="${BIN:-$repo_root/ragcore/target/release/ragcore}"
+docs="${DOCS:-$repo_root/docs/reference.md}"
+
+if [ ! -x "$bin" ]; then
+  echo "verify-cli-docs: $bin not found (build first: cargo build --release)" >&2
+  exit 1
+fi
+if [ ! -f "$docs" ]; then
+  echo "verify-cli-docs: $docs not found" >&2
+  exit 1
+fi
+
+python3 - "$bin" "$docs" <<'PY'
+import re
+import subprocess
+import sys
+
+bin_path, docs_path = sys.argv[1], sys.argv[2]
+docs = open(docs_path, encoding="utf-8").read()
+doc_flags = set(re.findall(r"`(--[a-z][a-z-]+)", docs))
+
+# トップレベルのフラグ（--version / --help）。
+top = subprocess.run([bin_path, "--help"], capture_output=True, text=True).stdout
+help_flags = set(re.findall(r"--[a-z][a-z-]+", top))
+
+subcommands = ["ingest", "query", "evaluate", "compare", "gen-qrels", "doctor", "init", "config", "stats"]
+for sub in subcommands:
+    out = subprocess.run([bin_path, sub, "--help"], capture_output=True, text=True).stdout
+    help_flags |= set(re.findall(r"--[a-z][a-z-]+", out))
+
+# --help は自明なので除外する。
+help_flags.discard("--help")
+doc_flags.discard("--help")
+
+missing_in_help = sorted(doc_flags - help_flags)
+missing_in_docs = sorted(help_flags - doc_flags)
+
+status = 0
+if missing_in_help:
+    print("verify-cli-docs: docs にあるが --help に無い:", ", ".join(missing_in_help), file=sys.stderr)
+    status = 1
+if missing_in_docs:
+    print("verify-cli-docs: --help にあるが docs に無い:", ", ".join(missing_in_docs), file=sys.stderr)
+    status = 1
+if status == 0:
+    print(f"verify-cli-docs: ok ({len(help_flags)} flags, {len(subcommands)} subcommands)")
+sys.exit(status)
+PY

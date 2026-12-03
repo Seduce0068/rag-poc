@@ -74,6 +74,13 @@ if grep -nE '^\s*(export\s+)?[A-Z_]+=<[^>]*>' README.md docs/*.md 2>/dev/null | 
 fi
 echo 'ci-smoke: shell examples ok'
 
+# docs と CLI のフラグが一致しているか（幽霊フラグ・未記載フラグの検出）。
+if [ -x ragcore/target/release/ragcore ]; then
+  bash scripts/verify-cli-docs.sh
+else
+  echo 'ci-smoke: verify-cli-docs skipped (release binary not built)'
+fi
+
 echo 'ci-smoke: ok'
 
 # スクリプト自体の構文検査（実行はしない）。
