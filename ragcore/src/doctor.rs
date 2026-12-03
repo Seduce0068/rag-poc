@@ -306,26 +306,50 @@ pub fn run_with_qrels_to(
         checks.push(
             match ragcore::evaluate::validate_qrels_file(std::path::Path::new(path)) {
                 Ok(()) => {
-                    // 形式は正しくても、heldout に `relevant_sources` が無いと nDCG は必ず 0 になる。
+                    // 形式は正しくても、正解が空だと該当クエリの指標は必ず 0 になる
+                    // （simple は `expected`、heldout は `relevant_sources`）。
                     // 評価を回す前に知らせる（evaluate 側は警告するが、doctor は素通ししていた）。
-                    match ragcore::evaluate::heldout_without_relevant_sources(std::path::Path::new(
-                        path,
-                    )) {
-                        Ok(count) if count > 0 => make_check(
+                    match ragcore::evaluate::qrels_missing_targets(std::path::Path::new(path)) {
+                        Ok((0, 0)) => make_check(
                             "qrels",
-                            STATUS_WARN,
-                            if count == 1 {
-                                "qrels file is valid, but 1 heldout entry has no relevant_sources \
-(ndcg will be 0)".to_string()
-                            } else {
-                                format!(
-                                    "qrels file is valid, but {count} heldout entries have no \
-relevant_sources (ndcg will be 0)"
-                                )
-                            },
-                            "Fill relevant_sources for heldout queries (simple queries use expected).",
+                            STATUS_OK,
+                            "qrels file is valid",
+                            "No action needed.",
                         ),
-                        _ => make_check(
+                        Ok((simple, heldout)) => {
+                            let mut parts: Vec<String> = Vec::new();
+                            if simple > 0 {
+                                parts.push(format!(
+                                    "{simple} simple {} no expected",
+                                    if simple == 1 {
+                                        "entry has"
+                                    } else {
+                                        "entries have"
+                                    }
+                                ));
+                            }
+                            if heldout > 0 {
+                                parts.push(format!(
+                                    "{heldout} heldout {} no relevant_sources",
+                                    if heldout == 1 {
+                                        "entry has"
+                                    } else {
+                                        "entries have"
+                                    }
+                                ));
+                            }
+                            make_check(
+                                "qrels",
+                                STATUS_WARN,
+                                format!(
+                                    "qrels file is valid, but {} (their metrics will be 0)",
+                                    parts.join(", ")
+                                ),
+                                "simple_queries use `expected`, heldout_queries use \
+`relevant_sources`; fill the empty ones.",
+                            )
+                        }
+                        Err(_) => make_check(
                             "qrels",
                             STATUS_OK,
                             "qrels file is valid",

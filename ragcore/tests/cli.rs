@@ -1200,6 +1200,31 @@ fn doctor_warns_when_heldout_has_no_relevant_sources() {
         stdout.contains("heldout entry has no relevant_sources"),
         "stdout: {stdout}"
     );
+    // simple 側（`expected` 欠落）も同じ検査で拾う。
+    let broken_simple = dir.join("qrels_simple.json");
+    std::fs::write(
+        &broken_simple,
+        r#"{"schema_version":1,
+            "simple_queries":[{"id":"s1","query":"q","relevant_sources":["a.md"]}],
+            "heldout_queries":[]}"#,
+    )
+    .expect("qrels simple");
+    let out = bin_command()
+        .args([
+            "doctor",
+            "--qrels",
+            &broken_simple.to_string_lossy(),
+            "--format",
+            "text",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("simple entry has no expected"),
+        "stdout: {stdout}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -2867,3 +2867,18 @@ qrels の heldout は `relevant_sources` を見る（simple は `expected`）。
 
 なお heldout を正しく埋めれば `heldout_recall_rates` / `heldout_ndcg_rates` が入ることは実測済み
 （`relevant_sources` 指定で recall 1.0 / nDCG 0.631）。
+
+### simple 側の `expected` 欠落も `doctor` が素通ししていた（サイクル 139）
+
+前ラウンドで heldout の `relevant_sources` 欠落を warn にしたが、**simple 側の `expected` 欠落は
+同じ穴が残っていた**（`evaluate` は警告するが `doctor` は `[ok]`）。
+
+`qrels_missing_targets()` に一般化して両方を数え、1 行にまとめて報告する:
+
+```console
+[warn] qrels: qrels file is valid, but 1 simple entry has no expected (their metrics will be 0)
+[warn] qrels: qrels file is valid, but 1 simple entry has no expected,
+       1 heldout entry has no relevant_sources (their metrics will be 0)
+```
+
+CLI テストも simple 側を追加して 2 ケースを固定。docs の検査表も更新。

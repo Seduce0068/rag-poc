@@ -1011,25 +1011,30 @@ pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
     validate_qrels(simple, heldout)
 }
 
-/// heldout エントリのうち `relevant_sources` が空/欠落のものを数える。
+/// 正解が空/欠落しているエントリの数を `(simple, heldout)` で返す。
 ///
-/// heldout は `relevant_sources` を見るので、`expected` を書いても評価されず nDCG は 0 になる。
-/// `evaluate` は警告するが、事前チェックの `doctor` でも気づけるようにする。
-pub fn heldout_without_relevant_sources(path: &Path) -> Result<usize, String> {
+/// simple は `expected`、heldout は `relevant_sources` を見る。取り違えると該当クエリの指標は
+/// 必ず 0 になるため、`evaluate` は警告し、`doctor --qrels` でも warn として知らせる。
+pub fn qrels_missing_targets(path: &Path) -> Result<(usize, usize), String> {
     let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
+    let empty = |entry: &Value, key: &str| -> bool {
+        entry[key].as_array().is_none_or(|values| values.is_empty())
+    };
+    let simple = qrels["simple_queries"]
+        .as_array()
+        .ok_or("simple_queries must be an array")?
+        .iter()
+        .filter(|entry| empty(entry, "expected"))
+        .count();
     let heldout = qrels["heldout_queries"]
         .as_array()
-        .ok_or("heldout_queries must be an array")?;
-    Ok(heldout
+        .ok_or("heldout_queries must be an array")?
         .iter()
-        .filter(|entry| {
-            entry["relevant_sources"]
-                .as_array()
-                .is_none_or(|sources| sources.is_empty())
-        })
-        .count())
+        .filter(|entry| empty(entry, "relevant_sources"))
+        .count();
+    Ok((simple, heldout))
 }
 
 /// qrels を読み、モードごとに評価して成果物を書き出す。
