@@ -207,7 +207,8 @@ chat を要する `hybrid-rerank` は chat 未設定・未起動だと `error` �
 
 `summary` には `usage` / `latency_stats` に加えて `recall_rates`（simple クエリのモード別 recall 率）、
 `heldout_recall_rates` / `heldout_ndcg_rates`（heldout クエリのモード別平均、k=10）を記録する。
-`--baseline` の比較も同じ集計を使う。
+`--baseline` の比較と `compare` は**同じ集計源**を使う（`summary` を優先し、無ければ per-query 行の平均で補う）。
+片方だけ別の source を見ると、同じ 2 つの成果物で判定が食い違うため。
 
 `evaluate` は simple と held-out の全クエリを 4 モードで 1 回ずつ検索する。
 旧 Python 実装固有の評価オプションと回答生成の成果物保存には対応しない（計測回数は `--repeat` / `RAG_EVAL_REPEAT` で指定できる）。

@@ -463,13 +463,24 @@ fn read_json_file(path: &Path) -> Result<Value, String> {
     })
 }
 
-/// artifact から `results` 配列を取り出す（無ければ空）。
-fn results_of(artifact: &Value) -> Vec<Value> {
-    artifact["results"].as_array().cloned().unwrap_or_default()
-}
-
 /// モード別の率を比較し、`max_drop` を超える低下があれば Err。
 /// `label` はエラー文言に出す指標名（recall / nDCG@10）。
+/// `summary` 優先で recall 率を取り出す（無ければ per-query 行の平均）。
+fn recall_rates_from(artifact: &Value) -> std::collections::BTreeMap<String, f64> {
+    artifact_rates(artifact)
+        .into_iter()
+        .filter_map(|(mode, (recall, _))| recall.map(|value| (mode, value)))
+        .collect()
+}
+
+/// `summary` 優先で heldout nDCG@10 を取り出す（無ければ per-query 行の平均）。
+fn ndcg_rates_from(artifact: &Value) -> std::collections::BTreeMap<String, f64> {
+    artifact_rates(artifact)
+        .into_iter()
+        .filter_map(|(mode, (_, ndcg))| ndcg.map(|value| (mode, value)))
+        .collect()
+}
+
 fn rate_rows(
     before: &std::collections::BTreeMap<String, f64>,
     after: &std::collections::BTreeMap<String, f64>,
@@ -505,8 +516,10 @@ pub fn compare_ndcg(
     if !(0.0..=1.0).contains(&max_drop) {
         return Err("--max-ndcg-drop must be between 0.0 and 1.0".to_string());
     }
-    let before = ragcore::evaluate::heldout_rates(&results_of(baseline), "ndcg_at", 10);
-    let after = ragcore::evaluate::heldout_rates(&results_of(current), "ndcg_at", 10);
+    // `compare` と同じ集計源（summary 優先、無ければ行の平均）を使う。
+    // 片方が summary・他方が行平均だと、同じ 2 つの成果物で判定が食い違う。
+    let before = ndcg_rates_from(baseline);
+    let after = ndcg_rates_from(current);
     rate_rows(&before, &after, max_drop, "nDCG@10")
 }
 
@@ -519,8 +532,8 @@ pub fn compare_recall(
     if !(0.0..=1.0).contains(&max_drop) {
         return Err("--max-recall-drop must be between 0.0 and 1.0".to_string());
     }
-    let before = ragcore::evaluate::recall_rates_by_mode(&results_of(baseline));
-    let after = ragcore::evaluate::recall_rates_by_mode(&results_of(current));
+    let before = recall_rates_from(baseline);
+    let after = recall_rates_from(current);
     rate_rows(&before, &after, max_drop, "recall")
 }
 
@@ -1322,7 +1335,14 @@ fn artifact_rates(
             }
         }
     }
-    if let Some(rows) = artifact["heldout"]["results"].as_array() {
+    // nDCG は通常 `heldout.results` にあるが、古い成果物では `results` 側に入っていることもある。
+    for key in ["heldout", "results"] {
+        let rows = if key == "heldout" {
+            artifact["heldout"]["results"].as_array()
+        } else {
+            artifact["results"].as_array()
+        };
+        let Some(rows) = rows else { continue };
         for row in rows {
             let Some(mode) = row["mode"].as_str() else {
                 continue;
@@ -2689,6 +2709,32 @@ mod init_tests {
         assert!(err.contains("-0.300"), "err: {err}");
         // 閾値内なら通る。
         assert!(super::regression_gate(&rows, 0.5, 0.5).is_ok());
+    }
+
+    /// `evaluate --baseline` と `compare` は同じ集計源を使う（summary 優先・行平均フォールバック）。
+    #[test]
+    fn baseline_gate_and_compare_agree_on_same_artifacts() {
+        let baseline = json!({
+            "summary": {"recall_rates": {"keyword": 1.0}, "heldout_ndcg_rates": {"keyword": 1.0}},
+            "results": [{"mode": "keyword", "recall": true}],
+            "heldout": {"results": [{"mode": "keyword", "ndcg_at": {"10": 1.0}}]},
+        });
+        let current = json!({
+            "summary": {"recall_rates": {"keyword": 0.0}, "heldout_ndcg_rates": {"keyword": 0.0}},
+            "results": [{"mode": "keyword", "recall": false}],
+            "heldout": {"results": [{"mode": "keyword", "ndcg_at": {"10": 0.0}}]},
+        });
+        // どちらの経路でも回帰として検出される。
+        assert!(super::compare_recall(&current, &baseline, 0.05).is_err());
+        assert!(super::compare_ndcg(&current, &baseline, 0.05).is_err());
+        // compare の行も同じ差（-1.0）を出す。
+        let rows = super::compare_artifacts(&baseline, &current);
+        let keyword = rows
+            .iter()
+            .find(|row| row["mode"] == json!("keyword"))
+            .expect("keyword row");
+        assert_eq!(keyword["recall_delta"], json!(-1.0));
+        assert_eq!(keyword["ndcg_delta"], json!(-1.0));
     }
 
     #[test]

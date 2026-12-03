@@ -132,6 +132,9 @@ pub fn classify_error_message(message: &str) -> ErrorKind {
         "requires rag_",
         // フラグ同士の衝突・排他指定（利用者が直せる）。
         "cannot be used together",
+        // 回帰ゲートの失敗（閾値を緩めるか、退行を直すかは利用者が決める）。
+        "regression beyond",
+        "regression detected",
         "do not pass --format",
         // 入力ファイル・引数の誤り。
         "is not valid json",

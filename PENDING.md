@@ -3057,3 +3057,23 @@ verify-okf: 警告: docs/explanation.md: stale_after（2026-01-01T00:00:00+09:00
 
 残る「維持」項目（次元の二重管理・単一コレクション・4 モード固定・opt-in の増分投入）は
 現行も proposal どおりで、提案自体は有効。
+
+### `evaluate --baseline` と `compare` が別の集計源を見ていた（サイクル 150）
+
+同じ 2 つの成果物でも、**`evaluate --baseline` と `compare` で判定が食い違い得る**ことが分かった。
+
+- `compare` → `artifact_rates()`（`summary` 優先、無ければ行平均）
+- `evaluate --baseline` → 常に per-query 行から再計算
+
+手で `summary` を書き換えた成果物で試すと、`evaluate` は回帰を検出し `compare` は検出しない、
+という不一致が再現した（実運用では成果物は生成物なので起きにくいが、契約としては不整合）。
+
+`compare_recall` / `compare_ndcg` を `artifact_rates()` ベースに統一し、両経路が同じ判定を返すように
+した。`artifact_rates` の nDCG フォールバックは `heldout.results` に加えて `results` 側も見るように
+広げた（古い成果物・テストの形に対応）。
+
+確認:
+
+- 回帰あり（summary を 1.0 に細工した baseline）→ `evaluate` exit 1 / `compare` exit 1
+- テスト `baseline_gate_and_compare_agree_on_same_artifacts` で両経路の一致を固定
+- 回帰ゲートの失敗は `error_code: validation`（利用者が直すか閾値を緩める）に分類

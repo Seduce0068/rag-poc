@@ -128,6 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `evaluate --baseline` と `compare` が同じ集計源（`summary` 優先・行平均フォールバック）を使うよう統一。回帰ゲートの失敗を `validation` に分類
+
 - 複数モードの `csv` / `tsv` がヘッダー行をモード数だけ繰り返していたのを、先頭 1 回だけにした（CSV として壊れていた）
 
 - `doctor` の `qrels_sources` エラーに、実際に照合したコーパス名と `RAG_CORPUS_DIR` の確認を追加
