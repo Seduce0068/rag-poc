@@ -231,6 +231,16 @@ Markdown パスで埋め、`query` / `expected` は `<FILL_QUERY>` / `<FILL_TERM
 | `--left PATH` | 比較元の評価結果 JSON |
 | `--right PATH` | 比較先の評価結果 JSON |
 | `--format FMT` | `text`（既定）/ `json` / `csv`。モード別の recall と nDCG@10 の差分を出す |
+
+`compare --format json` の形:
+
+```json
+{"rows":[{"mode":"keyword","left_recall":1.0,"right_recall":0.8,
+          "recall_delta":-0.2,"left_ndcg":0.769,"right_ndcg":0.700,"ndcg_delta":-0.069}]}
+```
+
+モードごとに 1 行。指標が計算できないモードは `null` になる。`csv` は同じ列を
+`mode,left_recall,right_recall,recall_delta,left_ndcg,right_ndcg,ndcg_delta` の順で出す。
 | `--output PATH` | 結果をファイルにも書き出す |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`）。超えると終了コード 1 |
 | `--max-ndcg-drop F` | 許容する nDCG@10 低下幅（既定 `0.05`）。超えると終了コード 1 |

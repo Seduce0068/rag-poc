@@ -1939,3 +1939,29 @@ docs/reference.md に `reranked_by_llm` の記載がありません
 
 なお生文字列で `heading":"# A"` を書くと `"#` が終端と解釈されてコンパイルできないため、
 `r##"..."##` にする必要があった（初学者が踏みやすい罠）。
+
+### `compare --format json` のキーが完全に未記載だった（サイクル 91）
+
+`query` / `evaluate` / `stats` / `config` / `doctor` の JSON は docs にあるが、
+**`compare --format json` のスキーマだけ何も書かれていなかった**（`rows` も `recall_delta` も
+docs に 0 回）。
+
+実測した形:
+
+```json
+{"rows":[{"mode":"keyword","left_recall":1.0,"right_recall":0.8,
+          "recall_delta":-0.2,"left_ndcg":0.769,"right_ndcg":0.700,"ndcg_delta":-0.069}]}
+```
+
+docs に追記（`null` になる場合と CSV 列順も明記）し、CLI テスト
+`compare_output_keys_are_documented` でキー集合 + docs 記載を固定した。
+docs から `recall_delta` を消すと FAILED することを確認。
+
+これで「JSON を返すコマンド」の成果物契約がすべて docs とテストで結び付いた:
+
+| コマンド | トップレベル | 行/hit |
+| --- | --- | --- |
+| `query` | 12 | 10 |
+| `evaluate` | 21 | 12 |
+| `compare` | 1 | 7 |
+| `stats` / `config` / `doctor` | CLI テストで固定済み | — |

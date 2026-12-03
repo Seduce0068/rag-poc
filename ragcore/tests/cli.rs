@@ -604,6 +604,82 @@ fn output_to_missing_directory_is_explained() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `compare --format json` のキーが docs/reference.md に載っていること。
+#[test]
+fn compare_output_keys_are_documented() {
+    let dir = temp_dir("compare-keys-documented");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let artifact = dir.join("eval.json");
+    std::fs::write(
+        &artifact,
+        r##"{"summary":{"recall_rates":{"keyword":1.0},"heldout_ndcg_rates":{"keyword":0.5}},"results":[]}"##,
+    )
+    .expect("artifact");
+    let output = Command::new(bin())
+        .args([
+            "compare",
+            "--left",
+            &artifact.to_string_lossy(),
+            "--right",
+            &artifact.to_string_lossy(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("json");
+    let mut top: Vec<&str> = parsed
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    top.sort_unstable();
+    assert_eq!(top, vec!["rows"]);
+    let mut row: Vec<&str> = parsed["rows"][0]
+        .as_object()
+        .expect("row")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    row.sort_unstable();
+    assert_eq!(
+        row,
+        vec![
+            "left_ndcg",
+            "left_recall",
+            "mode",
+            "ndcg_delta",
+            "recall_delta",
+            "right_ndcg",
+            "right_recall",
+        ]
+    );
+    let docs = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .join("docs/reference.md"),
+    )
+    .expect("docs/reference.md");
+    for key in top.iter().chain(row.iter()) {
+        let quoted = format!("`{key}`");
+        let bare_ok = docs.contains(&quoted) || docs.contains(key);
+        assert!(
+            bare_ok,
+            "docs/reference.md に `{key}` の記載がありません（compare の JSON キーを足したら docs も更新すること）"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn compare_reports_no_hit_differences_explicitly() {
     let dir = temp_dir("compare-no-diff");

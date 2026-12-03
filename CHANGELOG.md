@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `compare --format json` のスキーマを reference に追記し、キー集合をテストで固定
+
 - `query` の成果物キー（トップレベル / hit）が `docs/reference.md` に記載されているかをテストで検証するようにした
 
 - `evaluate` の成果物キーが `docs/reference.md` に記載されているかをテストで検証するようにした
