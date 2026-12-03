@@ -894,6 +894,7 @@ ingest は checkpoint / staging / recreate の状態遷移を `ragcore/src/inges
 | --- | --- | --- |
 | checkpoint なし / `Outdated` | 未投入、または payload スキーマ版が古い | そのまま `ingest`（1 回だけ全量再投入） |
 | `--recreate` が途中で落ちた | `{collection}__staging` が残る | そのまま再実行すると staging を消して作り直す。通常の `ingest` は staging に触らないので無害 |
+| checkpoint の書き込みに失敗 | ディスク容量・権限など | `[ingest] checkpoint write skipped: ...` を出して **ingest は成功**する（次回は全量再取り込み） |
 | checkpoint の版が古い | `version` / `payload_schema_version` が現行と違う | 全量再投入になる（自動）。`doctor` では `skip`（`チェックポイントは旧形式`）で、**error にしない** |
 | checkpoint が壊れている | JSON 不正・権限なし | ファイルを削除して `ingest`（`doctor` が検出） |
 | `__staging` が残っている | `--recreate` が途中で失敗 | `ingest --recreate --yes` を再実行（成功時に staging は消える） |

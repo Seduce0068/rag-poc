@@ -2568,3 +2568,18 @@ betterleaks）から始まり、**`scripts/verify-all.sh`（唯一の検証入�
 あわせて動作確認: `release-check.sh` は未コミット変更を `[NG]` として exit 1、`audit.sh` は
 exit 0（依存 164 crate をスキャン）。手順書に書かれた exit 2 の「audit 未導入」経路は未発生だが、
 スクリプト内の分岐としては維持されている。
+
+### チェックポイント書込失敗時の挙動が未記載だった（サイクル 123）
+
+`RAG_CHECKPOINT_PATH=/proc/nope/…` のように書けない場所を指すと、ingest は
+`[ingest] checkpoint write skipped: checkpoint directory create failed` を出して**成功**する
+（次回は全量再取り込み）。実装としては妥当だが、docs のトラブル表に無く「失敗したのに exit 0 で
+いいのか」と迷う状態だったので 1 行追加した。
+
+あわせて確認した挙動:
+
+- `--yes` 単独 → `[warn] --yes / --allow-empty only take effect with --recreate; ignoring them`
+- `--recreate` に `--yes` 無し → `--recreate には --yes が必要です`
+- 空コーパスで `--recreate` → 既存 point があれば `--allow-empty` を要求
+- 旧版チェックポイント → `doctor` は `skip`（error にしない。docs どおり）
+- `ingest --dry-run` の `to_prune` は実削除と一致（b.md 削除 → dry-run 1 / 実投入後 points 1）

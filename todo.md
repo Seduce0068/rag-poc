@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] チェックポイント書込失敗時に ingest が成功する挙動を docs に追記。`--yes`/`--recreate`/`--allow-empty` の各ガードと dry-run の `to_prune` 精度も実測
+
 - [x] CONTRIBUTING の検証手順に `verify-all.sh` への導線を追加（個別 6 コマンドだけだと shellcheck・docs drift・e2e が抜ける）。`release-check.sh` / `audit.sh` の動作も確認
 
 - [x] `verify-env-docs.sh` に README の環境変数表の検証を追加（実装が読まない変数を検出）。検出力も確認
