@@ -2508,3 +2508,22 @@ $ ragcore evaluate --qrels q.json --output out.json --baseline query-output.json
 `missing`（空白付き）を分類パターンに追加（`missing or invalid …` / `missing "op" field …` の両方をカバー）。
 `collection 'x' does not exist; run ingest first` も validation であることをテストで確認し、
 docs の分類表にも `missing …` を追記した。
+
+### 次元不一致が「埋め込み後」に分かっていた（サイクル 119）
+
+既存コレクションが 8 次元で `RAG_VECTOR_SIZE=16` のとき、`--dry-run` は**何も言わず**、
+本番 ingest は**埋め込みを 1 バッチ実行してから**「次元が一致しません」で失敗していた。
+
+```console
+$ RAG_VECTOR_SIZE=16 ragcore ingest --dry-run   # 修正前: 成功扱い
+{"error":"collection 'empty_probe' has vector size 8 but RAG_VECTOR_SIZE is 16;
+ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection"}   # 修正後
+```
+
+`QdrantClient::collection_vector_size()` を追加（`/collections/{name}` の `config.params.vectors` を
+読む。名前付きベクトルにも対応）し、ingest の**埋め込みループ前**に検査する。`--recreate` は
+作り直すので対象外（`--dry-run --recreate` も通る）。
+
+なお追加したメッセージは、前ラウンドで作った `tests/error_messages.rs` に**即座に検出された**
+（`Qdrant collection 情報の取得に失敗: HTTP {}` が未分類）。既存の `status_error` に寄せて解消。
+検査が自分の変更を捕まえる状態になっている。

@@ -1517,6 +1517,20 @@ fn run_with_summary_inner(
         config.qdrant_timeout_secs,
     );
 
+    // 既存コレクションの次元が設定と違うまま埋め込みを始めると、1 バッチ分を無駄にした
+    // うえで失敗する（dry-run でも同じ検査をして、走らせる前に知らせる）。
+    if !recreate {
+        if let Ok(Some(existing)) = original.collection_vector_size() {
+            if existing != config.vector_size {
+                return Err(format!(
+                    "collection '{}' has vector size {existing} but RAG_VECTOR_SIZE is {}; \
+fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
+                    config.collection, config.vector_size
+                ));
+            }
+        }
+    }
+
     // チェックポイントは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
     // `--recreate` は staging で全 point のベクトル検証を fail-close で行うため、
     // 未変更チャンクの埋め込みをスキップすると検証契約が変わる。recreate は

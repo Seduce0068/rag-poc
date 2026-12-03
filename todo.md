@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 既存コレクションの次元不一致を埋め込み前に検出（`QdrantClient::collection_vector_size()` 追加、dry-run でも検査、`--recreate` は対象外）
+
 - [x] stdin op モードの欠損フィールド（`missing …`）を `validation` に分類。`unknown op` と併せて op モードの入力誤りが全て validation になった
 
 - [x] `evaluate --baseline` に query 成果物を渡すと回帰ゲートが黙って無効化されていたのを、評価前の検証でエラーに（同一パス検査との順序も既存テストに合わせて調整）

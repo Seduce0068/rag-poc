@@ -128,6 +128,45 @@ impl QdrantClient {
         read_json(response)
     }
 
+    /// 既存コレクションのベクトル次元（存在しなければ `None`）。
+    ///
+    /// 埋め込みを始める前に `RAG_VECTOR_SIZE` と突き合わせるために使う。
+    /// 次元が違うまま埋め込みを走らせると、バッチを丸ごと無駄にしたうえで失敗する。
+    pub fn collection_vector_size(&self) -> Result<Option<usize>, String> {
+        let response = self
+            .client
+            .get(self.collection_url())
+            .timeout(request_timeout(self.timeout_secs))
+            .send()
+            .map_err(|error| {
+                format!("Qdrant への接続に失敗しました ({error}); QDRANT_URL と起動状態を確認してください")
+            })?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            // 既存の status エラー整形に合わせる（分類も `HTTP <code>` で揃う）。
+            return Err(status_error("collection info", response.status().as_u16()));
+        }
+        let body: Value = response
+            .json()
+            .map_err(|_| "Qdrant 応答の JSON 解析に失敗しました".to_string())?;
+        let vectors = &body["result"]["config"]["params"]["vectors"];
+        let size = vectors
+            .get("size")
+            .and_then(Value::as_u64)
+            .or_else(|| {
+                // 名前付きベクトルは最初の 1 つを使う。
+                vectors
+                    .as_object()
+                    .and_then(|map| map.values().next())
+                    .and_then(|first| first.get("size"))
+                    .and_then(Value::as_u64)
+            })
+            .map(|size| size as usize);
+        Ok(size)
+    }
+
     /// コレクションが存在するか（200 系 → true、404 → false）。
     pub fn collection_exists(&self) -> Result<bool, String> {
         let response = self

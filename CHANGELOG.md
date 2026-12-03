@@ -97,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- 既存コレクションの次元が `RAG_VECTOR_SIZE` と違う場合、埋め込みを始める前にエラーにする（`--dry-run` でも検出）
+
 - stdin op モードの入力欠損（`missing …`）を `validation` に分類（従来 `unknown`）
 
 - `evaluate --baseline` に評価成果物以外を渡すと回帰ゲートが黙って無効化されていたのを、評価前のエラーにした
