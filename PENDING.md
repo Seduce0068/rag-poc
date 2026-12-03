@@ -1222,3 +1222,23 @@ Qdrant 停止            -> connection | retryable=true（従来どおり）
 `connection` / `auth` / `timeout` の分類は変わらないことを実測で確認している。
 
 docs の表にも `validation` の行を追加。テスト 2 件の期待値（`unknown` → `validation`）を更新した。
+
+### 自分で追加した `warn` ステータスが docs に反映されていなかった（サイクル 60）
+
+サイクル 48 で `doctor` に `warn` ステータスを導入したが、reference の説明は
+「`status` は `ok` / `error` / `skip`」のままだった。実装と docs の突き合わせで発覚した
+**自分の変更による drift**。
+
+```diff
+- `status` は `ok` / `error` / `skip`。1 つでも `error` があれば終了コード 1 を返す。
++ `status` は `ok` / `warn` / `error` / `skip`。`warn` は「失敗ではないが知っておくべき状態」
++ （例: 点数が keyword の走査上限を超えている）で、**終了コードには影響しない**。
++ 1 つでも `error` があれば終了コード 1 を返す。
+```
+
+あわせて doctor の検査名（`config` / `corpus` / `qdrant` / `collection` / `collections` /
+`embedding` / `cloud` / `checkpoint` / `qrels` / `qrels_sources`）をコードの `make_check` 呼び出しから
+抽出し、docs の表と突き合わせた。**差分 0 件**。
+
+分類パターン（`gate::classify_error_message`）の全 30 パターンがコード中の文字列リテラルと
+一致することも確認した（サイクル 59 の `validation` のような死んだ分岐が他に無いことの確認）。

@@ -273,7 +273,9 @@ JSON を標準出力へ返す。`--qrels PATH` を渡すと qrels の検証も�
 | `qrels` | `--qrels` 指定時のみ。スキーマ（`simple_queries` / `heldout_queries`）と各クエリの型を検証。両方が空なら error |
 | `qrels_sources` | `--qrels` 指定時のみ。`relevant_sources` がコーパスに実在するか（先頭 5 件まで表示） |
 
-`status` は `ok` / `error` / `skip`。1 つでも `error` があれば終了コード 1 を返す。
+`status` は `ok` / `warn` / `error` / `skip`。`warn` は「失敗ではないが知っておくべき状態」
+（例: 点数が keyword の走査上限を超えている）で、**終了コードには影響しない**。
+1 つでも `error` があれば終了コード 1 を返す。
 `suggestion` には次に何をすれば直るかだけを書き、秘密値・URL 全体・レスポンス本文は含めない。
 
 ## 安全性

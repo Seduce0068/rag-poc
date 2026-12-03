@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `doctor` の `status` 説明に `warn` が抜けていたのを修正（実装はサイクル 48 で追加済み）
+
 - 利用者が直せる入力エラーが `error_code: unknown` に落ちていたのを `validation`（非 retryable）に分類するよう修正（判定パターンが実際のメッセージと一致していなかった）
 
 - README シナリオ 2 のコピペ例 `export OPENCODE_GO_API_KEY=<SET_ME>` がシェルのリダイレクト記号として壊れていたのを引用つきの例に修正
