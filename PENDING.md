@@ -2941,3 +2941,21 @@ CLI テスト `multi_mode_csv_has_single_header` を追加し、docs にも「�
 
 なお `query セキュリティ --mode keyword` が 0 件になるのは、コーパス（`~/knowledge`）に
 その語が含まれていないためで、不具合ではない（dense は類似検索なので 0 件にならない）。
+
+### 形式 × モードのマトリクス検証（サイクル 143）
+
+CSV ヘッダー重複（前ラウンド）と同種の欠陥が他に無いか、機械的に総当たりした。
+
+**query**: 4 つのモード構成（単一 / `keyword,dense` / `keyword,hybrid,hybrid-rerank`）✕
+6 形式 = 24 通り。
+
+- `json`: `modes` 配列の件数がモード数と一致
+- `jsonl`: 各行が JSON として読める
+- `csv`: ヘッダーが 1 回だけ・全行列数一致
+- `tsv`: 同上
+- `markdown` / `text`: 異常終了しない
+
+**他コマンド**: `evaluate` / `compare` / `stats` / `config` / `doctor` ✕ 5 形式 = 25 通り。
+未対応形式はエラーで良いが、`panic` しないこと・`json` は必ず parse できることを確認。
+
+結果: **49 通りすべて問題なし**。前ラウンドの修正が効いており、同種の重複は他に無かった。

@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] query の 4 モード構成 × 6 形式（24 通り）と他 5 コマンド × 5 形式（25 通り）を機械検証し、全 49 通りで問題なしを確認
+
 - [x] 複数モードの csv/tsv でヘッダー行がモード数だけ重複していたのを修正（`write_hit_rows_with_header`）。Python の csv で 8 列・ヘッダー 1 行を確認しテスト追加
 
 - [x] `doctor` の `qrels_sources` エラーに照合したコーパス名を表示（evaluate は通るのに doctor が落ちる理由が分からなかった）。docs も更新

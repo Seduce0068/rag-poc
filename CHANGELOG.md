@@ -90,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 出力形式 × モードの組み合わせ 49 通りを機械検証（ヘッダー重複・列数不一致・panic なしを確認）
+
 - docs に `latency_stats` の単位（秒）とキーの意味、`usage` が `null` になる条件を明記
 
 - `docs/reference.md` に `~/references` 全体（432,139 points）の実測表を追加（投入 151 秒、keyword は打ち切りあり 0.46 秒 / 完全 7.1 秒のトレードオフ）
