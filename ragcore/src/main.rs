@@ -1497,12 +1497,56 @@ fn print_evaluate_summary(artifact: &Value) {
     let rates = compare_artifacts(artifact, artifact);
     for row in rates {
         let mode = row["mode"].as_str().unwrap_or("-");
+        // 平均だけ出すと「どのクエリが外れたか」が分からないので、失敗例を数件添える。
+        let (misses, total) = evaluate_misses(artifact, mode);
+        let suffix = if misses.is_empty() {
+            String::new()
+        } else {
+            let names: Vec<&str> = misses.iter().take(3).map(String::as_str).collect();
+            format!("  (miss {}/{total}: {})", misses.len(), names.join(", "))
+        };
         println!(
-            "{mode}: recall {}, nDCG@10 {}",
+            "{mode}: recall {}, nDCG@10 {}{suffix}",
             fmt_rate(row["left_recall"].as_f64()),
             fmt_rate(row["left_ndcg"].as_f64()),
         );
     }
+}
+
+/// 指定モードで「正解を取れなかった」クエリ名を返す（simple は recall、heldout は recall@10）。
+///
+/// 平均値だけでは改善対象が分からないため、要約行に失敗例を添えるのに使う。
+fn evaluate_misses(artifact: &Value, mode: &str) -> (Vec<String>, usize) {
+    let mut misses = Vec::new();
+    let mut total = 0usize;
+    for row in artifact["results"].as_array().into_iter().flatten() {
+        if row["mode"].as_str() != Some(mode) {
+            continue;
+        }
+        total += 1;
+        if row["recall"].as_bool() == Some(false) {
+            if let Some(query) = row["query"].as_str() {
+                misses.push(query.to_string());
+            }
+        }
+    }
+    for row in artifact["heldout"]["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if row["mode"].as_str() != Some(mode) {
+            continue;
+        }
+        total += 1;
+        let hit = row["recall_at"]["10"].as_bool().unwrap_or(false);
+        if !hit {
+            if let Some(query) = row["query"].as_str() {
+                misses.push(query.to_string());
+            }
+        }
+    }
+    (misses, total)
 }
 
 fn run_cli(cli: Cli) -> Result<(), String> {
@@ -2341,6 +2385,26 @@ mod init_tests {
     };
 
     /// 条件の違う成果物は「比較してよいか」の判定で弾ける。
+    /// 失敗クエリの抽出は simple（recall bool）と heldout（recall_at["10"]）の両方を見る。
+    #[test]
+    fn evaluate_misses_lists_failed_queries() {
+        let artifact = json!({
+            "results": [
+                {"query": "ok", "mode": "keyword", "recall": true},
+                {"query": "bad", "mode": "keyword", "recall": false},
+                {"query": "other-mode", "mode": "dense", "recall": false}
+            ],
+            "heldout": {"results": [
+                {"query": "h-ok", "mode": "keyword", "recall_at": {"10": true}},
+                {"query": "h-bad", "mode": "keyword", "recall_at": {"10": false}}
+            ]}
+        });
+        let (misses, total) = super::evaluate_misses(&artifact, "keyword");
+        // simple 2 件（ok / bad）+ heldout 2 件（h-ok / h-bad）。dense 行は数えない。
+        assert_eq!(total, 4, "keyword の行だけ数える");
+        assert_eq!(misses, vec!["bad".to_string(), "h-bad".to_string()]);
+    }
+
     #[test]
     fn incomparable_artifacts_report_reasons() {
         let left = json!({"qrels_label": "a.json", "collection": "c1", "corpus_sha256": "x"});

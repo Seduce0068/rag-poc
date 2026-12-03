@@ -1466,3 +1466,20 @@ verify-all: ok
 **exit 101** で停止する（後続のステップは実行されない）。復元後は `verify-all: ok`。
 
 `SKIP_E2E=1` で Qdrant の無い環境でも使える。CI の 4 ジョブと同じ内容をカバーする。
+
+### `evaluate` の要約が「平均だけ」で改善対象が分からなかった（サイクル 70）
+
+```console
+# 修正前: 平均しか出ないので、どのクエリが外れたのか分からない
+keyword: recall 0.333, nDCG@10 -
+
+# 修正後: 失敗したクエリを最大 3 件添える
+keyword: recall 0.333, nDCG@10 -  (miss 2/3: tokio, セキュリティ)
+```
+
+- 判定は simple が `recall`（bool）、heldout が `recall_at["10"]`
+- 分母は「そのモードの行数」（simple + heldout）
+- 失敗が無ければ従来どおり何も足さない
+
+単体テスト `evaluate_misses_lists_failed_queries` で、モード絞り込みと simple/heldout の
+両方を見ることを固定（最初は分母を 3 と書いて 4 が正しいと分かり、テストが誤りを捕まえた）。

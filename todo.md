@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `evaluate` の要約に失敗クエリ（最大 3 件・simple と heldout の両方）を追加。平均だけでは改善対象が分からない問題を解消し、単体テストで固定
+
 - [x] 検証を `scripts/verify-all.sh` に集約（fmt / build / test / clippy / rustdoc / markdownlint / shellcheck / ci-smoke / docs drift / e2e / secrets）。`pipefail` で失敗を見落とさないことを、テストを壊して exit 101 で止まることで確認
 
 - [x] `doctor --output` を追加（他コマンドと同じ上書き警告 + 原子的置換）。CI ログで gates/e2e-qdrant/msrv の全チェックが実際に走っていることも確認
