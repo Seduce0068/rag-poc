@@ -250,11 +250,11 @@ enum Command {
 pub fn preset_env(preset: &str) -> Result<String, String> {
     let body = match preset {
         "local" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nLLAMA_SERVER_URL=http://127.0.0.1:8090\nEMBED_MODEL=qwen2.5:3b\nCHAT_MODEL=qwen2.5:3b\nRAG_VECTOR_SIZE=2048\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\n",
-        "gemini" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=gemini\nRAG_CLOUD_EMBED_MODEL=gemini-embedding-2\nRAG_CLOUD_EMBED_DIMENSION=3072\nRAG_VECTOR_SIZE=3072\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com\nOPENCODE_API_KEY=<SET_ME>\n",
-        "nvidia" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=nvidia\nRAG_CLOUD_EMBED_MODEL=nvidia/nemotron-3.5-embed-1b\nRAG_CLOUD_EMBED_DIMENSION=2048\nRAG_VECTOR_SIZE=2048\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=integrate.api.nvidia.com\nOPENCODE_API_KEY=<SET_ME>\n",
+        "gemini" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=gemini\nRAG_CLOUD_EMBED_MODEL=gemini-embedding-2\nRAG_CLOUD_EMBED_DIMENSION=3072\nRAG_VECTOR_SIZE=3072\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=generativelanguage.googleapis.com\nOPENCODE_API_KEY=\"<SET_ME>\"\n",
+        "nvidia" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=nvidia\nRAG_CLOUD_EMBED_MODEL=nvidia/nemotron-3.5-embed-1b\nRAG_CLOUD_EMBED_DIMENSION=2048\nRAG_VECTOR_SIZE=2048\nCHUNK_SIZE=800\nCHUNK_OVERLAP=100\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=integrate.api.nvidia.com\nOPENCODE_API_KEY=\"<SET_ME>\"\n",
         // OpenCode Go は埋め込みを提供しないため、埋め込みは別プロバイダ（既定は NVIDIA NIM）に置く。
         // 埋め込み側の次元に合わせて RAG_VECTOR_SIZE を揃えないと設定検証で止まる。
-        "opencode-go" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=opencode-go\nRAG_CLOUD_MODEL=deepseek-v4.1-flash\n# 埋め込みは OpenCode Go では提供されない。例: NVIDIA NIM の無料枠を使う\nRAG_CLOUD_EMBED_MODEL=nvidia/nemotron-3.5-embed-1b\nRAG_CLOUD_EMBED_DIMENSION=2048\nRAG_VECTOR_SIZE=2048\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=opencode.ai,integrate.api.nvidia.com\nOPENCODE_GO_API_KEY=<SET_ME>\nOPENCODE_API_KEY=<SET_ME>\n",
+        "opencode-go" => "RAG_CORPUS_DIR=corpus-subset\nQDRANT_URL=http://127.0.0.1:6333\nRAG_CLOUD_ENABLED=1\nRAG_CLOUD_CHAT_ENABLED=1\nRAG_PRESET=opencode-go\nRAG_CLOUD_MODEL=deepseek-v4.1-flash\n# 埋め込みは OpenCode Go では提供されない。例: NVIDIA NIM の無料枠を使う\nRAG_CLOUD_EMBED_MODEL=nvidia/nemotron-3.5-embed-1b\nRAG_CLOUD_EMBED_DIMENSION=2048\nRAG_VECTOR_SIZE=2048\nRAG_ALLOW_REMOTE_ENDPOINTS=1\nRAG_ALLOWED_ENDPOINT_HOSTS=opencode.ai,integrate.api.nvidia.com\nOPENCODE_GO_API_KEY=\"<SET_ME>\"\nOPENCODE_API_KEY=\"<SET_ME>\"\n",
         _ => return Err("unknown preset for init: use local | gemini | nvidia | opencode-go".to_string()),
     };
     Ok(body.to_string())
@@ -2333,6 +2333,28 @@ mod init_tests {
         // 同じ成果物なら空。片方に情報が無い場合も黙る（古い成果物を咎めない）。
         assert!(incomparable_reasons(&left, &left).is_empty());
         assert!(incomparable_reasons(&left, &json!({})).is_empty());
+    }
+
+    /// 生成した .env は `source` できる形でなければならない。
+    /// プレースホルダ `<SET_ME>` を引用しないと shell がリダイレクト記号として扱い、構文エラーになる。
+    #[test]
+    fn presets_write_sourceable_env() {
+        for preset in ["local", "gemini", "nvidia", "opencode-go"] {
+            let body = preset_env(preset).expect("preset");
+            for line in body.lines() {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                let (_, value) = line.split_once('=').unwrap_or_else(|| {
+                    panic!("{preset}: line without '=': {line}");
+                });
+                // 引用なしの `<...>` や空白入りは shell で壊れる。
+                if value.starts_with('<') || value.contains(' ') {
+                    panic!("{preset}: value must be quoted for shell: {line}");
+                }
+            }
+        }
     }
 
     #[test]

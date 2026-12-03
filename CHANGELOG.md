@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `init` が生成する `.env` の `<SET_ME>` がシェルのリダイレクト記号として解釈され、`source` できない（後続の設定が欠落する）問題
+- プレースホルダのまま設定検証を通過していたのを、`still the placeholder <SET_ME>` で止めるように修正
+
 - `evaluate --baseline` が条件の違う成果物（別 qrels / 別コレクション）を無警告で比較していた問題
 
 - `compare` が別 qrels / 別コレクションの成果物を無警告で比較し、誤った regression を報告していた問題

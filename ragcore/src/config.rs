@@ -728,12 +728,40 @@ impl Config {
                 "{name} is required because RAG_CLOUD_ENABLED=1; set the key, or unset RAG_CLOUD_ENABLED to stay local-only"
             ));
         }
+        // `init` が書くプレースホルダのまま実行されると、後段で 401 になって原因が分かりにくい。
+        if let Some(key) = self.cloud.api_key.as_deref() {
+            if key.trim() == "<SET_ME>" {
+                let name = self.cloud.api_key_name.unwrap_or("OPENCODE_GO_API_KEY");
+                return Err(format!(
+                    "{name} is still the placeholder <SET_ME>; replace it with your real API key (init の案内どおりに編集してください)"
+                ));
+            }
+        }
         Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    /// `init` のプレースホルダが残っていたら、認証エラーではなく設定エラーとして弾く。
+    #[test]
+    fn placeholder_api_key_is_rejected() {
+        let mut config = base();
+        config.cloud.enabled = true;
+        config.cloud.base_url = "https://opencode.ai/inference/go/openai/v1".to_string();
+        config.cloud.embed_model = "text-embedding-3-small".to_string();
+        // 次元一致の検査を先に通す（プレースホルダ判定まで到達させるため）。
+        config.cloud.embed_dimension = Some(config.vector_size);
+        config.cloud.api_key = Some("<SET_ME>".to_string());
+        config.cloud.api_key_name = Some("OPENCODE_API_KEY");
+        // リモート接続の許可はこの検証より先に要求されるため、ここでも有効にする。
+        config.allow_remote_endpoints = true;
+        config.allowed_endpoint_hosts = vec!["opencode.ai".to_string()];
+        let err = config.validate().expect_err("placeholder must be rejected");
+        assert!(err.contains("still the placeholder"), "err: {err}");
+        assert!(err.contains("OPENCODE_API_KEY"), "err: {err}");
+    }
 
     #[test]
     fn cloud_endpoint_rejects_non_default_port_for_bare_allowed_host() {

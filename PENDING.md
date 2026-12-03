@@ -1061,3 +1061,28 @@ keyword: recall 0.000, nDCG@10 -
 | 同じ qrels・別 collection | `collection (knowledge_probe vs x)` |
 
 CLI テスト `evaluate_baseline_warns_when_conditions_differ` を追加（Qdrant 非依存の範囲で検証）。
+
+### `init` が生成する .env が `source` できなかった（サイクル 53）
+
+4 プリセット全部で `init` → `source` → `config` を通したところ、**cloud 系 3 プリセットで
+構文エラー**になっていた。
+
+```console
+$ ragcore init --preset gemini --output env.env
+$ set -a; source env.env; set +a
+env.env: line 13: syntax error near unexpected token `newline'
+env.env: line 13: `OPENCODE_API_KEY=<SET_ME>'
+```
+
+`<` `>` はシェルのリダイレクト記号なので、引用なしでは代入として解釈されない。しかも
+syntax error 以降の行が読まれないため、後続の設定が丸ごと欠落する。`init` 自身が
+`next: set -a; source {output}; set +a` と案内しているので、**案内どおりに実行すると壊れる**状態だった。
+
+| 問題 | 対応 |
+| --- | --- |
+| `=<SET_ME>` が shell のリダイレクトになる | `="<SET_ME>"` と引用して書き出す |
+| プレースホルダのまま設定検証を通過し、後段で 401 になる | `validate` で `<SET_ME>` を検出し `… is still the placeholder <SET_ME>; replace it with your real API key` で止める |
+
+回帰テスト 2 件を追加（`presets_write_sourceable_env` は全プリセットの値を機械的に検査し、
+`placeholder_api_key_is_rejected` は検証の文言まで固定）。4 プリセットすべてで
+`source` が成功し、プレースホルダのままなら設定エラーで止まることを実測。

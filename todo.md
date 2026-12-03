@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] 4 プリセットで `init` → `source` → `config` を通し、cloud 系 3 プリセットが **source 不能**（`<SET_ME>` がリダイレクト扱い）だったのを引用で修正。プレースホルダのままなら設定検証で明示エラー。回帰テスト 2 件
+
 - [x] `compare` と同じ条件不一致の判定を `evaluate --baseline` にも適用。3 通り（一致/別 qrels/別コレクション）を実測し、CLI テストを追加
 
 - [x] `compare` が条件の違う成果物（別 qrels / 別コレクション / 別コーパス）を無警告で比較し誤った regression を出していたのを修正。`incomparable_reasons` で判定し stderr 警告、単体テストを追加
