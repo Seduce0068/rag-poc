@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `init --preset local` が存在しない `<SET_ME>` プレースホルダを探すよう案内していたのを、プリセットに合わせた文言に修正
+
 - `init` が生成する `.env` の `<SET_ME>` がシェルのリダイレクト記号として解釈され、`source` できない（後続の設定が欠落する）問題
 - プレースホルダのまま設定検証を通過していたのを、`still the placeholder <SET_ME>` で止めるように修正
 

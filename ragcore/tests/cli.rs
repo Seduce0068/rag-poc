@@ -652,6 +652,44 @@ fn truncated_scan_warns_on_stderr() {
     );
 }
 
+/// local プリセットはキー不要なので、存在しない `<SET_ME>` を探させない。
+#[test]
+fn init_message_matches_preset_needs() {
+    let dir = temp_dir("init-message");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let local = dir.join("local.env");
+    let output = Command::new(bin())
+        .args([
+            "init",
+            "--preset",
+            "local",
+            "--output",
+            &local.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("<SET_ME>"), "local: {stdout}");
+    assert!(stdout.contains("no API key required"), "local: {stdout}");
+
+    let cloud = dir.join("cloud.env");
+    let output = Command::new(bin())
+        .args([
+            "init",
+            "--preset",
+            "gemini",
+            "--output",
+            &cloud.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<SET_ME>"), "gemini: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn config_json_reports_effective_settings_without_secrets() {
     // config は「実際に効いている値」を見せる場所なので、キーの存在だけでなく

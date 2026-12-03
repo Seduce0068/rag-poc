@@ -1086,3 +1086,21 @@ syntax error 以降の行が読まれないため、後続の設定が丸ごと�
 回帰テスト 2 件を追加（`presets_write_sourceable_env` は全プリセットの値を機械的に検査し、
 `placeholder_api_key_is_rejected` は検証の文言まで固定）。4 プリセットすべてで
 `source` が成功し、プレースホルダのままなら設定エラーで止まることを実測。
+
+### `init --preset local` が存在しないプレースホルダを探させていた（サイクル 54）
+
+`init` の案内文が全プリセット共通で `replace <SET_ME> with your API key` だったが、`local`
+プリセットにキーは無い（`.env` に `<SET_ME>` は 1 つも入らない）。新規利用者が README の
+手順どおり `grep -n '<SET_ME>' .env` を実行すると何も見つからず、「設定が足りないのでは」と迷う。
+
+```console
+# 修正前
+$ ragcore init --preset local --output .env
+wrote .env for preset local; replace <SET_ME> with your API key
+
+# 修正後
+wrote .env for preset local (no API key required)
+```
+
+クラウド系（gemini / nvidia / opencode-go）は従来どおり `replace <SET_ME> …` を出す。
+CLI テスト `init_message_matches_preset_needs` で両方向を固定した。

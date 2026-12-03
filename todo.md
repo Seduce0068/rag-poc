@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] README のクイックスタートを新規利用者として逐語実行。`init --preset local` が存在しない `<SET_ME>` を探させていたのを修正し、CLI テストで両方向（local は出さない／クラウドは出す）を固定
+
 - [x] 4 プリセットで `init` → `source` → `config` を通し、cloud 系 3 プリセットが **source 不能**（`<SET_ME>` がリダイレクト扱い）だったのを引用で修正。プレースホルダのままなら設定検証で明示エラー。回帰テスト 2 件
 
 - [x] `compare` と同じ条件不一致の判定を `evaluate --baseline` にも適用。3 通り（一致/別 qrels/別コレクション）を実測し、CLI テストを追加

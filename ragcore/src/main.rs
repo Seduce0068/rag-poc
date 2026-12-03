@@ -549,7 +549,12 @@ fn run_init(preset: &str, output: &str, force: bool) -> Result<(), String> {
         ));
     }
     write_file_atomic(output, &body)?;
-    println!("wrote {output} for preset {preset}; replace <SET_ME> with your API key");
+    if body.contains("<SET_ME>") {
+        println!("wrote {output} for preset {preset}; replace <SET_ME> with your API key");
+    } else {
+        // local プリセットのようにキー不要な場合は、存在しないプレースホルダを探させない。
+        println!("wrote {output} for preset {preset} (no API key required)");
+    }
     // 生成物は自動で読み込まれないため、次の 2 手を必ず案内する。
     println!("next: set -a; source {output}; set +a   # load the env into this shell");
     println!("then: ragcore doctor --format text       # fix any [error] before ingest");
