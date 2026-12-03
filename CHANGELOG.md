@@ -114,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `bench-scale.sh` / `verify-all.sh` / `e2e-local.sh` が `--help` を適切に扱うようにした（bench はコーパス名として誤解釈していた）
+
 - 設定不足（`requires RAG_…`）のエラーを `validation` に分類（従来 `unknown`）
 
 - `query --format markdown` でファイル名にバッククォートが含まれるとコードスパンが壊れていたのを修正（`md_code()`）

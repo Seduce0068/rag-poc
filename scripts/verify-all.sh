@@ -9,6 +9,19 @@
 #   SKIP_E2E=1 bash scripts/verify-all.sh   # Qdrant が無い環境向け
 set -euo pipefail
 
+case "${1:-}" in
+  -h | --help)
+    cat <<'USAGE'
+使い方: bash scripts/verify-all.sh
+
+fmt / build / test / clippy / rustdoc / markdownlint / shellcheck / ci-smoke /
+docs drift / e2e / secrets を順に実行し、1 つでも失敗したら止まる。
+オプションは無い（環境変数 SKIP_E2E=1 で e2e を飛ばせる）。
+USAGE
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 cd "$REPO_ROOT" || exit 1
 

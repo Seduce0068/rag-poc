@@ -22,6 +22,19 @@ for arg in "$@"; do
   case "$arg" in
     --keep) KEEP=1 ;;
     --cleanup) CLEANUP_ONLY=1 ;;
+    -h | --help)
+      cat <<'USAGE'
+使い方: bash scripts/e2e-local.sh [--keep] [--cleanup]
+
+  --keep     一時コレクションを残す（調査用）
+  --cleanup  過去の実行で残った一時コレクションを削除する
+  --help     この説明を出す
+
+Qdrant（QDRANT_URL、既定 http://127.0.0.1:6333）とスタブ埋め込みサーバが必要。
+SKIP_E2E=1 を付けると verify-all.sh からは実行されない。
+USAGE
+      exit 0
+      ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done

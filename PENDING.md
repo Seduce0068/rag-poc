@@ -2817,3 +2817,19 @@ RAG_CLOUD_EMBED_DIMENSION` が返る。**env を 1 つ足せば直る**のに `u
 
 あわせて確認したこと: `--repeat` は指標を変えず（1 回でも 3 回でも recall 1.0）、標本数だけ増える。
 成果物のトップレベル 22 キーは docs の列挙と完全一致（差分ゼロ）。
+
+### `--help` が「引数」として扱われるスクリプトがあった（サイクル 136）
+
+`bash scripts/bench-scale.sh --help` を実行すると、`--help` を**コーパス名として解釈**し、
+`can not open corpus --help` 相当の失敗まで走っていた（dry-run なので実害は小さいが、
+使い方を知りたいときに使い方が出ないのは明確な欠陥）。
+
+対応:
+
+- `bench-scale.sh`: `-h` / `--help` で使い方（環境変数の説明込み）を表示。コーパスが
+  ディレクトリでなければ明示エラー
+- `verify-all.sh`: `--help` は**全 11 段を実行してしまう**状態だったので、使い方を表示して即終了
+- `e2e-local.sh`: `--keep` / `--cleanup` は既にあったが `--help` が unknown argument 扱いだった
+
+いずれも `bash -n` と shellcheck で確認。CI の shellcheck は `scripts/*.sh` 全体を見るため、
+追加した heredoc（`cat <<'USAGE'`）も検査対象になる。
