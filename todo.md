@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `doctor --qrels` が heldout の `relevant_sources` 欠落を素通ししていたのを warn で検出（`heldout_without_relevant_sources()` 追加）。heldout 評価の正常系も実測
+
 - [x] `diff-behavior.sh` を実測（一致で exit 0、差分で `[DIFF]` + exit 1）。偽バイナリで検出力も確認
 
 - [x] `--help` を扱わないスクリプトを修正（bench-scale は引数として誤解釈、verify-all は全 11 段実行、e2e-local は unknown argument）。コーパス存在チェックも追加

@@ -305,12 +305,34 @@ pub fn run_with_qrels_to(
     if let Some(path) = qrels {
         checks.push(
             match ragcore::evaluate::validate_qrels_file(std::path::Path::new(path)) {
-                Ok(()) => make_check(
-                    "qrels",
-                    STATUS_OK,
-                    "qrels file is valid",
-                    "No action needed.",
-                ),
+                Ok(()) => {
+                    // 形式は正しくても、heldout に `relevant_sources` が無いと nDCG は必ず 0 になる。
+                    // 評価を回す前に知らせる（evaluate 側は警告するが、doctor は素通ししていた）。
+                    match ragcore::evaluate::heldout_without_relevant_sources(std::path::Path::new(
+                        path,
+                    )) {
+                        Ok(count) if count > 0 => make_check(
+                            "qrels",
+                            STATUS_WARN,
+                            if count == 1 {
+                                "qrels file is valid, but 1 heldout entry has no relevant_sources \
+(ndcg will be 0)".to_string()
+                            } else {
+                                format!(
+                                    "qrels file is valid, but {count} heldout entries have no \
+relevant_sources (ndcg will be 0)"
+                                )
+                            },
+                            "Fill relevant_sources for heldout queries (simple queries use expected).",
+                        ),
+                        _ => make_check(
+                            "qrels",
+                            STATUS_OK,
+                            "qrels file is valid",
+                            "No action needed.",
+                        ),
+                    }
+                }
                 Err(error) => make_check("qrels", STATUS_ERROR, error, "Fix the qrels file."),
             },
         );

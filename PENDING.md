@@ -2848,3 +2848,22 @@ RAG_CLOUD_EMBED_DIMENSION` が返る。**env を 1 つ足せば直る**のに `u
 `bench-scale.sh` / `verify-all.sh` / `e2e-local.sh` の `--help` 未対応は前ラウンドで直した。
 残る未実行スクリプトは `verify-oracles.sh`（`e2e-local.sh` の最後で毎回走る）のみで、
 これは e2e 経由で検証済み。
+
+### `doctor --qrels` が heldout の `relevant_sources` 欠落を素通ししていた（サイクル 138）
+
+qrels の heldout は `relevant_sources` を見る（simple は `expected`）。誤って heldout に
+`expected` を書くと、`evaluate` は警告を出して nDCG 0 で評価するが、**`doctor --qrels` は
+`[ok] qrels file is valid` と言い切っていた**。事前チェックで「健全」と太鼓判を押されるのが一番悪い。
+
+```console
+修正後:
+[warn] qrels: qrels file is valid, but 1 heldout entry has no relevant_sources (ndcg will be 0)
+```
+
+- `evaluate::heldout_without_relevant_sources()` を追加（純粋関数）
+- `doctor` の `qrels` 検査を `ok` / `warn` / `error` の 3 状態に
+- CLI テスト `doctor_warns_when_heldout_has_no_relevant_sources` を追加
+- docs の検査表も更新
+
+なお heldout を正しく埋めれば `heldout_recall_rates` / `heldout_ndcg_rates` が入ることは実測済み
+（`relevant_sources` 指定で recall 1.0 / nDCG 0.631）。

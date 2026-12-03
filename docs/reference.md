@@ -305,7 +305,7 @@ JSON（`{"checks": [{"name", "status", "message", "suggestion"}]}`）を標準�
 | `embedding` | 埋め込み接続先（local は `LLAMA_SERVER_URL/v1/models`、cloud は `RAG_CLOUD_BASE_URL/models`）へ 1 回だけ問い合わせる |
 | `cloud` | クラウド有効時のみ、埋め込み次元と `RAG_VECTOR_SIZE` の一致 |
 | `checkpoint` | `RAG_INGEST_CHECKPOINT` 有効時、既定パスの checkpoint が読めるか（キー数も表示）。壊れていると全量再取り込みになるため error |
-| `qrels` | `--qrels` 指定時のみ。スキーマ（`simple_queries` / `heldout_queries`）と各クエリの型を検証。両方が空なら error |
+| `qrels` | `--qrels` 指定時のみ。スキーマ（`simple_queries` / `heldout_queries`）と各クエリの型を検証。両方が空なら error。heldout に `relevant_sources` が無い行があれば warn（nDCG が必ず 0 になるため） |
 | `qrels_sources` | `--qrels` 指定時のみ。`relevant_sources` がコーパスに実在するか（先頭 5 件まで表示） |
 
 `status` は `ok` / `warn` / `error` / `skip`。`warn` は「失敗ではないが知っておくべき状態」

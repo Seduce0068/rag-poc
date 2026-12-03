@@ -1011,6 +1011,27 @@ pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
     validate_qrels(simple, heldout)
 }
 
+/// heldout エントリのうち `relevant_sources` が空/欠落のものを数える。
+///
+/// heldout は `relevant_sources` を見るので、`expected` を書いても評価されず nDCG は 0 になる。
+/// `evaluate` は警告するが、事前チェックの `doctor` でも気づけるようにする。
+pub fn heldout_without_relevant_sources(path: &Path) -> Result<usize, String> {
+    let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
+    let qrels: Value =
+        serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
+    let heldout = qrels["heldout_queries"]
+        .as_array()
+        .ok_or("heldout_queries must be an array")?;
+    Ok(heldout
+        .iter()
+        .filter(|entry| {
+            entry["relevant_sources"]
+                .as_array()
+                .is_none_or(|sources| sources.is_empty())
+        })
+        .count())
+}
+
 /// qrels を読み、モードごとに評価して成果物を書き出す。
 pub fn run(
     config: &Config,

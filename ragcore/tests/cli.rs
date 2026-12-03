@@ -1171,6 +1171,38 @@ fn query_requires_question_only_for_plain_search() {
 /// 空文字のメタデータフィルタは拒否する（`--source-exclude ""` は全件除外になるため）。
 /// `--input` に `hits` の無い JSON（評価成果物など）を渡したら、黙って空にせず断る。
 /// `--baseline` に評価成果物以外（query 成果物）を渡したら、黙って無視せずエラーにする。
+/// `doctor --qrels` は heldout の `relevant_sources` 欠落を warn で知らせる。
+#[test]
+fn doctor_warns_when_heldout_has_no_relevant_sources() {
+    let dir = temp_dir("doctor-heldout");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let broken = dir.join("qrels.json");
+    std::fs::write(
+        &broken,
+        r#"{"schema_version":1,
+            "simple_queries":[{"id":"s1","query":"q","expected":["a.md"]}],
+            "heldout_queries":[{"id":"h1","query":"q","expected":["a.md"]}]}"#,
+    )
+    .expect("qrels");
+    let out = bin_command()
+        .args([
+            "doctor",
+            "--qrels",
+            &broken.to_string_lossy(),
+            "--format",
+            "text",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("heldout entry has no relevant_sources"),
+        "stdout: {stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn evaluate_baseline_requires_evaluation_artifact() {
     let dir = temp_dir("baseline-shape");

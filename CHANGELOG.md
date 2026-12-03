@@ -114,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `doctor --qrels` が heldout の `relevant_sources` 欠落を見逃していたのを warn で報告するようにした（nDCG が必ず 0 になる設定ミス）
+
 - `bench-scale.sh` / `verify-all.sh` / `e2e-local.sh` が `--help` を適切に扱うようにした（bench はコーパス名として誤解釈していた）
 
 - 設定不足（`requires RAG_…`）のエラーを `validation` に分類（従来 `unknown`）
