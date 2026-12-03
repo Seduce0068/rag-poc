@@ -2543,3 +2543,15 @@ doctor: all checks ok (qdrant/collection/embedding verified against live Qdrant)
 
 検出力も確認済み: `RAG_COLLECTION=nonexistent_probe` で実行すると
 `FAIL detected: doctor collection should be ok after ingest, got error` になる。
+
+### README の環境変数表が検証対象外だった（サイクル 121）
+
+`verify-env-docs.sh` は `docs/reference.md` と実装の双方向ドリフトを見ていたが、**README の
+「主要な環境変数」表は対象外**だった。README は最初に読まれる文書なので、効かない変数が書いてあると
+そのまま設定して時間を溶かす。
+
+README の表から `RAG_*` / `QDRANT_URL` / `LLAMA_*` / `OPENCODE_*` / `CHUNK_*` を抽出し、
+実装が読む集合に含まれるか検査するようにした（23 変数を確認）。
+
+検出力も確認: README に `RAG_BOGUS_VAR` を足すと
+`verify-env-docs: README にあるが実装が読まない: RAG_BOGUS_VAR` で失敗する。

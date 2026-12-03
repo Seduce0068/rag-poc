@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `verify-env-docs.sh` が README の環境変数表も検査するようにした（実装が読まない変数の検出）
+
 - e2e で `doctor --format json` を実 Qdrant に対して実行し、`qdrant` / `collection` / `embedding` が `ok` であることを確認するステップを追加
 
 - `tests/error_messages.rs`（日本語のエラーメッセージが `Unknown` に分類されていないかをソース走査で検査）。これにより 7 件の未分類メッセージを検出し分類を追加

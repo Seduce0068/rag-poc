@@ -76,7 +76,22 @@ if alias_missing:
         file=sys.stderr,
     )
     status = 1
+# README の「主要な環境変数」表も、実装に存在する変数だけを載せているか確認する。
+readme_path = docs_path.parent.parent / "README.md"
+readme = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
+readme_vars = set(
+    re.findall(r"`(RAG_[A-Z0-9_]+|QDRANT_URL|LLAMA_[A-Z_]+|OPENCODE_[A-Z_]+|CHUNK_[A-Z]+)`", readme)
+)
+readme_unknown = sorted(readme_vars - read_vars)
+if readme_unknown:
+    print(
+        "verify-env-docs: README にあるが実装が読まない:",
+        ", ".join(readme_unknown),
+        file=sys.stderr,
+    )
+    status = 1
+
 if status == 0:
-    print(f"verify-env-docs: ok ({len(read_vars)} vars)")
+    print(f"verify-env-docs: ok ({len(read_vars)} vars, README {len(readme_vars)} vars)")
 sys.exit(status)
 PY

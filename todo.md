@@ -27,6 +27,8 @@ status: draft
 
 ## 完了
 
+- [x] `verify-env-docs.sh` に README の環境変数表の検証を追加（実装が読まない変数を検出）。検出力も確認
+
 - [x] e2e に `doctor` の実 Qdrant 検証を追加（従来は skip のまま CI を通っていた）。失敗検出も確認済み
 
 - [x] 既存コレクションの次元不一致を埋め込み前に検出（`QdrantClient::collection_vector_size()` 追加、dry-run でも検査、`--recreate` は対象外）
