@@ -11,8 +11,8 @@ use crate::embedder::{validate_dim_for, EmbedRole, Embedder};
 use crate::llama::LlamaClient;
 use crate::qdrant::QdrantClient;
 use crate::search::{
-    apply_default_layers, apply_rerank_scores, build_rerank_prompts, keyword_score,
-    normalize_rerank_style, query_terms_with_ngram, rank_hybrid, rank_keyword, source_of, text_of,
+    apply_default_layers, apply_rerank_scores, build_rerank_prompts, normalize_rerank_style,
+    query_terms_with_ngram, rank_hybrid, source_of, text_of, KeywordRanker,
 };
 use crate::{classify_error_message, ErrorKind};
 
@@ -137,20 +137,25 @@ fn keyword_points(
         &config.collection,
         config.qdrant_timeout_secs,
     );
-    let scroll = qdrant
-        .scroll_all()
-        .map_err(|message| explain_missing_collection(config, message))?;
     let terms = query_terms_with_ngram(question, config.keyword_ngram);
-    let scored: Vec<Value> = scroll
-        .points
-        .into_iter()
-        .map(|mut point| {
-            let score = keyword_score(&payload_text(&point), &terms);
-            point["score"] = json!(score);
-            point
+    // 全 point を Vec に溜めるとコーパス規模に比例してメモリを使う（432,139 point で約 1 GB）。
+    // ページ単位で評価し、上位 k 件だけを保持する。
+    let mut ranker = KeywordRanker::new(&terms, top_k);
+    let pages = crate::qdrant::scroll_page_limit()?;
+    let truncated = qdrant
+        .scroll_pages(pages, |page| {
+            for point in &page {
+                // keyword は本文だけ見る（payload から text を取る）。
+                let text = payload_text(point);
+                let mut scored = point.clone();
+                if let Some(object) = scored.as_object_mut() {
+                    object.insert("text".to_string(), json!(text));
+                }
+                ranker.push(&scored);
+            }
         })
-        .collect();
-    Ok((rank_keyword(&scored, &terms, top_k), scroll.truncated))
+        .map_err(|message| explain_missing_collection(config, message))?;
+    Ok((ranker.finish(), truncated))
 }
 
 /// 検索中の部分失敗（旧 Python の last_search_errors 相当）。

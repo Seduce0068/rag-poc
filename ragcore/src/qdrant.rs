@@ -274,6 +274,40 @@ impl QdrantClient {
         self.scroll_with_pages(with_vector, scroll_page_limit()?)
     }
 
+    /// ページごとにコールバックへ渡し、全 point をメモリに溜めない版。
+    ///
+    /// keyword 検索のように「全 point を走査するが、必要なのは上位 k 件だけ」という用途で
+    /// 使う（432,139 point の全件を Vec に持つと 1 GB 近くになる）。
+    /// 戻り値は打ち切りフラグ。
+    pub fn scroll_pages<F>(&self, pages: usize, mut on_page: F) -> Result<bool, String>
+    where
+        F: FnMut(Vec<Value>),
+    {
+        let url = format!("{}/points/scroll", self.collection_url());
+        let mut offset: Option<Value> = None;
+        let mut final_offset: Option<Value> = None;
+        for _ in 0..pages {
+            let body = scroll_body_with_vector(offset.as_ref(), false);
+            let data = self
+                .send(Method::POST, &url, Some(&body), "points scroll")?
+                .ok_or_else(points_parse_error)?;
+            let result = data.get("result").unwrap_or(&data);
+            let batch = scroll_points(result)?;
+            if batch.is_empty() {
+                // 旧 Python 契約: 空ページで即終端（offset が残っても続行しない）。
+                final_offset = None;
+                break;
+            }
+            on_page(batch);
+            final_offset = next_offset(result);
+            if final_offset.is_none() {
+                break;
+            }
+            offset = final_offset.clone();
+        }
+        Ok(scroll_truncated(&final_offset))
+    }
+
     fn scroll_with_pages(&self, with_vector: bool, pages: usize) -> Result<ScrollResult, String> {
         let url = format!("{}/points/scroll", self.collection_url());
         let mut offset: Option<Value> = None;

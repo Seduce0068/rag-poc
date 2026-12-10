@@ -168,6 +168,74 @@ pub fn source_of(point: &Value) -> String {
 
 /// スコアが正の point だけを `(-score, str(id))` でソートし `top_k` 件に截断する。
 /// 各 point に `score` / `text` / `source` を設定する（Python `search_keyword` 相当）。
+/// keyword 検索の上位 k 件を、全 point を保持せずに集めるランカー。
+///
+/// `rank_keyword` と同じ規則（スコア降順 → id 昇順、スコア 0 は捨てる）で並ぶことを
+/// 契約にし、メモリは O(k) に抑える。432,139 point を Vec に溜めると 1 GB 近くになるため、
+/// ページ単位で受け取ってここへ流し込む。
+#[derive(Debug)]
+pub struct KeywordRanker {
+    terms: Vec<String>,
+    top_k: usize,
+    /// 上位候補（常にスコア降順 → id 昇順に整列した状態を保つ）。
+    best: Vec<Value>,
+}
+
+impl KeywordRanker {
+    /// 用語と取得件数から作る。
+    pub fn new(terms: &[String], top_k: usize) -> Self {
+        Self {
+            terms: terms.to_vec(),
+            top_k,
+            best: Vec::new(),
+        }
+    }
+
+    /// 1 point を評価して、上位 k 件に入る場合だけ保持する。
+    pub fn push(&mut self, point: &Value) {
+        let text = text_of(point);
+        let score = keyword_score(&text, &self.terms);
+        if score <= 0.0 {
+            return;
+        }
+        let mut item = point.clone();
+        if let Some(object) = item.as_object_mut() {
+            object.insert("score".to_string(), json!(score));
+            object.insert("text".to_string(), json!(text));
+            object.insert("source".to_string(), json!(source_of(point)));
+        }
+        self.best.push(item);
+        // 候補が k を超えたら並べ替えて下位を落とす。k は高々 1000 なので、
+        // 「上位に入る可能性があるときだけ」の並べ替えで十分に速い。
+        if self.best.len() > self.top_k.max(1) {
+            self.sort_best();
+            self.best.truncate(self.top_k);
+        }
+    }
+
+    /// 上位 k 件を確定して返す（`rank_keyword` と同じ順序）。
+    pub fn finish(mut self) -> Vec<Value> {
+        self.sort_best();
+        self.best.truncate(self.top_k);
+        self.best
+    }
+
+    fn sort_best(&mut self) {
+        self.best.sort_by(|a, b| {
+            let score_a = a.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+            let score_b = b.get("score").and_then(Value::as_f64).unwrap_or(0.0);
+            score_b
+                .partial_cmp(&score_a)
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| display_value(a.get("id")).cmp(&display_value(b.get("id"))))
+        });
+    }
+}
+
+/// keyword 検索のランキング（全 point を一度に受け取る版）。
+///
+/// 上位 k 件だけを返し、スコア 0 の point は捨てる。並びはスコア降順 → id 昇順。
+/// 大量の point を扱うときは [`KeywordRanker`] を使う（メモリが O(k) で済む）。
 pub fn rank_keyword(points: &[Value], terms: &[String], top_k: usize) -> Vec<Value> {
     let mut scored: Vec<Value> = Vec::new();
     for point in points {
@@ -744,6 +812,32 @@ mod tests {
         assert_eq!(keyword_score("Rust is RUST and 日本語", &terms), 1.0);
         assert_eq!(keyword_score("rust 漠", &terms), 2.0);
         assert_eq!(keyword_score("", &terms), 0.0);
+    }
+
+    /// ストリーム版ランカーは一括版と同じ順序・同じ件数を返す。
+    #[test]
+    fn keyword_ranker_matches_batch_ranking() {
+        let terms = query_terms("rust");
+        let points: Vec<Value> = (0..50)
+            .map(|index| {
+                json!({
+                    "id": 1000 - index,
+                    "payload": {"text": if index % 3 == 0 { "rust rust" } else { "rust" }},
+                })
+            })
+            .collect();
+        for top_k in [1usize, 3, 10, 100] {
+            let batch = rank_keyword(&points, &terms, top_k);
+            let mut ranker = KeywordRanker::new(&terms, top_k);
+            for point in &points {
+                ranker.push(point);
+            }
+            let streamed = ranker.finish();
+            let ids = |items: &[Value]| -> Vec<Value> {
+                items.iter().map(|item| item["id"].clone()).collect()
+            };
+            assert_eq!(ids(&batch), ids(&streamed), "top_k={top_k}");
+        }
     }
 
     #[test]
