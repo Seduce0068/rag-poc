@@ -24,7 +24,7 @@
 ## 3. 権限（最小化済み）
 
 - **sudo**: 任意コマンド不可。許可は `dsh-root-helper`（固定操作）と `snap`/`apt`/`apt-get`（自動更新）のみ。
-- **dockerグループ**: `koppe` から解除。ゲートは **rootのシステムunit** で起動。
+- **dockerグループ**: `<user>` から解除。ゲートは **rootのシステムunit** で起動。
   - 実測: dockerグループメンバー空、GID129を持つプロセス **0**。
 - opencode: **127.0.0.1:49374** のみ。tailnet遮断ルールは多層防御として残置。
 
@@ -81,7 +81,7 @@
 - 毎週月曜09:00のタイマー（`dsh-github-inventory.timer`）で自動更新。
 - 出力: `docs/github-inventory-latest.md`（読み取り専用・トークンは表示しない）。
 - 報告例: 未コミット6件 / 未push 0件 / 未clone 0件（クローン済み）。
-- 未cloneだった5件＋追加判明5件を `/home/<user>/repos/onoderakeita/` にクローン済み（計10件）。
+- 未cloneだった5件＋追加判明5件を `/home/<user>/repos/<user>/` にクローン済み（計10件）。
 - PATをAll repositoriesへ更新し、23リポジトリがAPI/MCPから可視。
 - リモートなしだった workspace / knowledge もprivateリポジトリ化してpush済み。
 - 初回棚卸しの結果、jarvisをコミット＋rebase＋push、作業用/-をローカルコミット。
