@@ -716,7 +716,7 @@ pub fn run_checks() -> Vec<Check> {
                                 "embedding",
                                 STATUS_ERROR,
                                 format!("embedding endpoint returned HTTP {status}"),
-                                "Start the embedding server or fix the endpoint configuration.",
+                                embedding_failure_hint(config.cloud.enabled, Some(status)),
                             ));
                         }
                         Err(_) => checks.push(make_check(
@@ -1081,6 +1081,16 @@ mod tests {
             Some("https://example.invalid/v1/models".to_string())
         );
         assert_eq!(resolve_embedding_check_url(false, "x", ""), None);
+    }
+
+    #[test]
+    fn embedding_failure_hint_distinguishes_cloud_http_statuses() {
+        assert!(embedding_failure_hint(true, Some(401)).contains("API key"));
+        assert!(embedding_failure_hint(true, Some(403)).contains("API key"));
+        assert!(embedding_failure_hint(true, Some(404)).contains("RAG_CLOUD_BASE_URL"));
+        assert!(embedding_failure_hint(true, Some(500)).contains("cloud endpoint"));
+        assert!(embedding_failure_hint(true, None).contains("unreachable"));
+        assert!(embedding_failure_hint(false, Some(500)).contains("llama-server"));
     }
 
     #[test]
