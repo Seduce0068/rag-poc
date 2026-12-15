@@ -386,7 +386,7 @@ fn promote_staging(context: PromoteContext<'_>) -> Result<(), String> {
         &config.qdrant_endpoint()?,
         &staging_name,
         config.qdrant_timeout_secs,
-    );
+    )?;
 
     // 前回失敗の残骸を消してから作り直す（元コレクションには触れない）。
     staging
@@ -1516,7 +1516,7 @@ fn run_with_summary_inner(
         &config.qdrant_endpoint()?,
         &config.collection,
         config.qdrant_timeout_secs,
-    );
+    )?;
 
     // 既存コレクションの次元が設定と違うまま埋め込みを始めると、1 バッチ分を無駄にした
     // うえで失敗する（dry-run でも同じ検査をして、走らせる前に知らせる）。

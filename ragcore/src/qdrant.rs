@@ -78,18 +78,22 @@ pub struct QdrantClient {
 
 impl QdrantClient {
     /// 共有のブロッキング HTTP クライアントをタイムアウト付きで生成する。
-    pub fn new(endpoint: &ValidatedEndpoint, collection: &str, timeout_secs: f64) -> Self {
+    pub fn new(
+        endpoint: &ValidatedEndpoint,
+        collection: &str,
+        timeout_secs: f64,
+    ) -> Result<Self, String> {
         let client = reqwest::blocking::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(request_timeout(timeout_secs))
             .build()
-            .expect("Qdrant HTTP client must be buildable");
-        Self {
+            .map_err(|_| "Qdrant HTTP クライアントの初期化に失敗しました".to_string())?;
+        Ok(Self {
             base_url: endpoint.url().to_string(),
             collection: collection.to_string(),
             timeout_secs,
             client,
-        }
+        })
     }
 
     /// `/collections/{name}` の URL を組み立てる。
@@ -118,9 +122,9 @@ impl QdrantClient {
         }
         let response = builder
             .send()
-            .map_err(|error| {
+            .map_err(|_| {
                 format!(
-                    "Qdrant への接続に失敗しました (connection error: {error}); QDRANT_URL と起動状態を確認してください"
+                    "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
                 )
             })?;
         let status = response.status().as_u16();
@@ -140,8 +144,8 @@ impl QdrantClient {
             .get(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|error| {
-                format!("Qdrant への接続に失敗しました ({error}); QDRANT_URL と起動状態を確認してください")
+            .map_err(|_| {
+                format!("Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください")
             })?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -150,9 +154,8 @@ impl QdrantClient {
             // 既存の status エラー整形に合わせる（分類も `HTTP <code>` で揃う）。
             return Err(status_error("collection info", response.status().as_u16()));
         }
-        let body: Value = response
-            .json()
-            .map_err(|_| "Qdrant 応答の JSON 解析に失敗しました".to_string())?;
+        let body: Value = read_json(response)?
+            .ok_or_else(|| "Qdrant 応答の JSON 解析に失敗しました".to_string())?;
         let vectors = &body["result"]["config"]["params"]["vectors"];
         let size = vectors
             .get("size")
@@ -176,9 +179,9 @@ impl QdrantClient {
             .get(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|error| {
+            .map_err(|_| {
                 format!(
-                    "Qdrant への接続に失敗しました (connection error: {error}); QDRANT_URL と起動状態を確認してください"
+                    "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
                 )
             })?;
         exists_from_status(response.status().as_u16())
@@ -203,9 +206,9 @@ impl QdrantClient {
             .delete(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|error| {
+            .map_err(|_| {
                 format!(
-                    "Qdrant への接続に失敗しました (connection error: {error}); QDRANT_URL と起動状態を確認してください"
+                    "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
                 )
             })?;
         delete_from_status(response.status().as_u16())
@@ -352,9 +355,16 @@ impl QdrantClient {
 
 /// レスポンス本文を読み、空なら `None` を返す。
 fn read_json(response: Response) -> Result<Option<Value>, String> {
-    let text = response
-        .text()
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    response
+        .take(1_048_577)
+        .read_to_end(&mut buf)
         .map_err(|_| "Qdrant 応答の読み取りに失敗しました".to_string())?;
+    if buf.len() > 1_048_576 {
+        return Err("Qdrant 応答が大きすぎます".to_string());
+    }
+    let text = String::from_utf8_lossy(&buf);
     if text.trim().is_empty() {
         return Ok(None);
     }
@@ -648,7 +658,7 @@ mod tests {
         let (url, server) = serve_once("200 OK", r#"{"result":{"points":[{"id":1}]}}"#);
         let config = loopback_config(&url);
         let endpoint = config.qdrant_endpoint().unwrap();
-        let client = QdrantClient::new(&endpoint, "c", 5.0);
+        let client = QdrantClient::new(&endpoint, "c", 5.0).unwrap();
 
         let points = client.query_dense(&[0.5, 0.25], 7).unwrap();
         assert_eq!(points, vec![json!({ "id": 1 })]);
@@ -668,7 +678,7 @@ mod tests {
         let (url, server) = serve_once("200 OK", r#"{"result":{"points":"oops"}}"#);
         let config = loopback_config(&url);
         let endpoint = config.qdrant_endpoint().unwrap();
-        let client = QdrantClient::new(&endpoint, "c", 5.0);
+        let client = QdrantClient::new(&endpoint, "c", 5.0).unwrap();
 
         let error = client.query_dense(&[0.1], 1).unwrap_err();
         assert_eq!(error, points_parse_error());
@@ -680,7 +690,7 @@ mod tests {
         let (url, server) = serve_once("503 Service Unavailable", "SECRET_BODY");
         let config = loopback_config(&url);
         let endpoint = config.qdrant_endpoint().unwrap();
-        let client = QdrantClient::new(&endpoint, "c", 5.0);
+        let client = QdrantClient::new(&endpoint, "c", 5.0).unwrap();
 
         let error = client.query_dense(&[0.1], 1).unwrap_err();
         assert_eq!(error, status_error("points query", 503));

@@ -14,7 +14,10 @@ use std::path::{Path, PathBuf};
 
 /// 意図的に `unknown` にする文言（利用者の操作では直せない内部異常）。
 const ALLOWED_UNKNOWN: &[&str] = &[
-    "Qdrant count が大きすぎます",
+        "Qdrant count が大きすぎます",
+    "Qdrant 応答が大きすぎます",
+    "Qdrant HTTP クライアントの初期化に失敗しました",
+    "cloud 応答が大きすぎます",
     // staging 失敗の総括文（原因は別途 stderr に出る固定文言で、これ自体は分類しない）。
     "再作成中に失敗しました",
     // HTTP ステータスを含むテンプレート。実値に置換されると status パターンで分類される
