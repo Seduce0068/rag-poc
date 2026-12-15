@@ -31,7 +31,7 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nonce = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = path.with_file_name(format!(".{name}.{}.{nonce}.tmp", std::process::id()));
-    {
+    let write_res: Result<(), String> = (|| {
         let mut file = std::fs::File::create(&temp)
             .map_err(|error| format!("failed to create temp file {}: {error}", temp.display()))?;
         file.write_all(content.as_bytes())
@@ -40,14 +40,21 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
             .map_err(|error| format!("failed to flush {}: {error}", temp.display()))?;
         file.sync_all()
             .map_err(|error| format!("failed to sync {}: {error}", temp.display()))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&temp);
+        return Err(err);
     }
-    std::fs::rename(&temp, path).map_err(|error| {
-        format!(
+    if let Err(error) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!(
             "failed to replace {} with {}: {error}",
             path.display(),
             temp.display()
-        )
-    })
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -70,6 +77,24 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
             .count();
         assert_eq!(leftovers, 0, "temp file left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// rename に失敗したとき一時ファイルを残さない。
+    #[test]
+    fn write_file_atomic_cleans_up_temp_on_rename_failure() {
+        let dir = std::env::temp_dir().join(format!("ragcore-atomic-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target_dir = dir.join("existing-dir");
+        std::fs::create_dir_all(&target_dir).unwrap();
+        let err = write_file_atomic(&target_dir, "content").unwrap_err();
+        assert!(err.contains("failed to replace"), "err: {err}");
+        let leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0, "temp file left behind on rename failure");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
