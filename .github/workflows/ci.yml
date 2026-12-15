@@ -40,7 +40,7 @@ jobs:
   # rust-gates は静的ゲートのみなので、統合経路は PR と手動実行時に担保する。
   e2e-qdrant:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       qdrant:
