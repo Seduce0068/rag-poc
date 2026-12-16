@@ -45,9 +45,9 @@ stale_after: "2026-12-26T00:00:00+09:00"
 件数や状態が文書ごとに異なるため、本インデックスを完了記録の入口とする。
 差分は参照先の更新待ちであり、ここでは事実のみを記録する。
 
-- [pending-root-actions.md](../passkey-gateway/docs/pending-root-actions.md) — API キーローテーション残り1件（全体スコープ）。#2 のシークレット管理と間接的に関連。
-- [STATUS.md](../passkey-gateway/docs/STATUS.md) — 状況ダッシュボード。rag_poc 固有の承認待ちは載らない。
-- [FINAL-SUMMARY.md](../passkey-gateway/docs/FINAL-SUMMARY.md) — 環境全体の権限拡大保留の記録。
+- `passkey-gateway/docs/pending-root-actions.md` — API キーローテーション残り1件（全体スコープ）。#2 のシークレット管理と間接的に関連。
+- `passkey-gateway/docs/STATUS.md` — 状況ダッシュボード。rag_poc 固有の承認待ちは載らない。
+- `passkey-gateway/docs/FINAL-SUMMARY.md` — 環境全体の権限拡大保留の記録。
 - `todo.md` — RAG セクションの完了項目が正本。本インデックスはその抄録。
 
 ## 次アクション（公開済みリポジトリの継続運用）
