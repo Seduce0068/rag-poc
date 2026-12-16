@@ -594,14 +594,30 @@ fn main() {
 
 /// 更新日時が `threshold`（`YYYY-MM-DD`）以降か。RFC3339(UTC) の前置き比較で判定する。
 ///
-/// 日付の書式が不正、または hit に `modified` が無い場合は除外する（fail-close）。
+/// 日付の書式不正または実在しない日付の場合、または hit に `modified` が無い場合は除外する（fail-close）。
 fn modified_matches(hit: &Value, threshold: &str) -> bool {
-    if !is_iso_date(threshold) {
+    if !valid_iso_date(threshold) {
         return false;
     }
     hit["modified"]
         .as_str()
         .is_some_and(|modified| modified >= threshold)
+}
+
+/// 更新日時が `threshold`（`YYYY-MM-DD`）以前か（同日を含む）。
+///
+/// `modified_matches` と同じく、実在しない日付の閾値の場合、または hit に
+/// `modified` が無い場合は除外する（fail-close）。
+fn modified_before_matches(hit: &Value, threshold: &str) -> bool {
+    if !valid_iso_date(threshold) {
+        return false;
+    }
+    hit["modified"].as_str().is_some_and(|modified| {
+        // 日付部分（先頭 10 文字）だけを比較する（同日は含める）。
+        // バイト位置で切るとマルチバイト文字で panic するため、文字単位で取る。
+        let date: String = modified.chars().take(10).collect();
+        date.as_str() <= threshold
+    })
 }
 
 /// `YYYY-MM-DD` 形式かつ実在する日付か（うるう年を含めて検証する）。
@@ -730,13 +746,8 @@ impl HitFilters<'_> {
             }
         }
         if let Some(threshold) = self.modified_before {
-            if let Some(modified) = hit["modified"].as_str() {
-                // 日付部分（先頭 10 文字）だけを比較する（同日は含める）。
-                // バイト位置で切るとマルチバイト文字で panic するため、文字単位で取る。
-                let date: String = modified.chars().take(10).collect();
-                if date.as_str() > threshold.as_str() {
-                    return false;
-                }
+            if !modified_before_matches(hit, threshold) {
+                return false;
             }
         }
         let source_ok = match self.source_prefix {
@@ -2672,6 +2683,17 @@ mod init_tests {
         assert!(!super::modified_matches(&hit, "2026-12-02"));
         assert!(!super::modified_matches(&json!({}), "2026-12-01"));
         assert!(!super::modified_matches(&hit, "2026/12/01"));
+    }
+
+    #[test]
+    fn modified_before_matches_compares_dates() {
+        let hit = json!({"modified": "2026-12-01T10:00:00Z"});
+        assert!(super::modified_before_matches(&hit, "2026-12-01"));
+        assert!(super::modified_before_matches(&hit, "2026-12-02"));
+        assert!(!super::modified_before_matches(&hit, "2026-11-30"));
+        assert!(!super::modified_before_matches(&json!({}), "2026-12-01"));
+        assert!(!super::modified_before_matches(&hit, "2026/12/01"));
+        assert!(!super::modified_before_matches(&hit, "2026-02-30"));
     }
 
     #[test]
