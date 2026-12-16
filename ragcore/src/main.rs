@@ -284,9 +284,56 @@ fn draft_query_and_term(body: &str) -> (Option<String>, Option<String>) {
     (heading, term)
 }
 
+/// コーパス内の相対パス `source` を検証し、`canonical_root` 配下の通常ファイルへ解決する。
+///
+/// `..` による親ディレクトリ走査、絶対パス、NUL バイト、および symlink（途中ディレクトリを含む）は
+/// すべて拒否し、`canonicalize` 後も `canonical_root` 配下に収まることを確認する。
+fn resolve_corpus_source(canonical_root: &Path, source: &str) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+
+    if source.is_empty()
+        || source.contains('\0')
+        || source.starts_with('/')
+        || source.starts_with('\\')
+    {
+        return None;
+    }
+    let mut cursor = canonical_root.to_path_buf();
+    let mut has_normal = false;
+    for component in Path::new(source).components() {
+        match component {
+            Component::CurDir => continue,
+            Component::Normal(part) => {
+                has_normal = true;
+                cursor.push(part);
+                let meta = std::fs::symlink_metadata(&cursor).ok()?;
+                if meta.file_type().is_symlink() {
+                    return None;
+                }
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if !has_normal {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(&cursor).ok()?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return None;
+    }
+    let canonical_target = std::fs::canonicalize(&cursor).ok()?;
+    if !canonical_target.starts_with(canonical_root) {
+        return None;
+    }
+    Some(canonical_target)
+}
+
 /// simple_queries は検索結果に対して `expected` が source の部分一致になる必要があるため、
 /// ファイル名（拡張子なし）を expected にする。
 fn fill_simple_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &[String]) {
+    let Ok(canonical_root) = std::fs::canonicalize(root) else {
+        return;
+    };
     let Some(entries) = skeleton["simple_queries"].as_array_mut() else {
         return;
     };
@@ -317,7 +364,9 @@ fn fill_simple_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: 
         let Some(source) = source else {
             continue;
         };
-        let path = root.join(&source);
+        let Some(path) = resolve_corpus_source(&canonical_root, &source) else {
+            continue;
+        };
         let Ok(body) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -351,6 +400,9 @@ fn fill_simple_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: 
 
 fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &[String]) {
     fill_simple_from_corpus(skeleton, root, names);
+    let Ok(canonical_root) = std::fs::canonicalize(root) else {
+        return;
+    };
     let Some(entries) = skeleton["heldout_queries"].as_array_mut() else {
         return;
     };
@@ -366,7 +418,10 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &
             skipped += 1;
             continue;
         };
-        let path = root.join(&source);
+        let Some(path) = resolve_corpus_source(&canonical_root, &source) else {
+            skipped += 1;
+            continue;
+        };
         let Ok(body) = std::fs::read_to_string(&path) else {
             skipped += 1;
             continue;
@@ -3002,5 +3057,69 @@ mod init_tests {
         let hit = json!({"id": 1u64, "source": "a.md", "score": 1.0, "modified": "日本語の日付"});
         // panic せず、日付として比較できない値は「しきい値より後」とみなして除外される。
         assert!(!filters.matches(&hit));
+    }
+
+    /// auto-fill は `..` 走査・絶対パス・symlink でコーパス外のファイルを読まない。
+    #[test]
+    fn auto_fill_rejects_traversal_absolute_and_symlink_sources() {
+        let base = std::env::temp_dir().join(format!(
+            "ragcore-autofill-confinement-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("corpus");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub/ok.md"), "# Safe Heading\nbody content\n").unwrap();
+        let outside = base.join("secret.md");
+        std::fs::write(&outside, "# Secret Heading\nsecret content\n").unwrap();
+        let outside_abs = outside.to_string_lossy().to_string();
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("escape.md")).unwrap();
+            std::os::unix::fs::symlink(&base, root.join("linkdir")).unwrap();
+        }
+
+        let mut skeleton = json!({
+            "simple_queries": [
+                {"query": "<FILL_QUERY>", "expected": ["<FILL_TERM>"], "source": "../secret.md"},
+                {"query": "<FILL_QUERY>", "expected": ["<FILL_TERM>"], "source": outside_abs},
+                {"query": "<FILL_QUERY>", "expected": ["<FILL_TERM>"], "source": "escape.md"},
+                {"query": "<FILL_QUERY>", "expected": ["<FILL_TERM>"], "source": "linkdir/secret.md"},
+                {"query": "<FILL_QUERY>", "expected": ["<FILL_TERM>"], "source": "sub/ok.md"}
+            ],
+            "heldout_queries": [
+                {"query": "<FILL_QUERY>", "relevant_sources": ["../secret.md"]},
+                {"query": "<FILL_QUERY>", "relevant_sources": [outside.to_string_lossy().to_string()]},
+                {"query": "<FILL_QUERY>", "relevant_sources": ["escape.md"]},
+                {"query": "<FILL_QUERY>", "relevant_sources": ["linkdir/secret.md"]},
+                {"query": "<FILL_QUERY>", "relevant_sources": ["sub/ok.md"]}
+            ]
+        });
+
+        fill_qrels_from_corpus(&mut skeleton, &root, &["sub/ok.md".to_string()]);
+
+        for idx in 0..4 {
+            assert_eq!(
+                skeleton["simple_queries"][idx]["query"],
+                json!("<FILL_QUERY>"),
+                "simple_queries[{idx}] must not be auto-filled from outside corpus"
+            );
+            assert_eq!(
+                skeleton["heldout_queries"][idx]["query"],
+                json!("<FILL_QUERY>"),
+                "heldout_queries[{idx}] must not be auto-filled from outside corpus"
+            );
+        }
+        assert_eq!(
+            skeleton["simple_queries"][4]["query"],
+            json!("Safe Heading")
+        );
+        assert_eq!(
+            skeleton["heldout_queries"][4]["query"],
+            json!("Safe Heading")
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
