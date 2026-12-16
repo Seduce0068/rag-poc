@@ -81,7 +81,6 @@ pub fn chat_header_name() -> &'static str {
     "x-opencode-session"
 }
 
-/// `choices[0].message.content` を取り出す。欠損時は本文をエコーしない固定文言。
 /// 応答本文を上限(4MiB)つきで読み、JSON としてパースする。
 fn read_json_limited(response: reqwest::blocking::Response) -> Result<Value, String> {
     use std::io::Read as _;
@@ -96,6 +95,7 @@ fn read_json_limited(response: reqwest::blocking::Response) -> Result<Value, Str
     serde_json::from_slice(&buf).map_err(|_| "invalid cloud response".to_string())
 }
 
+/// `choices[0].message.content` を取り出す。欠損時は本文をエコーしない固定文言。
 fn parse_chat_content(payload: &Value) -> Result<String, String> {
     let content = payload
         .get("choices")
