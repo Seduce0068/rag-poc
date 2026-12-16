@@ -123,9 +123,7 @@ impl QdrantClient {
         let response = builder
             .send()
             .map_err(|_| {
-                format!(
-                    "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
-                )
+                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
             })?;
         let status = response.status().as_u16();
         if status >= 400 {
@@ -145,7 +143,7 @@ impl QdrantClient {
             .timeout(request_timeout(self.timeout_secs))
             .send()
             .map_err(|_| {
-                format!("Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください")
+                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
             })?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -180,9 +178,7 @@ impl QdrantClient {
             .timeout(request_timeout(self.timeout_secs))
             .send()
             .map_err(|_| {
-                format!(
-                    "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
-                )
+                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
             })?;
         exists_from_status(response.status().as_u16())
     }
@@ -207,9 +203,7 @@ impl QdrantClient {
             .timeout(request_timeout(self.timeout_secs))
             .send()
             .map_err(|_| {
-                format!(
-                    "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
-                )
+                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
             })?;
         delete_from_status(response.status().as_u16())
     }
