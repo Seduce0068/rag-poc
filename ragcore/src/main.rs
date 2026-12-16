@@ -964,13 +964,6 @@ fn run_multi_mode(
             if let Some(error) = &answer_error {
                 outln!(out, "\n> answer_error: {error}");
             }
-            if succeeded == 0 {
-                // どのモードも検索できなかった＝コマンドとしては失敗。
-                return Err(failures
-                    .into_iter()
-                    .next()
-                    .unwrap_or_else(|| "all modes failed".to_string()));
-            }
             if any_degraded {
                 outln!(
                     out,
@@ -980,6 +973,13 @@ fn run_multi_mode(
         }
     }
     emit(&out, output)?;
+    // どのモードも検索できなかった＝コマンドとしては失敗（出力形式によらず統一）。
+    if succeeded == 0 {
+        return Err(failures
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "all modes failed".to_string()));
+    }
     Ok(())
 }
 
