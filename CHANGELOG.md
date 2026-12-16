@@ -286,5 +286,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 同一本文のチャンクがあると 2 回目以降の ingest が「corpus changed」で失敗する誤検知
 - チャンク生成をストリーム化（432,139 チャンクで RSS 1.07 GB → 90 MB、dry-run 10.2 秒 → 3.4 秒）
 
-[0.2.0]: https://github.com/Seduce0068/rag_poc/releases/tag/v0.2.0
-[Unreleased]: https://github.com/Seduce0068/rag_poc/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Seduce0068/rag-poc/releases/tag/v0.2.0
+[Unreleased]: https://github.com/Seduce0068/rag-poc/compare/v0.2.0...HEAD

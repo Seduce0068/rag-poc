@@ -21,6 +21,9 @@ stale_after: "2027-02-28T00:00:00+09:00"
 ## 初回の流れ（最短）
 
 ```bash
+# 0. release バイナリをビルドする（以降のコマンドは release パスを参照します）
+cargo build --release --manifest-path ragcore/Cargo.toml
+
 # 1. 設定ファイルを作る（プリセット: local / gemini / nvidia / opencode-go）
 ragcore/target/release/ragcore init --preset gemini --output .env
 
