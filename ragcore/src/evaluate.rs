@@ -1,6 +1,5 @@
 //! qrels に基づく検索品質評価（Rust のみ）。
 
-use std::fs;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -518,7 +517,8 @@ pub fn run_with_search_inner<F>(
 where
     F: Fn(&Config, &str, &str, usize) -> Result<SearchResult, String>,
 {
-    let raw = fs::read_to_string(qrels_path).map_err(|e| format!("qrels read failed: {e}"))?;
+    let raw = crate::fsutil::read_to_string_limited(qrels_path, MAX_QRELS_BYTES)
+        .map_err(|e| format!("qrels read failed: {e}"))?;
     let repeat = match repeat_override {
         Some(repeat) => repeat.clamp(1, 100),
         None => eval_repeat()?,
@@ -975,9 +975,13 @@ pub fn qrels_skeleton(names: &[String], heldout_limit: usize) -> Value {
     })
 }
 
+/// Maximum bytes accepted when reading a qrels JSON file (16 MiB).
+const MAX_QRELS_BYTES: u64 = 16 * 1024 * 1024;
+
 /// qrels の heldout が参照する `relevant_sources` を集める（検証込み）。
 pub fn qrels_relevant_sources(path: &Path) -> Result<Vec<String>, String> {
-    let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
+    let raw = crate::fsutil::read_to_string_limited(path, MAX_QRELS_BYTES)
+        .map_err(|_| "qrels file could not be read".to_string())?;
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
     let simple = qrels["simple_queries"]
@@ -1000,7 +1004,8 @@ pub fn qrels_relevant_sources(path: &Path) -> Result<Vec<String>, String> {
 
 /// qrels ファイルを単独で検証する（doctor から使う）。
 pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
-    let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
+    let raw = crate::fsutil::read_to_string_limited(path, MAX_QRELS_BYTES)
+        .map_err(|_| "qrels file could not be read".to_string())?;
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
     let simple = qrels["simple_queries"]
@@ -1017,7 +1022,8 @@ pub fn validate_qrels_file(path: &Path) -> Result<(), String> {
 /// simple は `expected`、heldout は `relevant_sources` を見る。取り違えると該当クエリの指標は
 /// 必ず 0 になるため、`evaluate` は警告し、`doctor --qrels` でも warn として知らせる。
 pub fn qrels_missing_targets(path: &Path) -> Result<(usize, usize), String> {
-    let raw = fs::read_to_string(path).map_err(|_| "qrels file could not be read".to_string())?;
+    let raw = crate::fsutil::read_to_string_limited(path, MAX_QRELS_BYTES)
+        .map_err(|_| "qrels file could not be read".to_string())?;
     let qrels: Value =
         serde_json::from_str(&raw).map_err(|_| "qrels is not valid JSON".to_string())?;
     let empty = |entry: &Value, key: &str| -> bool {
@@ -1063,6 +1069,7 @@ pub fn run_with_modes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// 環境変数を書き換えるテスト同士の競合を防ぐ。
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

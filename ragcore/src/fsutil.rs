@@ -2,7 +2,7 @@
 //!
 //! 途中で落ちても半端なファイルを残さないよう、一時ファイル → flush → sync → rename で置き換える。
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 
 /// 出力先の親ディレクトリが存在するかを確かめる。
@@ -57,6 +57,31 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Read a UTF-8 file up to `max_bytes`, failing closed when the file exceeds
+/// the limit instead of allocating unbounded memory.
+///
+/// Preserves the underlying `std::io::ErrorKind` (such as `NotFound`) and
+/// returns `ErrorKind::InvalidData` when the file exceeds `max_bytes` or is
+/// not valid UTF-8.
+pub fn read_to_string_limited(path: &Path, max_bytes: u64) -> std::io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file exceeds {max_bytes}-byte limit"),
+        ));
+    }
+    String::from_utf8(buf).map_err(|error| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file is not valid UTF-8: {error}"),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +132,26 @@ mod tests {
             err.contains("output directory does not exist"),
             "err: {err}"
         );
+    }
+
+    #[test]
+    fn read_to_string_limited_enforces_limit_and_preserves_not_found() {
+        let dir = std::env::temp_dir().join(format!("ragcore-read-lim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let missing = dir.join("missing.txt");
+        let missing_err = read_to_string_limited(&missing, 16).unwrap_err();
+        assert_eq!(missing_err.kind(), std::io::ErrorKind::NotFound);
+
+        let exact = dir.join("exact.txt");
+        std::fs::write(&exact, "12345678").unwrap();
+        assert_eq!(read_to_string_limited(&exact, 8).unwrap(), "12345678");
+
+        let oversized_err = read_to_string_limited(&exact, 7).unwrap_err();
+        assert_eq!(oversized_err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(oversized_err.to_string().contains("7-byte limit"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

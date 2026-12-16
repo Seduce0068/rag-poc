@@ -224,10 +224,21 @@ pub enum CheckpointState {
     Corrupt,
 }
 
+/// Maximum bytes accepted for checkpoint / journal files (64 MiB).
+const MAX_CHECKPOINT_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum bytes accepted for a single corpus markdown file (32 MiB).
+const MAX_CORPUS_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Maximum bytes accepted for an ingest lock metadata file (64 KiB).
+const MAX_LOCK_FILE_BYTES: u64 = 64 * 1024;
+
 /// チェックポイントの状態を判定する（`doctor` 用。読み取りのみ）。
 pub fn checkpoint_state(path: &Path) -> CheckpointState {
-    let Ok(text) = fs::read_to_string(path) else {
-        return CheckpointState::Corrupt;
+    let text = match crate::fsutil::read_to_string_limited(path, MAX_CHECKPOINT_BYTES) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return CheckpointState::Missing;
+        }
+        Err(_) => return CheckpointState::Corrupt,
     };
     let Ok(value) = serde_json::from_str::<Value>(&text) else {
         return CheckpointState::Corrupt;
@@ -254,7 +265,7 @@ pub fn checkpoint_state(path: &Path) -> CheckpointState {
 ///
 /// 診断（`doctor`）からも使うため公開している。形式は内部規約であり互換保証はしない。
 pub fn read_checkpoint(path: &Path) -> Option<HashSet<String>> {
-    let text = fs::read_to_string(path).ok()?;
+    let text = crate::fsutil::read_to_string_limited(path, MAX_CHECKPOINT_BYTES).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     if value.get("version").and_then(Value::as_u64) != Some(CHECKPOINT_VERSION) {
         return None;
@@ -302,7 +313,9 @@ fn journal_header() -> String {
 /// スキップしてしまい、古い payload がコレクションに残る。
 pub fn read_journal(checkpoint: &Path) -> HashSet<String> {
     let mut keys = HashSet::new();
-    let Ok(text) = fs::read_to_string(journal_path(checkpoint)) else {
+    let Ok(text) =
+        crate::fsutil::read_to_string_limited(&journal_path(checkpoint), MAX_CHECKPOINT_BYTES)
+    else {
         return keys;
     };
     let mut lines = text.lines();
@@ -1170,7 +1183,7 @@ fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
     let path = std::env::temp_dir().join(format!("ragcore-ingest-{safe}.lock"));
     // 既存ロックが残っている場合は、保持プロセスが消えていれば奪う。
     // kill -9 等で異常終了すると Drop が走らずロックが残るため、PID の生存を確認する。
-    if let Ok(body) = fs::read_to_string(&path) {
+    if let Ok(body) = crate::fsutil::read_to_string_limited(&path, MAX_LOCK_FILE_BYTES) {
         let field = |name: &str| {
             body.split_whitespace()
                 .find_map(|part| part.strip_prefix(name))
@@ -1255,7 +1268,8 @@ pub fn iter_chunks(
                 .to_string(),
         );
     }
-    let text = fs::read_to_string(path).map_err(|_| read_file_error(1))?;
+    let text = crate::fsutil::read_to_string_limited(path, MAX_CORPUS_FILE_BYTES)
+        .map_err(|_| read_file_error(1))?;
     let modified = file_modified_rfc3339(path).unwrap_or_default();
     // 非 UTF-8 のパスを lossy 変換すると別ファイルが同じ source に潰れ、
     // point id が衝突して片方が黙って上書きされる。ここで fail-close する。
@@ -2287,6 +2301,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ck.json");
+
+        // 未作成ファイルは Missing（Corrupt ではない）。
+        assert_eq!(checkpoint_state(&path), CheckpointState::Missing);
 
         // 破損（JSON でない）。
         std::fs::write(&path, "not json").unwrap();
