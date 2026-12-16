@@ -100,13 +100,7 @@ bash scripts/verify-docs-surface.sh
 # スクリプトの静的検査（shellcheck がある場合だけ。無い環境では黙って飛ばす）。
 if command -v shellcheck >/dev/null 2>&1; then
   if shellcheck -f gcc scripts/*.sh; then
-    # 検査スクリプト自身が壊れた docs を検出できるか（mutation テスト）。
-BIN="$BIN" bash scripts/verify-checks.sh
-
-# バイナリ解決の規約（release 固定で CI が落ちる事故の再発防止）。
-bash scripts/verify-script-paths.sh
-
-echo 'ci-smoke: shellcheck ok'
+    echo 'ci-smoke: shellcheck ok'
   else
     echo 'ci-smoke: shellcheck failed' >&2
     exit 1
@@ -114,6 +108,12 @@ echo 'ci-smoke: shellcheck ok'
 else
   echo 'ci-smoke: shellcheck skipped (not installed)'
 fi
+
+# 検査スクリプト自身が壊れた docs を検出できるか（mutation テスト）。
+BIN="$BIN" bash scripts/verify-checks.sh
+
+# バイナリ解決の規約（release 固定で CI が落ちる事故の再発防止）。
+bash scripts/verify-script-paths.sh
 
 echo 'ci-smoke: ok'
 
