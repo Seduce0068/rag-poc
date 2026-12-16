@@ -108,7 +108,7 @@ fn dense_points(config: &Config, question: &str, top_k: usize) -> Result<Vec<Val
         &config.qdrant_endpoint()?,
         &config.collection,
         config.qdrant_timeout_secs,
-    );
+    )?;
     qdrant
         .query_dense(&vector, top_k)
         .map_err(|message| explain_missing_collection(config, message))
@@ -136,7 +136,7 @@ fn keyword_points(
         &config.qdrant_endpoint()?,
         &config.collection,
         config.qdrant_timeout_secs,
-    );
+    )?;
     let terms = query_terms_with_ngram(question, config.keyword_ngram);
     // 全 point を Vec に溜めるとコーパス規模に比例してメモリを使う（432,139 point で約 1 GB）。
     // ページ単位で評価し、上位 k 件だけを保持する。

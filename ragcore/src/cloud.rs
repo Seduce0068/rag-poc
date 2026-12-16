@@ -81,6 +81,20 @@ pub fn chat_header_name() -> &'static str {
     "x-opencode-session"
 }
 
+/// 応答本文を上限(4MiB)つきで読み、JSON としてパースする。
+fn read_json_limited(response: reqwest::blocking::Response) -> Result<Value, String> {
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    response
+        .take(4_194_305)
+        .read_to_end(&mut buf)
+        .map_err(|_| "cloud 応答の読み取りに失敗しました".to_string())?;
+    if buf.len() > 4_194_304 {
+        return Err("cloud 応答が大きすぎます".to_string());
+    }
+    serde_json::from_slice(&buf).map_err(|_| "invalid cloud response".to_string())
+}
+
 /// `choices[0].message.content` を取り出す。欠損時は本文をエコーしない固定文言。
 fn parse_chat_content(payload: &Value) -> Result<String, String> {
     let content = payload
@@ -982,8 +996,7 @@ impl CloudClient {
 
             let status = response.status();
             if status.is_success() {
-                let payload: Value = response
-                    .json()
+                let payload: Value = read_json_limited(response)
                     .map_err(|_| "invalid cloud embeddings response".to_string())?;
                 let vectors = parse_embeddings(&payload, texts.len(), self.dimensions)?;
                 self.usage.accumulate(&payload);
@@ -1082,8 +1095,7 @@ impl CloudClient {
 
             let status = response.status();
             if status.is_success() {
-                let payload: Value = response
-                    .json()
+                let payload: Value = read_json_limited(response)
                     .map_err(|_| "invalid cloud chat response".to_string())?;
                 let content = parse_chat_content(&payload)?;
                 self.usage.accumulate(&payload);
