@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 const DEFAULT_TIMEOUT_SECS: f64 = 300.0;
 /// `Duration::from_secs_f64` のオーバーフローを避ける上限（秒）。
 const MAX_TIMEOUT_SECS: f64 = 86_400.0;
+/// 応答本文の読み取り上限（4 MiB、`cloud.rs` と同じ境界）。
+const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 
 fn request_timeout(secs: f64) -> Duration {
     if secs.is_finite() && secs > 0.0 && secs <= MAX_TIMEOUT_SECS {
@@ -61,22 +63,21 @@ impl LlamaClient {
         if let Some(timeout) = timeout {
             request = request.timeout(timeout);
         }
-        let response = request
-            .send()
-            .map_err(|error| {
-                format!(
-                    "llama-server への接続に失敗しました (connection error: {error}); LLAMA_SERVER_URL と起動状態を確認してください"
-                )
-            })?;
+        let response = request.send().map_err(|error| {
+            // reqwest::Error の Display は URL を含むため埋め込まない。
+            if error.is_timeout() {
+                "llama-server への接続がタイムアウトしました (timeout); LLAMA_SERVER_URL と起動状態を確認してください".to_string()
+            } else {
+                "llama-server への接続に失敗しました (connection error); LLAMA_SERVER_URL と起動状態を確認してください".to_string()
+            }
+        })?;
         if !response.status().is_success() {
             return Err(format!(
                 "llama-server がエラーを返しました: status {}",
                 response.status().as_u16()
             ));
         }
-        response
-            .json::<Value>()
-            .map_err(|_| "llama-server の応答を解析できませんでした".to_string())
+        read_json_limited(response, MAX_RESPONSE_BYTES)
     }
 
     /// テキスト列を埋め込み、入力と同じ順序でベクトルを返す。
@@ -112,6 +113,24 @@ impl LlamaClient {
         let data = self.post_json(&url, &body, Some(request_timeout(timeout_secs)))?;
         parse_chat_response(&data)
     }
+}
+
+/// 応答本文を上限つきで読み、JSON としてパースする。
+fn read_json_limited(
+    response: reqwest::blocking::Response,
+    max_bytes: u64,
+) -> Result<Value, String> {
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    response
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|_| "llama-server 応答の読み取りに失敗しました".to_string())?;
+    if buf.len() as u64 > max_bytes {
+        return Err("llama-server 応答が大きすぎます".to_string());
+    }
+    serde_json::from_slice(&buf)
+        .map_err(|_| "llama-server の応答を解析できませんでした".to_string())
 }
 
 /// 送信直前に prefix を付与する（元の `texts` は変更しない）。
@@ -460,5 +479,65 @@ mod tests {
             assert!(!err.contains("http"));
             assert!(!err.contains("SECRET"));
         }
+    }
+
+    #[test]
+    fn connection_error_does_not_leak_endpoint_url() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        drop(listener);
+
+        let mut config = crate::config::Config::from_env().expect("config");
+        config.llama_server_url = format!("http://127.0.0.1:{port}/secret-path");
+        let endpoint = config.llama_endpoint().expect("endpoint");
+        let client = LlamaClient::new(&endpoint, "test-model", 2.0);
+        let err = client
+            .embed(&["hello".to_string()], "", None)
+            .expect_err("closed port must fail");
+        assert!(err.contains("connection error"), "err: {err}");
+        assert!(!err.contains("127.0.0.1"), "URL host leaked: {err}");
+        assert!(!err.contains(&port.to_string()), "URL port leaked: {err}");
+        assert!(!err.contains("secret-path"), "URL path leaked: {err}");
+    }
+
+    #[test]
+    fn oversized_response_is_rejected_without_leaking_body() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf);
+                let total = (MAX_RESPONSE_BYTES as usize) + 64;
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let chunk = vec![b' '; 65536];
+                let mut sent = 0usize;
+                while sent < total {
+                    let n = (total - sent).min(chunk.len());
+                    if stream.write_all(&chunk[..n]).is_err() {
+                        break;
+                    }
+                    sent += n;
+                }
+            }
+        });
+
+        let mut config = crate::config::Config::from_env().expect("config");
+        config.llama_server_url = format!("http://127.0.0.1:{port}");
+        let endpoint = config.llama_endpoint().expect("endpoint");
+        let client = LlamaClient::new(&endpoint, "test-model", 5.0);
+        let err = client
+            .embed(&["hello".to_string()], "", None)
+            .expect_err("oversized response must be rejected");
+        assert_eq!(err, "llama-server 応答が大きすぎます");
+        let _ = handle.join();
     }
 }
