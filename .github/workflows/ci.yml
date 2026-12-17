@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   gates:
-    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@v1
+    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@30472502bec657b6f6bbc7b113e66d9147369de6 # v1
     with:
       working_directory: ragcore
       runner: self-hosted
@@ -32,7 +32,7 @@ jobs:
         (cd .. && npx -y markdownlint-cli2@0.18.1 README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md)
 
   secret-scan:
-    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@v1
+    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@30472502bec657b6f6bbc7b113e66d9147369de6 # v1
     with:
       runner: self-hosted
 
@@ -48,9 +48,11 @@ jobs:
         ports:
           - 16333:6333
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ragcore -> target
       - name: Build
@@ -74,11 +76,13 @@ jobs:
     runs-on: self-hosted
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.88"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ragcore -> target
       - name: Build and test on MSRV
