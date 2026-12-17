@@ -21,6 +21,13 @@ use serde_json::{json, Value};
 const DEFAULT_TIMEOUT_SECS: f64 = 300.0;
 /// `Duration::from_secs_f64` のオーバーフローを避ける上限（秒）。
 const MAX_TIMEOUT_SECS: f64 = 86_400.0;
+/// 通常 API 応答のサイズ上限（1 MiB）。
+const DEFAULT_MAX_RESPONSE_BYTES: usize = 1_048_576;
+/// payload のみの scroll 応答上限（4 MiB / 256 件）。
+const SCROLL_MAX_RESPONSE_BYTES: usize = 4 * 1_048_576;
+/// ベクトル付き scroll 応答上限（64 MiB / 256 件）。
+/// 256 件 × 4096 次元 float 配列＋payload でも 1 ページ収まりつつ、無制限メモリ確保は防ぐ。
+const VECTOR_SCROLL_MAX_RESPONSE_BYTES: usize = 64 * 1_048_576;
 /// scroll の 1 ページ件数（`doctor` の走査上限表示もこの値を使う）。
 pub const SCROLL_PAGE_SIZE: usize = 256;
 /// scroll の最大ページ数の既定値（`RAG_QDRANT_MAX_SCROLL_PAGES` 未設定時）。
@@ -28,6 +35,15 @@ pub const DEFAULT_SCROLL_PAGES: usize = 100;
 /// scroll の最大ページ数（既定値の別名。内部用途）。
 const MAX_SCROLL_PAGES: usize = DEFAULT_SCROLL_PAGES;
 const MAX_SCROLL_PAGES_LIMIT: usize = 10_000;
+
+/// scroll 1 ページの応答サイズ上限（ベクトル取得の有無で切り替える）。
+fn scroll_response_limit(with_vector: bool) -> usize {
+    if with_vector {
+        VECTOR_SCROLL_MAX_RESPONSE_BYTES
+    } else {
+        SCROLL_MAX_RESPONSE_BYTES
+    }
+}
 
 /// scroll のページ上限（`RAG_QDRANT_MAX_SCROLL_PAGES`）。空文字は既定、不正値・範囲外はエラー。
 pub fn scroll_page_limit() -> Result<usize, String> {
@@ -113,6 +129,18 @@ impl QdrantClient {
         body: Option<&Value>,
         context: &str,
     ) -> Result<Option<Value>, String> {
+        self.send_with_limit(method, url, body, context, DEFAULT_MAX_RESPONSE_BYTES)
+    }
+
+    /// 応答サイズ上限を明示してリクエストを送る。
+    fn send_with_limit(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        context: &str,
+        max_bytes: usize,
+    ) -> Result<Option<Value>, String> {
         let mut builder = self
             .client
             .request(method, url)
@@ -129,7 +157,7 @@ impl QdrantClient {
         if status >= 400 {
             return Err(status_error(context, status));
         }
-        read_json(response)
+        read_json_with_limit(response, max_bytes)
     }
 
     /// 既存コレクションのベクトル次元（存在しなければ `None`）。
@@ -286,7 +314,13 @@ impl QdrantClient {
         for _ in 0..pages {
             let body = scroll_body_with_vector(offset.as_ref(), false);
             let data = self
-                .send(Method::POST, &url, Some(&body), "points scroll")?
+                .send_with_limit(
+                    Method::POST,
+                    &url,
+                    Some(&body),
+                    "points scroll",
+                    scroll_response_limit(false),
+                )?
                 .ok_or_else(points_parse_error)?;
             let result = data.get("result").unwrap_or(&data);
             let batch = scroll_points(result)?;
@@ -307,6 +341,7 @@ impl QdrantClient {
 
     fn scroll_with_pages(&self, with_vector: bool, pages: usize) -> Result<ScrollResult, String> {
         let url = format!("{}/points/scroll", self.collection_url());
+        let max_bytes = scroll_response_limit(with_vector);
         let mut offset: Option<Value> = None;
         let mut points = Vec::new();
         // ループ最後の offset 状態だけが truncated 判定に使う値。
@@ -314,7 +349,7 @@ impl QdrantClient {
         for _ in 0..pages {
             let body = scroll_body_with_vector(offset.as_ref(), with_vector);
             let data = self
-                .send(Method::POST, &url, Some(&body), "points scroll")?
+                .send_with_limit(Method::POST, &url, Some(&body), "points scroll", max_bytes)?
                 .ok_or_else(points_parse_error)?;
             let result = data.get("result").unwrap_or(&data);
             let batch = scroll_points(result)?;
@@ -347,15 +382,29 @@ impl QdrantClient {
     }
 }
 
-/// レスポンス本文を読み、空なら `None` を返す。
+/// レスポンス本文を既定上限（1 MiB）で読み、空なら `None` を返す。
 fn read_json(response: Response) -> Result<Option<Value>, String> {
+    read_json_with_limit(response, DEFAULT_MAX_RESPONSE_BYTES)
+}
+
+/// レスポンス本文を指定上限で読み、空なら `None` を返す。
+fn read_json_with_limit(response: Response, max_bytes: usize) -> Result<Option<Value>, String> {
+    read_json_reader(response, max_bytes)
+}
+
+/// 任意の `Read` から指定上限で JSON を読む。上限超過時は fail-close でエラーを返す。
+fn read_json_reader<R: std::io::Read>(
+    reader: R,
+    max_bytes: usize,
+) -> Result<Option<Value>, String> {
     use std::io::Read as _;
     let mut buf = Vec::new();
-    response
-        .take(1_048_577)
+    let cap = (max_bytes as u64).saturating_add(1);
+    reader
+        .take(cap)
         .read_to_end(&mut buf)
         .map_err(|_| "Qdrant 応答の読み取りに失敗しました".to_string())?;
-    if buf.len() > 1_048_576 {
+    if buf.len() > max_bytes {
         return Err("Qdrant 応答が大きすぎます".to_string());
     }
     let text = String::from_utf8_lossy(&buf);
@@ -591,6 +640,13 @@ mod tests {
         status_line: &'static str,
         body: &'static str,
     ) -> (String, thread::JoinHandle<String>) {
+        serve_once_owned(status_line, body.to_string())
+    }
+
+    fn serve_once_owned(
+        status_line: &'static str,
+        body: String,
+    ) -> (String, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("loopback bind must succeed");
         let url = format!(
             "http://{}",
@@ -691,6 +747,44 @@ mod tests {
         assert!(!error.contains("SECRET_BODY"));
         assert!(!error.contains("http://"));
         server.join().expect("mock server must finish");
+    }
+
+    #[test]
+    fn vector_scroll_allows_responses_over_1_mib_over_loopback() {
+        // 256 件 × 768〜4096 次元の vector scroll ページは容易に 1 MiB を超える。
+        let large_text = "x".repeat(1_200_000);
+        let body = json!({
+            "result": {
+                "points": [{ "id": 1, "vector": [0.25, 0.75], "payload": { "text": large_text } }],
+                "next_page_offset": null
+            }
+        })
+        .to_string();
+        assert!(body.len() > DEFAULT_MAX_RESPONSE_BYTES);
+        let (url, server) = serve_once_owned("200 OK", body);
+        let config = loopback_config(&url);
+        let endpoint = config.qdrant_endpoint().unwrap();
+        let client = QdrantClient::new(&endpoint, "c", 5.0).unwrap();
+
+        let scrolled = client.scroll_all_with_vector_pages(true, 1).unwrap();
+        assert!(!scrolled.truncated);
+        assert_eq!(scrolled.points.len(), 1);
+        assert_eq!(scrolled.points[0]["id"], json!(1));
+        server.join().expect("mock server must finish");
+    }
+
+    #[test]
+    fn read_json_reader_enforces_response_limit() {
+        let payload = format!(r#"{{"pad":"{}"}}"#, "a".repeat(128));
+        assert!(read_json_reader(payload.as_bytes(), payload.len())
+            .unwrap()
+            .is_some());
+        let err = read_json_reader(payload.as_bytes(), payload.len() - 1).unwrap_err();
+        assert_eq!(err, "Qdrant 応答が大きすぎます");
+        assert!(
+            scroll_response_limit(true) > scroll_response_limit(false)
+                && scroll_response_limit(false) > DEFAULT_MAX_RESPONSE_BYTES
+        );
     }
 
     #[test]
