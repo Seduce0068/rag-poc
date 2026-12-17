@@ -955,6 +955,35 @@ fn percent_encode_segment(value: &str) -> String {
     output
 }
 
+const MAX_QDRANT_DOCTOR_RESPONSE_BYTES: usize = 1_048_576;
+
+fn read_bounded_qdrant_json(
+    response: reqwest::blocking::Response,
+    read_err: &str,
+    parse_err: &str,
+) -> Result<Value, String> {
+    use std::io::Read as _;
+
+    if let Some(len) = response.content_length() {
+        if len > MAX_QDRANT_DOCTOR_RESPONSE_BYTES as u64 {
+            return Err("Qdrant 応答が大きすぎます".to_string());
+        }
+    }
+    let mut buf = Vec::new();
+    response
+        .take(MAX_QDRANT_DOCTOR_RESPONSE_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| read_err.to_string())?;
+    if buf.len() > MAX_QDRANT_DOCTOR_RESPONSE_BYTES {
+        return Err("Qdrant 応答が大きすぎます".to_string());
+    }
+    let text = std::str::from_utf8(&buf).map_err(|_| parse_err.to_string())?;
+    if text.trim().is_empty() {
+        return Err(parse_err.to_string());
+    }
+    serde_json::from_str::<Value>(text).map_err(|_| parse_err.to_string())
+}
+
 fn list_collections(
     endpoint: &ragcore::config::ValidatedEndpoint,
     timeout_secs: f64,
@@ -986,17 +1015,11 @@ fn list_collections(
     if status >= 400 {
         return Err(format!("Qdrant collection listing failed: HTTP {status}"));
     }
-    let text = response
-        .text()
-        .map_err(|_| {
-            "Qdrant 応答の読み取りに失敗しました（応答が途中で切れた可能性があります。再実行してください）"
-                .to_string()
-        })?;
-    if text.trim().is_empty() {
-        return Err("Qdrant collection listing response could not be parsed".to_string());
-    }
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|_| "Qdrant collection listing response could not be parsed".to_string())?;
+    let value = read_bounded_qdrant_json(
+        response,
+        "Qdrant 応答の読み取りに失敗しました（応答が途中で切れた可能性があります。再実行してください）",
+        "Qdrant collection listing response could not be parsed",
+    )?;
     parse_collections_response(&value)
 }
 
@@ -1027,14 +1050,11 @@ fn fetch_collection(
     if status >= 400 {
         return Err(format!("Qdrant collection check failed: HTTP {status}"));
     }
-    let text = response
-        .text()
-        .map_err(|_| "Qdrant 応答の読み取りに失敗しました".to_string())?;
-    if text.trim().is_empty() {
-        return Err("Qdrant collection response could not be parsed".to_string());
-    }
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|_| "Qdrant collection response could not be parsed".to_string())?;
+    let value = read_bounded_qdrant_json(
+        response,
+        "Qdrant 応答の読み取りに失敗しました",
+        "Qdrant collection response could not be parsed",
+    )?;
     Ok(Some(value))
 }
 
@@ -1228,5 +1248,52 @@ mod tests {
             }
         });
         assert_eq!(collection_dimension(&value), None);
+    }
+
+    fn spawn_single_http_response(status_line: &str, body: Vec<u8>) -> String {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let status_line = status_line.to_string();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf);
+                let header = format!(
+                    "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn list_collections_rejects_oversized_response() {
+        let base =
+            spawn_single_http_response("200 OK", vec![b' '; MAX_QDRANT_DOCTOR_RESPONSE_BYTES + 16]);
+        let cfg = ragcore::config::Config {
+            qdrant_url: base,
+            ..ragcore::config::Config::from_env().expect("config")
+        };
+        let endpoint = cfg.qdrant_endpoint().expect("url");
+        let err = list_collections(&endpoint, 2.0).expect_err("oversized response must fail");
+        assert!(err.contains("大きすぎます"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn fetch_collection_rejects_oversized_response() {
+        let base =
+            spawn_single_http_response("200 OK", vec![b' '; MAX_QDRANT_DOCTOR_RESPONSE_BYTES + 16]);
+        let cfg = ragcore::config::Config {
+            qdrant_url: base,
+            ..ragcore::config::Config::from_env().expect("config")
+        };
+        let endpoint = cfg.qdrant_endpoint().expect("url");
+        let err =
+            fetch_collection(&endpoint, "docs", 2.0).expect_err("oversized response must fail");
+        assert!(err.contains("大きすぎます"), "unexpected: {err}");
     }
 }
