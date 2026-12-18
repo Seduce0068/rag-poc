@@ -516,8 +516,16 @@ impl Config {
     pub fn resolve_corpus_dir(&self, raw: &Path) -> Result<PathBuf, String> {
         let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
         let root = repo_root();
-        let resolved =
-            resolve_corpus_dir_inner(raw, &root, self.allow_external_corpus, home.as_deref())?;
+        self.resolve_corpus_dir_with_root(raw, &root, home.as_deref())
+    }
+
+    fn resolve_corpus_dir_with_root(
+        &self,
+        raw: &Path,
+        root: &Path,
+        home: Option<&std::ffi::OsStr>,
+    ) -> Result<PathBuf, String> {
+        let resolved = resolve_corpus_dir_inner(raw, root, self.allow_external_corpus, home)?;
         // 相対パスはリポジトリルート基準で解決する（`--qrels` などの cwd 基準と混在しやすい）。
         // 実行ディレクトリ基準なら別の場所を指す場合だけ、取り違えを警告する。
         if !raw.is_absolute() {
@@ -537,7 +545,7 @@ impl Config {
         // 葉ディレクトリが未作成でも、途中の symlink によるリポジトリ外脱出を検出する。
         if let (Some(real_path), Ok(real_root)) = (
             canonicalize_existing_ancestor(&resolved),
-            std::fs::canonicalize(&root),
+            std::fs::canonicalize(root),
         ) {
             if !real_path.starts_with(&real_root) && !self.allow_external_corpus {
                 return Err(
@@ -1176,6 +1184,7 @@ mod tests {
 
     #[test]
     fn config_method_uses_env_backed_repo_root() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         let config = base();
         let resolved = config.resolve_corpus_dir(Path::new("docs")).unwrap();
         assert_eq!(resolved, repo_root().join("docs"));
@@ -1553,9 +1562,6 @@ mod tests {
     fn resolve_corpus_dir_rejects_symlink_escape_with_nonexistent_subdir() {
         use std::os::unix::fs::symlink;
 
-        let _guard = ENV_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let base_dir = std::env::temp_dir().join(format!(
             "ragcore-corpus-symlink-escape-{}",
             std::process::id()
@@ -1567,14 +1573,12 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         symlink(&outside, repo.join("escape_link")).unwrap();
 
-        let prev_root = env::var_os("RAG_REPO_ROOT");
-        env::set_var("RAG_REPO_ROOT", &repo);
         let config = base();
-        let res = config.resolve_corpus_dir(Path::new("escape_link/nonexistent_sub"));
-        match prev_root {
-            Some(val) => env::set_var("RAG_REPO_ROOT", val),
-            None => env::remove_var("RAG_REPO_ROOT"),
-        }
+        let res = config.resolve_corpus_dir_with_root(
+            Path::new("escape_link/nonexistent_sub"),
+            &repo,
+            None,
+        );
         let _ = std::fs::remove_dir_all(&base_dir);
 
         let err = res.expect_err("symlink escape with nonexistent leaf must be rejected");
