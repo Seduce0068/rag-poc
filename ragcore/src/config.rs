@@ -308,6 +308,29 @@ fn expand_tilde(path: &Path, home: Option<&OsStr>) -> PathBuf {
 
 /// ファイルシステムに触れずに `.` / `..` を解決する。
 /// Python の `Path.resolve(strict=False)` 相当（シンボリックリンクは展開しない）。
+/// 存在しない葉コンポーネントを保持したまま、最深の既存祖先を `canonicalize` する。
+fn canonicalize_existing_ancestor(path: &Path) -> Option<PathBuf> {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return Some(real);
+    }
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut cursor = path;
+    while let Some(name) = cursor.file_name() {
+        tail.push(name.to_os_string());
+        let Some(parent) = cursor.parent() else {
+            break;
+        };
+        if let Ok(mut real_parent) = std::fs::canonicalize(parent) {
+            for part in tail.into_iter().rev() {
+                real_parent.push(part);
+            }
+            return Some(real_parent);
+        }
+        cursor = parent;
+    }
+    None
+}
+
 fn normalize_lexically(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -510,9 +533,10 @@ impl Config {
                 }
             }
         }
-        // 実体が存在するなら symlink を解決して範囲を再確認する。
-        if let (Ok(real_path), Ok(real_root)) = (
-            std::fs::canonicalize(&resolved),
+        // 実体（または最深の既存親ディレクトリ）の symlink を解決して範囲を再確認する。
+        // 葉ディレクトリが未作成でも、途中の symlink によるリポジトリ外脱出を検出する。
+        if let (Some(real_path), Ok(real_root)) = (
+            canonicalize_existing_ancestor(&resolved),
             std::fs::canonicalize(&root),
         ) {
             if !real_path.starts_with(&real_root) && !self.allow_external_corpus {
@@ -533,6 +557,9 @@ impl Config {
         })?;
         if !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(format!("{name} must not contain credentials"));
+        }
+        if parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err(format!("{name} must not contain query or fragment"));
         }
         let scheme = parsed.scheme();
         let host = parsed.host_str().unwrap_or_default().to_lowercase();
@@ -1498,6 +1525,62 @@ mod tests {
             config.cloud.api_key.as_deref(),
             Some("sk-should-be-ignored"),
             "認証キーは RAG_ 別名を受け付けない"
+        );
+    }
+
+    #[test]
+    fn endpoint_urls_reject_query_and_fragment() {
+        for bad in [
+            "http://127.0.0.1:8090?foo=bar",
+            "http://127.0.0.1:8090#frag",
+            "https://api.example.com/v1?token=leak",
+            "https://api.example.com/v1#section",
+        ] {
+            let mut config = base();
+            config.allow_remote_endpoints = true;
+            config.allowed_endpoint_hosts = vec!["api.example.com".to_string()];
+            config.llama_server_url = bad.to_string();
+            let err = config.llama_endpoint().unwrap_err();
+            assert!(
+                err.contains("must not contain query or fragment"),
+                "url={bad}, err={err}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_corpus_dir_rejects_symlink_escape_with_nonexistent_subdir() {
+        use std::os::unix::fs::symlink;
+
+        let _guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let base_dir = std::env::temp_dir().join(format!(
+            "ragcore-corpus-symlink-escape-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base_dir);
+        let repo = base_dir.join("repo");
+        let outside = base_dir.join("outside");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, repo.join("escape_link")).unwrap();
+
+        let prev_root = env::var_os("RAG_REPO_ROOT");
+        env::set_var("RAG_REPO_ROOT", &repo);
+        let config = base();
+        let res = config.resolve_corpus_dir(Path::new("escape_link/nonexistent_sub"));
+        match prev_root {
+            Some(val) => env::set_var("RAG_REPO_ROOT", val),
+            None => env::remove_var("RAG_REPO_ROOT"),
+        }
+        let _ = std::fs::remove_dir_all(&base_dir);
+
+        let err = res.expect_err("symlink escape with nonexistent leaf must be rejected");
+        assert!(
+            err.contains("RAG_CORPUS_DIR must be under the repository"),
+            "err: {err}"
         );
     }
 }

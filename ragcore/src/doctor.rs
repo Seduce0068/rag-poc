@@ -44,11 +44,13 @@ pub fn has_error(checks: &[Check]) -> bool {
 /// 埋め込み接続確認に使う URL。cloud 有効時は base_url + `/models`、それ以外は
 /// `LLAMA_SERVER_URL` + `/v1/models`。解決できなければ `None`。
 pub fn embedding_check_url(config: &Config) -> Option<String> {
-    resolve_embedding_check_url(
-        config.cloud.enabled,
-        &config.cloud.base_url,
-        &config.llama_server_url,
-    )
+    if config.cloud.enabled {
+        let endpoint = config.cloud_endpoint().ok()?;
+        resolve_embedding_check_url(true, endpoint.url(), "")
+    } else {
+        let endpoint = config.llama_endpoint().ok()?;
+        resolve_embedding_check_url(false, "", endpoint.url())
+    }
 }
 
 /// `embedding_check_url` の純粋部分（テスト用に分離）。
@@ -1295,5 +1297,28 @@ mod tests {
         let err =
             fetch_collection(&endpoint, "docs", 2.0).expect_err("oversized response must fail");
         assert!(err.contains("大きすぎます"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn embedding_check_url_enforces_endpoint_validation() {
+        let mut cfg = ragcore::config::Config::from_env().expect("config");
+        cfg.cloud.enabled = false;
+        cfg.allow_remote_endpoints = false;
+        cfg.llama_server_url = "https://untrusted.example.invalid:8090".to_string();
+        assert_eq!(embedding_check_url(&cfg), None);
+
+        cfg.llama_server_url = "http://127.0.0.1:8090".to_string();
+        assert_eq!(
+            embedding_check_url(&cfg),
+            Some("http://127.0.0.1:8090/v1/models".to_string())
+        );
+
+        cfg.cloud.enabled = true;
+        cfg.cloud.base_url = "http://127.0.0.1:8090/v1".to_string();
+        assert_eq!(
+            embedding_check_url(&cfg),
+            None,
+            "cloud endpoint must require https"
+        );
     }
 }
