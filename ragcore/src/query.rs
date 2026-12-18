@@ -484,10 +484,15 @@ pub fn search(
                     .take(config.rerank_max_docs)
                     .map(text_of)
                     .collect();
-                let (system, user) = build_rerank_prompts(question, &chunks, style);
-                // クラウド chat 経路の場合のみ CloudClient を保持して usage を取得する。
-                // ローカル経路（llama）では usage を取得しない（None のまま）。
-                if config.cloud.chat_enabled {
+                if chunks.is_empty() {
+                    // 再ランク対象が 0 件（ヒットなし、または rerank_max_docs == 0）のときは
+                    // 空プロンプトでの不要な LLM 呼び出しを避け、元スコア層のみ付与する。
+                    apply_default_layers(&mut ranked);
+                } else {
+                    let (system, user) = build_rerank_prompts(question, &chunks, style);
+                    // クラウド chat 経路の場合のみ CloudClient を保持して usage を取得する。
+                    // ローカル経路（llama）では usage を取得しない（None のまま）。
+                    if config.cloud.chat_enabled {
                     match CloudClient::from_config(config) {
                         Ok(client) => {
                             match client.chat(
@@ -539,9 +544,15 @@ pub fn search(
                                 apply_default_layers(&mut ranked);
                             }
                         }
-                        Err(message) => {
-                            apply_default_layers(&mut ranked);
-                            push_error(&mut errors, "rerank", mode, &mask_error_message(&message));
+                            Err(message) => {
+                                apply_default_layers(&mut ranked);
+                                push_error(
+                                    &mut errors,
+                                    "rerank",
+                                    mode,
+                                    &mask_error_message(&message),
+                                );
+                            }
                         }
                     }
                 }
@@ -899,6 +910,32 @@ mod tests {
         assert_eq!(
             explain_missing_collection(&config, "connection refused".to_string()),
             "connection refused"
+        );
+    }
+
+    #[test]
+    fn hybrid_rerank_skips_llm_when_no_candidates() {
+        // Bind and immediately drop a loopback listener to obtain a closed port without network delay.
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            listener.local_addr().expect("local addr").port()
+        };
+        let mut config = test_config();
+        let closed = format!("http://127.0.0.1:{port}");
+        config.llama_server_url = closed.clone();
+        config.llama_chat_url = closed.clone();
+        config.qdrant_url = closed;
+        config.llama_timeout_secs = 1.0;
+        config.qdrant_timeout_secs = 1.0;
+        config.answer_timeout_secs = 1.0;
+
+        let result = search(&config, "hello", "hybrid-rerank", 5).expect("hybrid-rerank degrades");
+        assert!(result.hits.is_empty());
+        assert!(result.unchanged.is_none());
+        assert!(
+            result.errors.iter().all(|e| e.stage != "rerank"),
+            "unexpected rerank error when 0 candidates: {:?}",
+            result.errors
         );
     }
 }
