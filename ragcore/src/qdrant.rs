@@ -66,6 +66,17 @@ pub fn scroll_page_limit() -> Result<usize, String> {
     }
 }
 
+/// reqwest の送信エラーをタイムアウトと接続失敗に分けて整形する（URL や本文は含めない）。
+fn send_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "Qdrant への接続がタイムアウトしました (timeout); QDRANT_URL と起動状態を確認してください"
+            .to_string()
+    } else {
+        "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください"
+            .to_string()
+    }
+}
+
 /// f64 秒を安全な `Duration` へ変換する（負・NaN・無限大・過大値は既定値）。
 fn request_timeout(secs: f64) -> Duration {
     if secs.is_finite() && secs > 0.0 && secs <= MAX_TIMEOUT_SECS {
@@ -148,11 +159,7 @@ impl QdrantClient {
         if let Some(body) = body {
             builder = builder.json(body);
         }
-        let response = builder
-            .send()
-            .map_err(|_| {
-                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
-            })?;
+        let response = builder.send().map_err(send_error)?;
         let status = response.status().as_u16();
         if status >= 400 {
             return Err(status_error(context, status));
@@ -170,9 +177,7 @@ impl QdrantClient {
             .get(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|_| {
-                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
-            })?;
+            .map_err(send_error)?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -205,9 +210,7 @@ impl QdrantClient {
             .get(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|_| {
-                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
-            })?;
+            .map_err(send_error)?;
         exists_from_status(response.status().as_u16())
     }
 
@@ -230,9 +233,7 @@ impl QdrantClient {
             .delete(self.collection_url())
             .timeout(request_timeout(self.timeout_secs))
             .send()
-            .map_err(|_| {
-                "Qdrant への接続に失敗しました (connection error); QDRANT_URL と起動状態を確認してください".to_string()
-            })?;
+            .map_err(send_error)?;
         delete_from_status(response.status().as_u16())
     }
 
@@ -1001,5 +1002,28 @@ mod tests {
         assert!(scroll_page_limit().is_err(), "上限超えは範囲外");
 
         std::env::remove_var("RAG_QDRANT_MAX_SCROLL_PAGES");
+    }
+
+    #[test]
+    fn timeout_is_classified_as_timeout_not_connection() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (_stream, _) = listener.accept().expect("accept");
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+        });
+        let mut cfg = crate::config::Config::from_env().expect("config");
+        cfg.qdrant_url = format!("http://127.0.0.1:{port}");
+        let endpoint = cfg.qdrant_endpoint().expect("endpoint");
+        let client = QdrantClient::new(&endpoint, "test_col", 0.1).expect("client");
+        let err = client.collection_exists().expect_err("must time out");
+        let _ = tx.send(());
+        let _ = server.join();
+        assert!(err.contains("timeout"), "err: {err}");
+        assert_eq!(
+            crate::gate::classify_error_message(&err),
+            crate::gate::ErrorKind::Timeout
+        );
     }
 }

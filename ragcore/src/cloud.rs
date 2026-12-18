@@ -259,14 +259,14 @@ fn parse_embeddings(
             Value::String(encoded) => {
                 let bytes = decode_base64(encoded)
                     .map_err(|_| format!("embedding at index {position} is invalid base64"))?;
-                if bytes.len() % 4 != 0 {
+                let (chunks, remainder) = bytes.as_chunks::<4>();
+                if !remainder.is_empty() {
                     return Err(format!(
                         "embedding at index {position} has invalid base64 length"
                     ));
                 }
-                for chunk in bytes.chunks_exact(4) {
-                    let array: [u8; 4] = chunk.try_into().expect("chunk length checked");
-                    numbers.push(f32::from_le_bytes(array) as f64);
+                for array in chunks {
+                    numbers.push(f32::from_le_bytes(*array) as f64);
                 }
             }
             _ => {
