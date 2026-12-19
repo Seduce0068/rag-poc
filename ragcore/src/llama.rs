@@ -121,6 +121,11 @@ fn read_json_limited(
     max_bytes: u64,
 ) -> Result<Value, String> {
     use std::io::Read as _;
+    if let Some(len) = response.content_length() {
+        if len > max_bytes {
+            return Err("llama-server 応答が大きすぎます".to_string());
+        }
+    }
     let mut buf = Vec::new();
     response
         .take(max_bytes.saturating_add(1))

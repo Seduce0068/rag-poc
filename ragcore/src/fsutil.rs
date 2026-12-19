@@ -27,13 +27,48 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("output");
-    // PID + 単調カウンタで一意化し、同一プロセスの並列呼び出しでも衝突しない。
+    // PID + 単調カウンタで一意化し、O_EXCL (create_new) で既存ファイルや symlink の追従を防ぐ。
     static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nonce = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = path.with_file_name(format!(".{name}.{}.{nonce}.tmp", std::process::id()));
+    const MAX_TEMP_ATTEMPTS: usize = 16;
+    let mut created: Option<(std::path::PathBuf, std::fs::File)> = None;
+    let mut last_err: Option<std::io::Error> = None;
+    for _ in 0..MAX_TEMP_ATTEMPTS {
+        let nonce = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = path.with_file_name(format!(".{name}.{}.{nonce}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                created = Some((candidate, file));
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                last_err = Some(error);
+                continue;
+            }
+            Err(error) => {
+                return Err(format!(
+                    "failed to create temp file {}: {error}",
+                    candidate.display()
+                ));
+            }
+        }
+    }
+    let (temp, mut file) = match created {
+        Some(pair) => pair,
+        None => {
+            let detail = last_err
+                .map(|error| error.to_string())
+                .unwrap_or_else(|| "file already exists".to_string());
+            return Err(format!(
+                "failed to create unique temp file for {}: {detail}",
+                path.display()
+            ));
+        }
+    };
     let write_res: Result<(), String> = (|| {
-        let mut file = std::fs::File::create(&temp)
-            .map_err(|error| format!("failed to create temp file {}: {error}", temp.display()))?;
         file.write_all(content.as_bytes())
             .map_err(|error| format!("failed to write {}: {error}", temp.display()))?;
         file.flush()
@@ -42,6 +77,7 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
             .map_err(|error| format!("failed to sync {}: {error}", temp.display()))?;
         Ok(())
     })();
+    drop(file);
     if let Err(err) = write_res {
         let _ = std::fs::remove_file(&temp);
         return Err(err);
@@ -151,6 +187,37 @@ mod tests {
         let oversized_err = read_to_string_limited(&exact, 7).unwrap_err();
         assert_eq!(oversized_err.kind(), std::io::ErrorKind::InvalidData);
         assert!(oversized_err.to_string().contains("7-byte limit"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_file_atomic_never_follows_preexisting_temp_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let dir =
+            std::env::temp_dir().join(format!("ragcore-atomic-symlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "untouched").unwrap();
+        let target = dir.join("out.json");
+        // Pre-seed a range of candidate temp names with symlinks to victim.
+        let pid = std::process::id();
+        for nonce in 0..8 {
+            let link = dir.join(format!(".out.json.{pid}.{nonce}.tmp"));
+            let _ = symlink(&victim, &link);
+        }
+
+        write_file_atomic(&target, "fresh").unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "fresh");
+        assert_eq!(
+            std::fs::read_to_string(&victim).unwrap(),
+            "untouched",
+            "symlink target must never be overwritten"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
