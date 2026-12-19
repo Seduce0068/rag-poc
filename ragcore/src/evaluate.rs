@@ -216,8 +216,8 @@ pub fn ndcg_at(relevant: &[String], retrieved: &[String], k: usize) -> f64 {
     for (index, source) in head.iter().enumerate() {
         let rank = index + 1;
         for expected in relevant {
-            let key = expected.to_lowercase();
-            if credited.contains(&key) {
+            let key = normalize(expected);
+            if key.is_empty() || credited.contains(&key) {
                 continue;
             }
             if source_matches(source, expected) {
@@ -229,8 +229,12 @@ pub fn ndcg_at(relevant: &[String], retrieved: &[String], k: usize) -> f64 {
     }
 
     // 重複した relevant をそのまま数えると IDCG が過大になり nDCG が 1.0 に届かない。
-    // DCG 側の credited と同じキー（小文字化）でユニーク化する。
-    let mut unique: Vec<String> = relevant.iter().map(|value| value.to_lowercase()).collect();
+    // source_matches と同じ正規化キー（パス区切り・前後空白・小文字化）でユニーク化し、空要素は除外する。
+    let mut unique: Vec<String> = relevant
+        .iter()
+        .map(|value| normalize(value))
+        .filter(|key| !key.is_empty())
+        .collect();
     unique.sort();
     unique.dedup();
     let ideal = unique.len().min(k);
@@ -323,7 +327,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 /// hasher に更新した SHA-256 hex と件数を返す。
 pub fn corpus_fingerprint(paths: &[(String, Vec<u8>)]) -> CorpusFingerprint {
     let mut ordered: Vec<&(String, Vec<u8>)> = paths.iter().collect();
-    ordered.sort_by(|a, b| a.0.cmp(&b.0));
+    ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
     let mut hasher = Sha256::new();
     let mut count = 0;
@@ -416,6 +420,9 @@ fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
         }
         reject_placeholder(question, &format!("{field}.query"))?;
         for term in strict_string_array(query.get("expected"), &format!("{field}.expected"))? {
+            if term.trim().is_empty() {
+                return Err(format!("{field}.expected must not contain empty terms"));
+            }
             reject_placeholder(&term, &format!("{field}.expected"))?;
         }
     }
@@ -443,10 +450,6 @@ fn validate_qrels(simple: &[Value], heldout: &[Value]) -> Result<(), String> {
             return Err(format!("{field}.id is duplicated"));
         }
         strict_string_array(query.get("expected"), &format!("{field}.expected"))?;
-        strict_string_array(
-            query.get("relevant_sources"),
-            &format!("{field}.relevant_sources"),
-        )?;
     }
     Ok(())
 }
@@ -893,6 +896,9 @@ fn accumulate_usage(total: &mut Option<Value>, incoming: &Option<Value>) {
             continue;
         }
         let sum = target.get(key).and_then(Value::as_f64).unwrap_or(0.0) + number;
+        if !sum.is_finite() {
+            continue;
+        }
         target.insert(key.clone(), json!(sum));
         adopted = true;
     }
@@ -2003,5 +2009,44 @@ mod tests {
         );
 
         std::env::remove_var("RAG_EVAL_REPEAT");
+    }
+
+    #[test]
+    fn ndcg_at_normalizes_separators_and_whitespace_for_dedup() {
+        let relevant = vec![
+            r"dir\doc.md".to_string(),
+            " dir/doc.md ".to_string(),
+            "   ".to_string(),
+        ];
+        let retrieved = vec!["dir/doc.md".to_string(), "dir/doc.md".to_string()];
+        let score = ndcg_at(&relevant, &retrieved, 3);
+        assert!((score - 1.0).abs() < 1e-9, "score: {score}");
+    }
+
+    #[test]
+    fn validate_qrels_rejects_blank_expected_terms() {
+        let simple = vec![json!({"query": "q", "expected": ["  "]})];
+        let err = validate_qrels(&simple, &[]).unwrap_err();
+        assert!(err.contains("expected"), "err: {err}");
+    }
+
+    #[test]
+    fn accumulate_usage_ignores_overflowing_sum() {
+        let mut total = Some(json!({"tokens": f64::MAX}));
+        accumulate_usage(&mut total, &Some(json!({"tokens": f64::MAX})));
+        assert_eq!(total.unwrap()["tokens"].as_f64(), Some(f64::MAX));
+    }
+
+    #[test]
+    fn fingerprint_tiebreaks_duplicate_paths_deterministically() {
+        let forward = corpus_fingerprint(&[
+            ("a.md".to_string(), b"second".to_vec()),
+            ("a.md".to_string(), b"first".to_vec()),
+        ]);
+        let reversed = corpus_fingerprint(&[
+            ("a.md".to_string(), b"first".to_vec()),
+            ("a.md".to_string(), b"second".to_vec()),
+        ]);
+        assert_eq!(forward.sha256, reversed.sha256);
     }
 }

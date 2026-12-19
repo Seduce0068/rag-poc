@@ -193,6 +193,9 @@ impl KeywordRanker {
 
     /// 1 point を評価して、上位 k 件に入る場合だけ保持する。
     pub fn push(&mut self, point: &Value) {
+        if self.top_k == 0 || self.terms.is_empty() {
+            return;
+        }
         let text = text_of(point);
         let score = keyword_score(&text, &self.terms);
         if score <= 0.0 {
@@ -604,7 +607,7 @@ pub fn rerank_score_instruction(count: usize, style: &str) -> String {
              index は 0 から {last} まで必ず全件出力してください。\n\
              JSON 以外の文章は一切出力しないでください。\n\
              出力形式: {{\"scores\":[{example}]}}",
-            last = count as isize - 1,
+            last = count.saturating_sub(1),
         )
     } else {
         // 例示は 1（関連）と 0（非関連）を混在させ、index は 1-based のまま。
@@ -1227,5 +1230,19 @@ mod tests {
         let ids: Vec<&str> = fused.iter().filter_map(|v| v["id"].as_str()).collect();
         assert!(ids.contains(&"a"));
         assert!(ids.contains(&"b"));
+    }
+
+    #[test]
+    fn keyword_ranker_top_k_zero_returns_empty() {
+        let terms = vec!["rust".to_string()];
+        let mut ranker = KeywordRanker::new(&terms, 0);
+        ranker.push(&json!({"id": 1, "text": "rust"}));
+        assert!(ranker.finish().is_empty());
+    }
+
+    #[test]
+    fn rerank_score_instruction_zero_count_does_not_underflow() {
+        let legacy = rerank_score_instruction(0, "legacy");
+        assert!(!legacy.contains("-1"), "legacy: {legacy}");
     }
 }
