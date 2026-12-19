@@ -19,7 +19,6 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -634,24 +633,12 @@ fn write_checkpoint_atomic(path: &Path, keys: &HashSet<String>) -> Result<(), St
     .map_err(|_| "checkpoint serialization failed".to_string())?;
 
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|_| "checkpoint directory create failed".to_string())?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|_| "checkpoint directory create failed".to_string())?;
+        }
     }
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("checkpoint");
-    let temp = path.with_file_name(format!(".{name}.tmp"));
-    {
-        let mut file =
-            fs::File::create(&temp).map_err(|_| "checkpoint temp create failed".to_string())?;
-        file.write_all(text.as_bytes())
-            .map_err(|_| "checkpoint temp write failed".to_string())?;
-        file.flush()
-            .map_err(|_| "checkpoint temp flush failed".to_string())?;
-        file.sync_all()
-            .map_err(|_| "checkpoint temp sync failed".to_string())?;
-    }
-    fs::rename(&temp, path).map_err(|_| "checkpoint rename failed".to_string())
+    crate::fsutil::write_file_atomic(path, &text).map_err(|_| "checkpoint write failed".to_string())
 }
 
 /// payload の text に空白以外が含まれるか（クラウド経路の空チャンク除外判定）。
@@ -2793,5 +2780,23 @@ mod tests {
         assert!(depth.contains("RAG_SCAN_MAX_DEPTH"));
         assert!(!depth.contains('/'));
         assert!(!depth.contains("secret"));
+    }
+
+    #[test]
+    fn write_checkpoint_atomic_cleans_up_temp_on_rename_failure() {
+        let dir = std::env::temp_dir().join(format!("ragcore-ckpt-fail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let target_dir = dir.join("checkpoint-is-dir");
+        fs::create_dir_all(&target_dir).unwrap();
+        let keys: HashSet<String> = ["a".to_string()].into_iter().collect();
+        let err = write_checkpoint_atomic(&target_dir, &keys).unwrap_err();
+        assert!(err.contains("checkpoint write failed"), "err: {err}");
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0, "temp file left behind");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

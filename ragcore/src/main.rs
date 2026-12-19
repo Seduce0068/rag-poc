@@ -13,6 +13,13 @@ macro_rules! outln {
 use std::io::{self, Read};
 use std::path::Path;
 
+/// CLI が読み込む JSON 成果物・stdin op 入力のサイズ上限（16 MiB）。
+const MAX_CLI_JSON_BYTES: u64 = 16 * 1024 * 1024;
+/// `--questions-file` のサイズ上限（4 MiB）。
+const MAX_QUESTIONS_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// `gen-qrels` で見出し抽出に読むコーパスファイルの上限（16 MiB）。
+const MAX_CORPUS_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
+
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
 
@@ -367,7 +374,8 @@ fn fill_simple_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: 
         let Some(path) = resolve_corpus_source(&canonical_root, &source) else {
             continue;
         };
-        let Ok(body) = std::fs::read_to_string(&path) else {
+        let Ok(body) = ragcore::fsutil::read_to_string_limited(&path, MAX_CORPUS_PREVIEW_BYTES)
+        else {
             continue;
         };
         let (heading, _) = draft_query_and_term(&body);
@@ -422,7 +430,8 @@ fn fill_qrels_from_corpus(skeleton: &mut Value, root: &std::path::Path, names: &
             skipped += 1;
             continue;
         };
-        let Ok(body) = std::fs::read_to_string(&path) else {
+        let Ok(body) = ragcore::fsutil::read_to_string_limited(&path, MAX_CORPUS_PREVIEW_BYTES)
+        else {
             skipped += 1;
             continue;
         };
@@ -504,12 +513,13 @@ fn run_gen_qrels(
 
 /// `.env` を生成する。既存ファイルは `force` が無い限り上書きしない。
 fn read_json_file(path: &Path) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| {
-        format!(
-            "failed to read {}: {error} (check the path and its permissions)",
-            path.display()
-        )
-    })?;
+    let text =
+        ragcore::fsutil::read_to_string_limited(path, MAX_CLI_JSON_BYTES).map_err(|error| {
+            format!(
+                "failed to read {}: {error} (check the path and its permissions)",
+                path.display()
+            )
+        })?;
     serde_json::from_str(&text).map_err(|error| {
         format!(
             "{} is not valid JSON: {error} (pass an evaluate/query artifact written by this tool)",
@@ -683,7 +693,7 @@ fn valid_iso_date(value: &str) -> bool {
     let year: u32 = value[0..4].parse().unwrap_or(0);
     let month: u32 = value[5..7].parse().unwrap_or(0);
     let day: u32 = value[8..10].parse().unwrap_or(0);
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
     let days_in_month = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -1936,8 +1946,11 @@ fn run_cli(cli: Cli) -> Result<(), String> {
                             .to_string(),
                     );
                 }
-                let body = std::fs::read_to_string(path)
-                    .map_err(|error| format!("questions file read failed: {error}"))?;
+                let body = ragcore::fsutil::read_to_string_limited(
+                    Path::new(path),
+                    MAX_QUESTIONS_FILE_BYTES,
+                )
+                .map_err(|error| format!("questions file read failed: {error}"))?;
                 let filters = HitFilters {
                     source_prefix: &source_prefix,
                     source_exclude: &source_exclude,
@@ -2320,10 +2333,20 @@ fn run_cli(cli: Cli) -> Result<(), String> {
 }
 
 fn run_op_mode() {
-    let mut input = String::new();
-    if let Err(err) = io::stdin().read_to_string(&mut input) {
+    let mut raw = Vec::new();
+    if let Err(err) = io::stdin()
+        .take(MAX_CLI_JSON_BYTES.saturating_add(1))
+        .read_to_end(&mut raw)
+    {
         fail(&format!("stdin read failed: {err}"));
     }
+    if raw.len() as u64 > MAX_CLI_JSON_BYTES {
+        fail(&format!("stdin exceeds {MAX_CLI_JSON_BYTES}-byte limit"));
+    }
+    let input = match String::from_utf8(raw) {
+        Ok(text) => text,
+        Err(err) => fail(&format!("stdin is not valid UTF-8: {err}")),
+    };
     let value: Value = match serde_json::from_str(&input) {
         Ok(value) => value,
         Err(err) => fail(&format!("invalid JSON: {err}")),
@@ -2561,7 +2584,7 @@ fn run_check_eval_results(value: &Value) -> Result<String, String> {
                 return Err(format!("eval results file {name}: {reason}"));
             }
         }
-        let content = std::fs::read_to_string(path)
+        let content = ragcore::fsutil::read_to_string_limited(Path::new(path), MAX_CLI_JSON_BYTES)
             .map_err(|_| format!("eval results file {name}: invalid data"))?;
         let name = Path::new(path)
             .file_name()
