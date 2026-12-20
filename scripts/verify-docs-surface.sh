@@ -21,7 +21,10 @@ docs = docs_path.read_text(encoding="utf-8")
 status = 0
 
 # 1. doctor の検査名（`make_check("name", ...)` から抽出）。
-doctor = (src_dir / "doctor.rs").read_text(encoding="utf-8")
+doctor_path = src_dir / "doctor" / "mod.rs"
+if not doctor_path.is_file():
+    doctor_path = src_dir / "doctor.rs"
+doctor = doctor_path.read_text(encoding="utf-8")
 check_names = sorted(set(re.findall(r'make_check\(\s*"([a-z_]+)"', doctor)))
 missing = [n for n in check_names if f"| `{n}` |" not in docs]
 if missing:

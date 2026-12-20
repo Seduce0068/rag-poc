@@ -17,11 +17,13 @@ concurrency:
 
 jobs:
   gates:
-    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@d629cdf88214f02ad5589236b193c53cd8c9711c # v1
+    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@88e1b25b9f89a88a53844e87c20e527bea98142a
     with:
       working_directory: ragcore
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'self-hosted' }}
       clippy_args: -D clippy::undocumented_unsafe_blocks
+      warn_rs_bytes: 45000
+      max_rs_bytes: 49999
       # 委譲先 rust-gates.yml@v1 に fmt(--check) / clippy(-D warnings + clippy_args) の
       # 固定ゲートがあるため、extra_gates への重複追加はしない（CONTRIBUTING と同等）。
       # cargo-audit は委譲先の audit input でツール導入ごと実行する（ragcore/Cargo.lock あり）。
@@ -30,6 +32,11 @@ jobs:
         # 煙テストはローカルと同一のスクリプトを使う（cwd は ragcore/ なので 1 つ上へ）。
         (cd .. && bash scripts/ci-smoke.sh)
         (cd .. && npx -y markdownlint-cli2@0.18.1 AGENTS.md README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md)
+
+  lint-gates:
+    uses: Seduce0068/workflows/.github/workflows/lint-gates.yml@88e1b25b9f89a88a53844e87c20e527bea98142a
+    with:
+      runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'self-hosted' }}
 
   secret-scan:
     uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@d629cdf88214f02ad5589236b193c53cd8c9711c # v1

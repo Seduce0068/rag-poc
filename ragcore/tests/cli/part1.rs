@@ -1,0 +1,941 @@
+use crate::{bin_command, temp_dir};
+
+#[test]
+fn version_flag_does_not_fall_into_op_mode() {
+    let output = bin_command().arg("--version").output().expect("run");
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("ragcore"));
+}
+
+#[test]
+fn help_lists_every_subcommand() {
+    let output = bin_command().arg("--help").output().expect("run");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for sub in ["ingest", "query", "evaluate", "doctor", "init", "gen-qrels"] {
+        assert!(stdout.contains(sub), "help should mention {sub}");
+    }
+}
+
+#[test]
+fn init_writes_env_and_refuses_overwrite() {
+    let dir = temp_dir("init");
+    let target = dir.join("out.env");
+    let shown = target.to_string_lossy().to_string();
+
+    let first = bin_command()
+        .args(["init", "--preset", "local", "--output", &shown])
+        .output()
+        .expect("run");
+    assert!(first.status.success());
+    let body = std::fs::read_to_string(&target).expect("env written");
+    assert!(body.contains("RAG_CORPUS_DIR=corpus-subset"));
+
+    let second = bin_command()
+        .args(["init", "--preset", "local", "--output", &shown])
+        .output()
+        .expect("run");
+    assert!(!second.status.success());
+    assert!(String::from_utf8_lossy(&second.stderr).contains("already exists"));
+
+    let forced = bin_command()
+        .args(["init", "--preset", "gemini", "--output", &shown, "--force"])
+        .output()
+        .expect("run");
+    assert!(forced.status.success());
+    assert!(std::fs::read_to_string(&target)
+        .expect("env")
+        .contains("RAG_PRESET=gemini"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_writes_valid_skeleton() {
+    let dir = temp_dir("genqrels");
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).expect("corpus");
+    std::fs::write(corpus.join("one.md"), "# one\n\nbody\n").expect("write");
+    std::fs::write(corpus.join("two.txt"), "plain text\n").expect("write");
+    let out = dir.join("qrels.json");
+    let shown = out.to_string_lossy().to_string();
+
+    let output = bin_command()
+        .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            &corpus.to_string_lossy(),
+            "--output",
+            &shown,
+        ])
+        .output()
+        .expect("run");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).expect("qrels")).expect("json");
+    assert_eq!(parsed["schema_version"], 1);
+    let heldout = parsed["heldout_queries"].as_array().expect("heldout");
+    assert_eq!(heldout.len(), 2);
+    let sources: Vec<&str> = heldout
+        .iter()
+        .filter_map(|entry| entry["relevant_sources"][0].as_str())
+        .collect();
+    assert!(sources.contains(&"one.md"));
+    assert!(sources.contains(&"two.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_rejects_empty_corpus() {
+    let dir = temp_dir("emptyqrels");
+    let corpus = dir.join("empty");
+    std::fs::create_dir_all(&corpus).expect("corpus");
+    let out = dir.join("qrels.json");
+    let output = bin_command()
+        .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            &corpus.to_string_lossy(),
+            "--output",
+            &out.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no Markdown files"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn error_paths_exit_with_code_one() {
+    let dir = temp_dir("error-paths");
+    let nope_env = dir.join("nope.env").to_string_lossy().to_string();
+    let cases: Vec<(&str, Vec<&str>, Option<&str>)> = vec![
+        (
+            "unknown preset",
+            vec!["init", "--preset", "nope", "--output", nope_env.as_str()],
+            None,
+        ),
+        ("empty mode", vec!["query", "x", "--mode", ""], None),
+        ("unknown op", vec![], Some(r#"{"op":"nope"}"#)),
+    ];
+    for (name, args, stdin) in cases {
+        let mut cmd = bin_command();
+        cmd.args(&args);
+        if let Some(payload) = stdin {
+            use std::io::Write as _;
+            use std::process::Stdio;
+            cmd.stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let mut child = cmd.spawn().expect("spawn");
+            child
+                .stdin
+                .as_mut()
+                .expect("stdin")
+                .write_all(payload.as_bytes())
+                .expect("write");
+            let output = child.wait_with_output().expect("wait");
+            assert_eq!(output.status.code(), Some(1), "{name} should exit 1");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("unknown op"),
+                "{name} should say which op is unknown: {stderr}"
+            );
+            continue;
+        }
+        let output = cmd.output().expect("run");
+        assert_eq!(output.status.code(), Some(1), "{name} should exit 1");
+        assert!(
+            !String::from_utf8_lossy(&output.stderr).is_empty(),
+            "{name} should report on stderr"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_rejects_zero_heldout_limit() {
+    let dir = temp_dir("heldout-limit");
+    let output = bin_command()
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            &dir.join("heldout.json").to_string_lossy(),
+            "--heldout-limit",
+            "0",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("must be positive"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn evaluate_rejects_qrels_without_queries() {
+    let dir = temp_dir("emptyqrels-eval");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"schema_version":1,"simple_queries":[],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = bin_command()
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no queries"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn query_rejects_conflicting_ngram_flags() {
+    let output = bin_command()
+        .args(["query", "x", "--ngram", "--no-ngram", "--no-answer"])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used together"));
+}
+
+/// `evaluate --csv` も他と同じ作法（失敗時は JSON を書かない）。
+#[test]
+fn evaluate_csv_path_is_checked_before_searching() {
+    let dir = temp_dir("evaluate-csv");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = dir.join("out.json");
+    let missing_csv = dir.join("nodir").join("out.csv");
+
+    let bad = bin_command()
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &output.to_string_lossy(),
+            "--csv",
+            &missing_csv.to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(
+        !output.exists(),
+        "output JSON must not be written when the CSV path is unusable"
+    );
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("output directory does not exist"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn evaluate_rejects_out_of_range_thresholds_without_baseline() {
+    let dir = temp_dir("thresholds");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"schema_version":1,"simple_queries":[{"query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    for args in [
+        vec!["--max-recall-drop", "2"],
+        vec!["--max-ndcg-drop", "1.5"],
+        vec!["--repeat", "0"],
+    ] {
+        let mut cmd = bin_command();
+        cmd.args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+        ]);
+        cmd.args(&args);
+        let output = cmd.output().expect("run");
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(!String::from_utf8_lossy(&output.stderr).is_empty());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gen_qrels_auto_fill_reports_and_fills_placeholders() {
+    let dir = temp_dir("auto-fill");
+    let out = dir.join("qrels.json");
+    let output = bin_command()
+        .args([
+            "gen-qrels",
+            "--corpus-dir",
+            "corpus-subset",
+            "--output",
+            &out.to_string_lossy(),
+            "--auto-fill",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("auto-fill: filled"), "stderr: {stderr}");
+    let body = std::fs::read_to_string(&out).expect("qrels");
+    let parsed: serde_json::Value = serde_json::from_str(&body).expect("json");
+    let entries = parsed["heldout_queries"].as_array().expect("heldout");
+    assert!(entries
+        .iter()
+        .any(|entry| entry["auto_filled"] == serde_json::json!(true)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn compare_rejects_thresholds_for_query_artifacts() {
+    let dir = temp_dir("compare-hits");
+    let artifact = dir.join("query.json");
+    std::fs::write(
+        &artifact,
+        r#"{"hits":[{"id":1,"source":"a.md","score":0.5}]}"#,
+    )
+    .expect("artifact");
+    let output = bin_command()
+        .args([
+            "compare",
+            "--left",
+            &artifact.to_string_lossy(),
+            "--right",
+            &artifact.to_string_lossy(),
+            "--max-recall-drop",
+            "0",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("evaluation artifacts only"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn query_input_applies_sort_to_json_output() {
+    let dir = temp_dir("input-sort");
+    let artifact = dir.join("query.json");
+    std::fs::write(
+        &artifact,
+        r#"{"hits":[{"id":2,"source":"b.md","score":0.1},{"id":1,"source":"a.md","score":0.9}]}"#,
+    )
+    .expect("artifact");
+    let output = bin_command()
+        .args([
+            "query",
+            "unused",
+            "--input",
+            &artifact.to_string_lossy(),
+            "--format",
+            "json",
+            "--sort",
+            "source",
+            "--order",
+            "asc",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.find("a.md") < stdout.find("b.md"),
+        "sorted json must put a.md first: {stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ingest_dry_run_does_not_require_existing_collection() {
+    // Qdrant が無い環境では HTTP で失敗するが、その場合も「404 で落ちる」のではなく
+    // 接続エラーとして扱われることを確認する（新規コレクションの扱いの回帰防止）。
+    let output = bin_command()
+        .args([
+            "ingest",
+            "--dry-run",
+            "--collection",
+            "cli-dry-run-missing-collection",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        // 埋め込み先も落としておく（既定ポートで llama-server が動いている環境では
+        // 埋め込みが成功してしまい、この検証の前提が崩れる）。
+        .env("LLAMA_SERVER_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-dry-run-missing-collection")
+        .output()
+        .expect("run");
+    // 到達できない Qdrant でも、404 由来のメッセージにはならず、接続エラーとして扱われる。
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("HTTP 404"), "stderr: {stderr}");
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    // 進捗行の後に JSON のエラー行が出るので、JSON 行だけを取り出して検証する。
+    let json_line = stderr
+        .lines()
+        .find(|line| line.trim_start().starts_with('{'))
+        .unwrap_or_else(|| panic!("no JSON error line: {stderr}"));
+    let parsed: serde_json::Value = serde_json::from_str(json_line).expect("json error");
+    assert_eq!(parsed["error_code"], serde_json::json!("connection"));
+    assert_eq!(parsed["retryable"], serde_json::json!(true));
+}
+
+/// フィルタ系のオプションは Qdrant 無しでも「引数として通る」ことを確認する
+/// （拒否されるべき組み合わせではないことの回帰防止）。
+#[test]
+fn query_filter_flags_are_accepted() {
+    for flag in [
+        "--source-prefix",
+        "--source-exclude",
+        "--heading-contains",
+        "--modified-before",
+        "--modified-after",
+    ] {
+        let output = bin_command()
+            .args([
+                "query",
+                "x",
+                flag,
+                "2026-01-01",
+                "--format",
+                "json",
+                "--no-answer",
+            ])
+            .env("QDRANT_URL", "http://127.0.0.1:9")
+            .output()
+            .expect("run");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // 引数解釈で落ちていないこと（接続失敗は許容する）。
+        assert!(
+            !stderr.contains("unexpected argument") && !stderr.contains("invalid value"),
+            "flag {flag} rejected: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn ingest_accepts_skip_unreadable_and_external_corpus() {
+    let dir = temp_dir("ingest-flags");
+    std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
+    let output = bin_command()
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &dir.to_string_lossy(),
+            "--allow-external-corpus",
+            "--skip-unreadable",
+            "--dry-run",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        // 他の ingest テストとロックを取り合わないよう、専用コレクションにする。
+        .env("RAG_COLLECTION", "cli-ingest-flags")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("unexpected argument"), "stderr: {stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ingest_rejects_invalid_scan_limits() {
+    let output = bin_command()
+        .args(["ingest", "--dry-run"])
+        .env("RAG_COLLECTION", "cli-scan-limits")
+        .env("RAG_SCAN_MAX_FILES", "abc")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("RAG_SCAN_MAX_FILES"));
+}
+
+/// dry-run は「何件がチェックポイントでスキップされるか」も表示する
+/// （キー収集を dry-run で省いた退行の再発防止）。
+/// ヒット差分が無いときは「実行できた」ことが分かる行を出す
+/// （無出力だと自動化側で成否を判断できない）。
+/// 出力先ディレクトリが無いときは、パスと対処を示すエラーで止まる。
+/// `--summary` は増分投入の実効値（embedded / skipped）を含む。
+/// `ingest --summary` も他の出力と同じく、親ディレクトリが無ければ走査前に止まる。
+#[test]
+fn ingest_summary_path_is_checked_before_scanning() {
+    let dir = temp_dir("ingest-summary-missing-dir");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).expect("corpus");
+    std::fs::write(corpus.join("a.md"), "# A\n本文\n").expect("doc");
+    let missing = dir.join("nodir").join("summary.json");
+    let out = bin_command()
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &corpus.to_string_lossy(),
+            "--summary",
+            &missing.to_string_lossy(),
+        ])
+        .env("RAG_ALLOW_EXTERNAL_CORPUS", "1")
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("output directory does not exist"),
+        "stderr: {stderr}"
+    );
+    assert!(!missing.exists(), "summary must not be written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ingest_summary_reports_embedded_and_skipped() {
+    let dir = temp_dir("ingest-summary");
+    std::fs::create_dir_all(dir.join("corpus")).expect("dir");
+    std::fs::write(dir.join("corpus/a.md"), "# A\n本文\n").expect("write");
+    let summary = dir.join("summary.json");
+    let output = bin_command()
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &dir.join("corpus").to_string_lossy(),
+            "--allow-external-corpus",
+            "--summary",
+            &summary.to_string_lossy(),
+            "--dry-run",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-summary-fields")
+        // Qdrant に触らずに dry-run を完走させる（prune とチェックポイントを切る）。
+        .env("RAG_INGEST_PRUNE", "0")
+        .env("RAG_INGEST_CHECKPOINT", "0")
+        .output()
+        .expect("run");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = std::fs::read_to_string(&summary).expect("summary");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+    for key in [
+        "chunks",
+        "embedded",
+        "skipped",
+        "pruned",
+        "recreated",
+        "elapsed_ms",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key} in {text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn output_to_missing_directory_is_explained() {
+    let dir = temp_dir("output-missing-dir");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"x","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let output = bin_command()
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("no-such-dir/eval.json").to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("output directory does not exist") || stderr.contains("failed"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `compare --format json` のキーが docs/reference.md に載っていること。
+#[test]
+fn compare_output_keys_are_documented() {
+    let dir = temp_dir("compare-keys-documented");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let artifact = dir.join("eval.json");
+    std::fs::write(
+        &artifact,
+        r##"{"summary":{"recall_rates":{"keyword":1.0},"heldout_ndcg_rates":{"keyword":0.5}},"results":[]}"##,
+    )
+    .expect("artifact");
+    let output = bin_command()
+        .args([
+            "compare",
+            "--left",
+            &artifact.to_string_lossy(),
+            "--right",
+            &artifact.to_string_lossy(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&output.stdout)).expect("json");
+    let mut top: Vec<&str> = parsed
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    top.sort_unstable();
+    assert_eq!(top, vec!["rows"]);
+    let mut row: Vec<&str> = parsed["rows"][0]
+        .as_object()
+        .expect("row")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    row.sort_unstable();
+    assert_eq!(
+        row,
+        vec![
+            "left_ndcg",
+            "left_recall",
+            "mode",
+            "ndcg_delta",
+            "recall_delta",
+            "right_ndcg",
+            "right_recall",
+        ]
+    );
+    let docs = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .join("docs/reference.md"),
+    )
+    .expect("docs/reference.md");
+    for key in top.iter().chain(row.iter()) {
+        let quoted = format!("`{key}`");
+        let bare_ok = docs.contains(&quoted) || docs.contains(key);
+        assert!(
+            bare_ok,
+            "docs/reference.md に `{key}` の記載がありません（compare の JSON キーを足したら docs も更新すること）"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn compare_reports_no_hit_differences_explicitly() {
+    let dir = temp_dir("compare-no-diff");
+    let artifact = dir.join("q.json");
+    std::fs::write(
+        &artifact,
+        r#"{"hits":[{"id":1,"source":"a.md","score":0.5},{"id":2,"source":"b.md","score":0.4}]}"#,
+    )
+    .expect("write");
+    let output = bin_command()
+        .args([
+            "compare",
+            "--left",
+            &artifact.to_string_lossy(),
+            "--right",
+            &artifact.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("no hit differences"), "stdout: {stdout}");
+    assert!(stdout.contains("2 hits compared"), "stdout: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ingest_dry_run_prints_skip_summary() {
+    let dir = temp_dir("dry-run-skip");
+    std::fs::write(dir.join("a.md"), "# A\n本文\n").expect("write");
+    let collection = format!("cli-dry-skip-{}", std::process::id());
+    // 1 回目: コレクションが無いので skipped=0
+    let first = bin_command()
+        .args([
+            "ingest",
+            "--corpus-dir",
+            &dir.to_string_lossy(),
+            "--allow-external-corpus",
+            "--dry-run",
+        ])
+        .env("RAG_COLLECTION", &collection)
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&first.stderr);
+    // Qdrant に到達できない環境でも、スキップ数の集計行は出る。
+    // （チェックポイントによる実スキップの検証は e2e-local.sh が実 Qdrant で行う）
+    assert!(
+        stderr.contains("skipped="),
+        "skip 集計が出ていない: {stderr}"
+    );
+    assert!(
+        stderr.contains("embed="),
+        "埋め込み予定数の集計が出ていない: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// keyword の走査が上限で打ち切られたら、JSON の `truncated` だけでなく stderr でも知らせる。
+/// `--baseline` も条件の違う成果物なら警告する（黙って regression 判定しない）。
+#[test]
+fn evaluate_baseline_warns_when_conditions_differ() {
+    let dir = temp_dir("baseline-incomparable");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let qrels = dir.join("qrels.json");
+    std::fs::write(
+        &qrels,
+        r#"{"simple_queries":[{"id":"s1","query":"q","expected":["a"]}],"heldout_queries":[]}"#,
+    )
+    .expect("qrels");
+    let baseline = dir.join("baseline.json");
+    std::fs::write(
+        &baseline,
+        r#"{"qrels_label":"other.json","collection":"c","results":[]}"#,
+    )
+    .expect("baseline");
+    let output = bin_command()
+        .args([
+            "evaluate",
+            "--qrels",
+            &qrels.to_string_lossy(),
+            "--output",
+            &dir.join("out.json").to_string_lossy(),
+            "--baseline",
+            &baseline.to_string_lossy(),
+            "--mode",
+            "keyword",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-baseline-incomparable")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // 検索自体は接続エラーで失敗するが、その前段で条件不一致を咎める必要はない。
+    // ここでは「比較段階に到達したら警告する」ことを、条件一致/不一致の判定関数で担保する。
+    assert!(
+        stderr.contains("Qdrant への接続に失敗しました") || stderr.contains("比較対象の条件"),
+        "stderr: {stderr}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn truncated_scan_warns_on_stderr() {
+    // Qdrant に繋がらないのでこの経路では警告は出ないが、メッセージ体系（環境変数名）が
+    // 変わっていないことを固定する。実走査の切り捨ては e2e と大規模コレクションで確認する。
+    let output = bin_command()
+        .args([
+            "query",
+            "x",
+            "--mode",
+            "keyword",
+            "--no-answer",
+            "--format",
+            "text",
+        ])
+        .env("QDRANT_URL", "http://127.0.0.1:9")
+        .env("RAG_COLLECTION", "cli-truncated-warn")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    assert!(
+        stderr.contains("Qdrant への接続に失敗しました"),
+        "stderr: {stderr}"
+    );
+}
+
+/// local プリセットはキー不要なので、存在しない `<SET_ME>` を探させない。
+#[test]
+fn init_message_matches_preset_needs() {
+    let dir = temp_dir("init-message");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let local = dir.join("local.env");
+    let output = bin_command()
+        .args([
+            "init",
+            "--preset",
+            "local",
+            "--output",
+            &local.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("<SET_ME>"), "local: {stdout}");
+    assert!(stdout.contains("no API key required"), "local: {stdout}");
+
+    let cloud = dir.join("cloud.env");
+    let output = bin_command()
+        .args([
+            "init",
+            "--preset",
+            "gemini",
+            "--output",
+            &cloud.to_string_lossy(),
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<SET_ME>"), "gemini: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 出力 JSON のキー集合を固定する（docs/reference.md の各表と同じ契約）。
+/// 増減したら reference も更新すること。Qdrant が不要な範囲だけを対象にする。
+#[test]
+fn output_json_keys_are_documented() {
+    let config = bin_command()
+        .args(["config", "--format", "json"])
+        .env("OPENCODE_GO_API_KEY", "sk-test-not-a-real-key")
+        .output()
+        .expect("run");
+    assert_eq!(config.status.code(), Some(0));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&config.stdout)).expect("json");
+    let mut keys: Vec<&str> = parsed
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "allow_external_corpus",
+            "allow_remote_endpoints",
+            "allowed_endpoint_hosts",
+            "answer_timeout_secs",
+            "chat_model",
+            "chat_session_id",
+            "checkpoint",
+            "chunk_overlap",
+            "chunk_size",
+            "cloud",
+            "collection",
+            "corpus_dir",
+            "embed_model",
+            "keyword_ngram",
+            "llama_timeout_secs",
+            "prune",
+            "qdrant_timeout_secs",
+            "question_max_chars",
+            "rerank_max_docs",
+            "rerank_prompt_style",
+            "top_k",
+            "vector_size",
+        ]
+    );
+    // 秘密値が入っていないことも同時に確認する。
+    let text = String::from_utf8_lossy(&config.stdout);
+    assert!(!text.contains("sk-test-not-a-real-key"), "secret leaked");
+}
+
+#[test]
+fn config_json_reports_effective_settings_without_secrets() {
+    // config は「実際に効いている値」を見せる場所なので、キーの存在だけでなく
+    // 既定値と型まで確認する（既定の配線が崩れると切り分けが効かなくなる）。
+    let output = bin_command()
+        .args(["config", "--format", "json"])
+        .env("OPENCODE_GO_API_KEY", "sk-do-not-leak-123456")
+        .output()
+        .expect("run");
+    assert_eq!(output.status.code(), Some(0));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+
+    assert_eq!(parsed["chunk_size"], serde_json::json!(800), "json: {text}");
+    assert_eq!(parsed["chunk_overlap"], serde_json::json!(100));
+    assert_eq!(parsed["top_k"], serde_json::json!(10));
+    assert_eq!(parsed["rerank_max_docs"], serde_json::json!(5));
+    assert!(parsed["vector_size"].is_u64(), "vector_size type");
+
+    for key in [
+        "collection",
+        "corpus_dir",
+        "keyword_ngram",
+        "checkpoint",
+        "prune",
+        "rerank_prompt_style",
+        "embed_model",
+        "chat_model",
+        "question_max_chars",
+        "llama_timeout_secs",
+        "qdrant_timeout_secs",
+        "answer_timeout_secs",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key} in {text}");
+    }
+
+    let cloud = parsed.get("cloud").expect("cloud section");
+    for key in [
+        "enabled",
+        "chat_enabled",
+        "base_url",
+        "embed_model",
+        "model",
+        "timeout_secs",
+        "encoding_format",
+    ] {
+        assert!(cloud.get(key).is_some(), "missing cloud.{key}: {cloud}");
+    }
+    // 切り分けに効くフラグ類も出す。
+    for key in [
+        "allow_external_corpus",
+        "allow_remote_endpoints",
+        "allowed_endpoint_hosts",
+        "chat_session_id",
+    ] {
+        assert!(parsed.get(key).is_some(), "missing key: {key} in {text}");
+    }
+    assert!(parsed["allow_external_corpus"].is_boolean());
+    assert!(parsed["allowed_endpoint_hosts"].is_array());
+
+    assert!(!text.contains("sk-do-not-leak-123456"), "secret leaked");
+}
