@@ -268,14 +268,26 @@ pub(super) fn system_time_to_rfc3339(value: std::time::SystemTime) -> String {
         .unwrap_or_default()
 }
 
+/// 保持者を特定できないロックを stale とみなす既定の年齢。
+/// 生存している保持者には使わない（ingest は数時間かかることがある）。
+const STALE_LOCK_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
+
 /// 同時 ingest を防ぐためのロック。Drop で解放する。
 pub(super) struct IngestLock {
     path: PathBuf,
+    /// 取得時に書いたロックファイルの内容。Drop 時の所有権確認に使う。
+    owner: String,
 }
 
 impl Drop for IngestLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // 古いロックを回収した別プロセスが同じパスを取り直している可能性がある。
+        // 内容が自分が書いたものであるときだけ消す。
+        let still_owned = crate::fsutil::read_to_string_limited(&self.path, MAX_LOCK_FILE_BYTES)
+            .is_ok_and(|body| body == self.owner);
+        if still_owned {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -319,6 +331,99 @@ pub(super) fn host_id() -> String {
         .unwrap_or_default()
 }
 
+/// ロック保持者の生死。`Unknown` は判定できない状態（PID 欠落・別ホスト・/proc なし）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HolderLiveness {
+    Alive,
+    Dead,
+    Unknown,
+}
+
+/// ロックファイルの内容から保持者の生死を判定する。
+fn holder_liveness(body: &str) -> HolderLiveness {
+    let field = |name: &str| {
+        body.split_whitespace()
+            .find_map(|part| part.strip_prefix(name))
+    };
+    let Some(pid) = field("pid=").and_then(|pid| pid.parse::<u32>().ok()) else {
+        // PID が読めないロックは、古さでしか判断できない。
+        return HolderLiveness::Unknown;
+    };
+    let holder_host = field("host=").unwrap_or_default();
+    if !holder_host.is_empty() && holder_host != host_id().as_str() {
+        // 別ホストのプロセスは /proc では確認できない。
+        return HolderLiveness::Unknown;
+    }
+    if !Path::new("/proc").is_dir() {
+        // プロセスの生死を確認する手段がない。
+        return HolderLiveness::Unknown;
+    }
+    // start=0 は開始時刻を取得できなかったときのフォールバック（不明として扱う）。
+    let expected_start = field("start=")
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value != 0);
+    if process_is_alive(pid, expected_start) {
+        HolderLiveness::Alive
+    } else {
+        HolderLiveness::Dead
+    }
+}
+
+/// ロックファイルの更新時刻が `max_age` より古いか。取得できなければ `false`。
+fn lock_is_older_than(path: &Path, max_age: std::time::Duration) -> bool {
+    fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age > max_age)
+}
+
+/// 取得ごとに一意な識別子（同一プロセス内の取り直しでも衝突しない）。
+fn acquisition_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    let pid = std::process::id();
+    format!("{pid}-{counter}-{nanos}")
+}
+
+/// stale ロックを回収する。
+///
+/// 判定に使った内容と実際に消すファイルが同じであることを保証するため、
+/// まず rename でパスを排他的に確保し、確保したファイルの内容を再確認する
+/// （読み取り直後に別プロセスが取り直したロックを消さないため）。
+fn reclaim_stale_lock(path: &Path, observed: &str) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "ragcore-ingest.lock".to_string());
+    let claim = path.with_file_name(format!(".{name}.stale-{}", acquisition_id()));
+    match fs::rename(path, &claim) {
+        Ok(()) => {}
+        // 先に別プロセスが回収した。取得は create_new で競合させる。
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("stale ingest lock could not be reclaimed: {error}")),
+    }
+    let claimed =
+        crate::fsutil::read_to_string_limited(&claim, MAX_LOCK_FILE_BYTES).unwrap_or_default();
+    if claimed != observed {
+        // 判定後に別プロセスが取得したロックを動かしてしまった。
+        // 上書きしない hard_link で戻し、こちらの取得はあきらめる。
+        let _ = fs::hard_link(&claim, path);
+        let _ = fs::remove_file(&claim);
+        return Err(format!(
+            "another ingest is running for collection (lock: {})",
+            path.display()
+        ));
+    }
+    fs::remove_file(&claim)
+        .map_err(|error| format!("stale ingest lock could not be removed: {error}"))
+}
+
 /// 同じコレクションへの並行 ingest を排他する（staging 名と checkpoint を共有するため）。
 pub(super) fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
     // コーパス配下にロックを置くと、存在しないコーパスを暗黙に作ってしまう。
@@ -338,36 +443,12 @@ pub(super) fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String>
     // 既存ロックが残っている場合は、保持プロセスが消えていれば奪う。
     // kill -9 等で異常終了すると Drop が走らずロックが残るため、PID の生存を確認する。
     if let Ok(body) = crate::fsutil::read_to_string_limited(&path, MAX_LOCK_FILE_BYTES) {
-        let field = |name: &str| {
-            body.split_whitespace()
-                .find_map(|part| part.strip_prefix(name))
-                .map(str::to_string)
+        let stale = match holder_liveness(&body) {
+            HolderLiveness::Alive => false,
+            HolderLiveness::Dead => true,
+            // 保持者を特定できない場合だけ、古さを根拠に回収する。
+            HolderLiveness::Unknown => lock_is_older_than(&path, STALE_LOCK_AGE),
         };
-        let holder_host = field("host=").unwrap_or_default();
-        let holder_alive = match field("pid=").and_then(|pid| pid.parse::<u32>().ok()) {
-            Some(pid) => {
-                // 別ホストのロックは /proc で判断できないので、古さだけで判定する。
-                if !holder_host.is_empty() && holder_host != host_id() {
-                    true
-                } else {
-                    let expected_start =
-                        field("start=").and_then(|value| value.parse::<u64>().ok());
-                    process_is_alive(pid, expected_start)
-                }
-            }
-            // PID が読めないロックは、古さでしか判断できない。
-            None => true,
-        };
-        let stale = !holder_alive
-            || fs::metadata(&path)
-                .and_then(|meta| meta.modified())
-                .map(|modified| {
-                    modified
-                        .elapsed()
-                        .map(|age| age.as_secs() > 3600)
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false);
         if !stale {
             return Err(format!(
                 "another ingest seems to be running for collection '{}' (lock: {}): {}",
@@ -376,32 +457,44 @@ pub(super) fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String>
                 body.trim()
             ));
         }
-        // 表示だけでなく実際に消す（消さないと create_new が失敗し続ける）。
-        fs::remove_file(&path)
-            .map_err(|error| format!("stale ingest lock could not be removed: {error}"))?;
+        reclaim_stale_lock(&path, &body)?;
         eprintln!("[ingest] removed stale lock: {}", path.display());
     }
-    let mut file = fs::OpenOptions::new()
+    let mut file = match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)
-        .map_err(|_| {
-            format!(
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!(
                 "another ingest is running for collection '{}' (lock: {})",
                 config.collection,
                 path.display()
-            )
-        })?;
-    use std::io::Write as _;
-    let _ = writeln!(
-        file,
-        "pid={} start={} host={} started={}",
+            ));
+        }
+        Err(error) => {
+            return Err(format!(
+                "ingest lock could not be created ({}): {error}",
+                path.display()
+            ));
+        }
+    };
+    let owner = format!(
+        "pid={} start={} host={} started={} token={}\n",
         std::process::id(),
         process_start_time(std::process::id()).unwrap_or(0),
         host_id(),
-        file_modified_rfc3339(&path).unwrap_or_default()
+        system_time_to_rfc3339(std::time::SystemTime::now()),
+        acquisition_id()
     );
-    Ok(IngestLock { path })
+    use std::io::Write as _;
+    if let Err(error) = file.write_all(owner.as_bytes()) {
+        // 内容を書けなかったロックは自分でも識別できないため、残さない。
+        let _ = fs::remove_file(&path);
+        return Err(format!("ingest lock could not be written: {error}"));
+    }
+    Ok(IngestLock { path, owner })
 }
 
 /// 1 ファイルをチャンクへ分割する。
