@@ -563,6 +563,119 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `--recreate` でも既存チェックポイントを全キーで置き換える（空にしない）。
+///
+/// recreate は差分スキップこそしないが、完了時に promote がチェックポイントを
+/// 全キーで書き直す。ここでキーを集めないと `keys: []` になり、次回が全量再埋め込みになる。
+#[test]
+fn recreate_rewrites_checkpoint_with_all_keys_against_fakes() {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    let dir = std::env::temp_dir().join(format!(
+        "ragcore-ingest-recreate-checkpoint-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).unwrap();
+    std::fs::write(corpus.join("a.md"), "# 見出し\n\n本文です。\n").unwrap();
+
+    // llama-server: 埋め込み 1 件につき 2 次元のベクトルを返す。
+    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
+        assert_eq!(method, "POST");
+        assert!(path.ends_with("/v1/embeddings"));
+        (
+            200,
+            r#"{"data":[{"index":0,"embedding":[0.1,0.2]}]}"#.to_string(),
+        )
+    });
+
+    // Qdrant: upsert された point をコレクションごとに保持し、scroll で返す。
+    // recreate は staging へ入れた point を読み戻して検証してから昇格するため、
+    // モックも保存内容を返さないと検証で止まる。
+    let stored: Arc<Mutex<HashMap<String, Vec<Value>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let stored_for_server = stored.clone();
+    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, move |method, path, body| {
+        let collection = path
+            .trim_start_matches('/')
+            .strip_prefix("collections/")
+            .unwrap_or("")
+            .split(['/', '?'])
+            .next()
+            .unwrap_or("")
+            .to_string();
+        match method {
+            // 既存コレクションは無い扱い（昇格時に作り直す）。
+            "GET" => (404, r#"{"status":{"error":"not found"}}"#.to_string()),
+            "DELETE" => (200, r#"{"result":true}"#.to_string()),
+            "PUT" if path.contains("/points") => {
+                let value: Value = serde_json::from_str(body).expect("upsert body json");
+                let points = value["points"].as_array().expect("points array").clone();
+                stored_for_server
+                    .lock()
+                    .unwrap()
+                    .entry(collection)
+                    .or_default()
+                    .extend(points);
+                (200, r#"{"result":{"status":"completed"}}"#.to_string())
+            }
+            "PUT" => (200, r#"{"result":true}"#.to_string()),
+            _ if path.contains("/points/scroll") => {
+                let points = stored_for_server
+                    .lock()
+                    .unwrap()
+                    .get(&collection)
+                    .cloned()
+                    .unwrap_or_default();
+                (
+                    200,
+                    json!({"result": {"points": points, "next_page_offset": null}}).to_string(),
+                )
+            }
+            _ => (200, r#"{"result":{}}"#.to_string()),
+        }
+    });
+
+    let mut config = test_config();
+    config.corpus_dir = corpus.clone();
+    config.collection = format!("recreate-checkpoint-{}", std::process::id());
+    config.vector_size = 2;
+    config.chunk_size = 200;
+    config.chunk_overlap = 20;
+    config.llama_server_url = llama_url;
+    config.qdrant_url = qdrant_url;
+    config.ingest_checkpoint = true;
+    config.ingest_prune = false;
+    config.allow_external_corpus = true;
+
+    // 前回のチェックポイントが残っている状態から recreate する。
+    let checkpoint = dir.join("checkpoint.json");
+    let stale = checkpoint_key("a.md", 0, "古い本文");
+    write_checkpoint_atomic(&checkpoint, &[stale.clone()].into_iter().collect()).unwrap();
+
+    let summary = dir.join("summary.json");
+    run_with_summary(
+        &config,
+        &corpus,
+        true,
+        true,
+        Some(&checkpoint),
+        false,
+        Some(&summary),
+    )
+    .expect("recreate ingest should succeed");
+
+    let done = read_checkpoint(&checkpoint).expect("checkpoint must be rewritten");
+    assert_eq!(done.len(), 1, "recreate must keep every key, got {done:?}");
+    assert!(
+        done.iter().all(|key| key.starts_with("a.md\0")),
+        "keys must describe the ingested chunks: {done:?}"
+    );
+    assert!(!done.contains(&stale), "stale keys must be replaced");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// --skip-unreadable で飛ばしたファイルの既存 point は prune しない。
 ///
 /// 読めなかっただけでコーパスには残っているファイルを「消えたファイル」と
