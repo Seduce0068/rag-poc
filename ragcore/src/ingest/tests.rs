@@ -467,7 +467,7 @@ fn corrupted_checkpoint_is_ignored_and_all_points_are_reembedded() {
 /// 指定回数だけ処理する（テスト用。TLS も keep-alive も扱わない）。
 fn spawn_test_server<F>(requests: usize, handler: F) -> (String, std::thread::JoinHandle<()>)
 where
-    F: Fn(&str, &str) -> (u16, String) + Send + 'static,
+    F: Fn(&str, &str, &str) -> (u16, String) + Send + 'static,
 {
     use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
@@ -484,7 +484,11 @@ where
             let mut parts = request.split_whitespace();
             let method = parts.next().unwrap_or("").to_string();
             let path = parts.next().unwrap_or("").to_string();
-            let (status, body) = handler(&method, &path);
+            let body = request
+                .split_once("\r\n\r\n")
+                .map(|(_, body)| body)
+                .unwrap_or("");
+            let (status, body) = handler(&method, &path, body);
             let reason = if status >= 400 { "Error" } else { "OK" };
             let response = format!(
                 "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -506,7 +510,7 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     std::fs::write(corpus.join("a.md"), "# 見出し\n\n本文です。\n").unwrap();
 
     // llama-server: 埋め込み 1 件につき 2 次元のベクトルを返す。
-    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path| {
+    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
         assert_eq!(method, "POST");
         assert!(path.ends_with("/v1/embeddings"));
         (
@@ -516,7 +520,7 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     });
 
     // Qdrant: 存在確認 → 作成 → upsert → scroll（空）を返す。
-    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, |method, path| {
+    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
         if method == "GET" && path.starts_with("/collections/") {
             (404, r#"{"status":{"error":"not found"}}"#.to_string())
         } else if method == "PUT" && path.contains("/points") {
@@ -556,6 +560,108 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     assert_eq!(written["recreated"], json!(false));
     assert!(written["elapsed_ms"].as_u64().is_some());
     // サーバは無限ループなので join しない（テスト終了でプロセスごと停止する）。
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// --skip-unreadable で飛ばしたファイルの既存 point は prune しない。
+///
+/// 読めなかっただけでコーパスには残っているファイルを「消えたファイル」と
+/// 誤判定して削除すると、文字コードを直しただけで全 chunk が失われる。
+/// 本当にコーパスから消えたファイルの point だけは prune されること。
+#[test]
+fn skip_unreadable_protects_existing_points_from_prune() {
+    use std::sync::{Arc, Mutex};
+
+    let dir = std::env::temp_dir().join(format!(
+        "ragcore-skip-unreadable-prune-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).unwrap();
+    std::fs::write(corpus.join("ok.md"), "# 見出し\n\n本文です。\n").unwrap();
+    // 非 UTF-8 は読み取りエラーになる（--skip-unreadable の対象）。
+    std::fs::write(corpus.join("bad.md"), b"# bad\n\xff\xfe\n").unwrap();
+
+    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
+        assert_eq!(method, "POST");
+        assert!(path.ends_with("/v1/embeddings"));
+        (
+            200,
+            r#"{"data":[{"index":0,"embedding":[0.1,0.2]}]}"#.to_string(),
+        )
+    });
+
+    // 既存 point: bad.md 由来（消してはいけない）と removed.md 由来（消してよい）。
+    let deletes: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&deletes);
+    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, move |method, path, body| {
+        if method == "GET" && path.starts_with("/collections/") {
+            (200, r#"{"result":{}}"#.to_string())
+        } else if path.contains("/points/delete") {
+            recorded.lock().unwrap().push(body.to_string());
+            (200, r#"{"result":{"status":"completed"}}"#.to_string())
+        } else if path.contains("/points/scroll") {
+            (
+                200,
+                r#"{"result":{"points":[{"id":10,"payload":{"source":"bad.md"}},{"id":11,"payload":{"source":"removed.md"}}],"next_page_offset":null}}"#
+                    .to_string(),
+            )
+        } else if method == "PUT" && path.contains("/points") {
+            (200, r#"{"result":{"status":"completed"}}"#.to_string())
+        } else {
+            (200, r#"{"result":{}}"#.to_string())
+        }
+    });
+
+    let mut config = test_config();
+    config.corpus_dir = corpus.clone();
+    config.collection = format!("skip-unreadable-prune-{}", std::process::id());
+    config.vector_size = 2;
+    config.chunk_size = 200;
+    config.chunk_overlap = 20;
+    config.llama_server_url = llama_url;
+    config.qdrant_url = qdrant_url;
+    config.ingest_checkpoint = false;
+    config.ingest_prune = true;
+    config.allow_external_corpus = true;
+
+    let summary = dir.join("summary.json");
+    run_with_options(
+        &config,
+        &corpus,
+        IngestOptions {
+            recreate: false,
+            yes: true,
+            checkpoint_path: None,
+            allow_empty: false,
+            summary_path: Some(&summary),
+            dry_run: false,
+            // --skip-unreadable 相当。
+            skip_unreadable: true,
+        },
+    )
+    .expect("ingest should succeed");
+
+    let deleted: Vec<u64> = {
+        let bodies = deletes.lock().unwrap();
+        bodies
+            .iter()
+            .flat_map(|body| {
+                let value: Value = serde_json::from_str(body).expect("delete body json");
+                value["points"]
+                    .as_array()
+                    .expect("points array")
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    assert_eq!(deleted, vec![11], "bad.md の point 10 は消してはいけない");
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&summary).expect("summary")).expect("json");
+    assert_eq!(written["pruned"], json!(1));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -362,12 +362,23 @@ pub fn prunable_point_ids(existing: &[u64], current: &HashSet<u64>) -> Vec<u64> 
     result
 }
 
+/// スキップした（読めなかった）ファイル由来の point か（純粋関数）。
+///
+/// prune は「コーパスから消えたファイル」だけを消してよい。--skip-unreadable で
+/// 飛ばしたファイルはコーパスに残っているので、その point を prune 対象にしない。
+pub(super) fn is_from_skipped_source(point: &Value, skipped_sources: &HashSet<String>) -> bool {
+    point["payload"]["source"]
+        .as_str()
+        .is_some_and(|source| skipped_sources.contains(source))
+}
+
 /// コーパスから消えたファイルの chunk を削除する。
 ///
 /// scroll が truncated（上限で打ち切り）のときは、全体像が分からないため削除しない（fail-close）。
 pub(super) fn prune_stale_points(
     original: &QdrantClient,
     current_ids: &HashSet<u64>,
+    skipped_sources: &HashSet<String>,
 ) -> Result<usize, String> {
     // prune は全件の一覧が無いと「消してよいか」を判断できないので、終端まで読む。
     let scanned = original.scroll_all_unbounded()?;
@@ -381,6 +392,7 @@ pub(super) fn prune_stale_points(
     let existing: Vec<u64> = scanned
         .points
         .iter()
+        .filter(|point| !is_from_skipped_source(point, skipped_sources))
         .filter_map(|point| point["id"].as_u64())
         .collect();
     let stale = prunable_point_ids(&existing, current_ids);
