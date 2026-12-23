@@ -418,6 +418,7 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 | 環境変数 | 既定値 | 単位・備考 |
 | --- | --- | --- |
 | `RAG_REPO_ROOT` | 未設定 | 未設定時はビルド時のリポジトリルート。相対パス・コーパス範囲の基準を変更するため、信頼できる運用者のみ設定する |
+| `XDG_RUNTIME_DIR` | 未設定 | ingest ロックの置き場（`$XDG_RUNTIME_DIR/ragcore`）。未設定時は `$HOME/.cache/ragcore`、次に一時ディレクトリ + uid。XDG 標準の変数で `RAG_` 別名は持たない |
 
 現行実装は Rust のみで、Python bridge 用のバイナリパス・タイムアウト・必須ゲートの
 環境変数は読まない。stdin JSON の op モードは後方互換として残っている。

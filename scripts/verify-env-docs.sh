@@ -49,7 +49,8 @@ doc_vars -= OS_VARS
 
 # 接頭辞なしの設定変数は `RAG_` つきの別名も受け付けるので、docs にも併記が必要。
 # （認証・接続先は外部契約の名前なので対象外。）
-alias_exempt = {"OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "QDRANT_URL", "LLAMA_SERVER_URL"}
+# XDG_RUNTIME_DIR は XDG 標準の変数で RAG 設定ではないため、RAG_ 別名の対象外。
+alias_exempt = {"OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "QDRANT_URL", "LLAMA_SERVER_URL", "XDG_RUNTIME_DIR"}
 # 別名はコード上の文字列としては現れないので、接頭辞なし変数から導いて読み取り扱いにする。
 read_vars |= {
     f"RAG_{v}" for v in list(read_vars)
