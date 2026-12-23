@@ -10,7 +10,9 @@ use crate::qdrant::QdrantClient;
 
 use super::checkpoint::{journal_path, write_checkpoint_atomic};
 use super::scan::iter_chunks;
-use super::{embed_points, write_run_summary, EMBED_BATCH_SIZE, UPSERT_BATCH_SIZE};
+use super::{
+    embed_points, skips_blank_chunk, write_run_summary, EMBED_BATCH_SIZE, UPSERT_BATCH_SIZE,
+};
 
 /// recreate 昇格に必要な文脈。引数が増えすぎるため構造体で渡す。
 pub(super) struct PromoteContext<'a> {
@@ -70,6 +72,9 @@ pub(super) fn promote_staging(context: PromoteContext<'_>) -> Result<(), String>
     let mut staging_upserted = true;
     let mut embedded_done = 0usize;
     let embed_total = total;
+    // 通常経路と同じ判定で空チャンクを除外する。`total` は空チャンクを
+    // 除いた件数なので、送ってしまうと件数不一致（または API の 400）で昇格が止まる。
+    let cloud_embed = crate::embedder::use_cloud_embedder(config);
     'outer: for path in files {
         let chunks = match iter_chunks(path, corpus_dir, config.chunk_size, config.chunk_overlap) {
             Ok(chunks) => chunks,
@@ -80,6 +85,9 @@ pub(super) fn promote_staging(context: PromoteContext<'_>) -> Result<(), String>
         };
         let mut batch: Vec<Value> = Vec::with_capacity(EMBED_BATCH_SIZE);
         for point in chunks {
+            if skips_blank_chunk(cloud_embed, &point) {
+                continue;
+            }
             batch.push(point);
             if batch.len() >= EMBED_BATCH_SIZE {
                 if let Err(error) = embed_points(embedder, config, &mut batch) {
@@ -362,12 +370,23 @@ pub fn prunable_point_ids(existing: &[u64], current: &HashSet<u64>) -> Vec<u64> 
     result
 }
 
+/// スキップした（読めなかった）ファイル由来の point か（純粋関数）。
+///
+/// prune は「コーパスから消えたファイル」だけを消してよい。--skip-unreadable で
+/// 飛ばしたファイルはコーパスに残っているので、その point を prune 対象にしない。
+pub(super) fn is_from_skipped_source(point: &Value, skipped_sources: &HashSet<String>) -> bool {
+    point["payload"]["source"]
+        .as_str()
+        .is_some_and(|source| skipped_sources.contains(source))
+}
+
 /// コーパスから消えたファイルの chunk を削除する。
 ///
 /// scroll が truncated（上限で打ち切り）のときは、全体像が分からないため削除しない（fail-close）。
 pub(super) fn prune_stale_points(
     original: &QdrantClient,
     current_ids: &HashSet<u64>,
+    skipped_sources: &HashSet<String>,
 ) -> Result<usize, String> {
     // prune は全件の一覧が無いと「消してよいか」を判断できないので、終端まで読む。
     let scanned = original.scroll_all_unbounded()?;
@@ -381,6 +400,7 @@ pub(super) fn prune_stale_points(
     let existing: Vec<u64> = scanned
         .points
         .iter()
+        .filter(|point| !is_from_skipped_source(point, skipped_sources))
         .filter_map(|point| point["id"].as_u64())
         .collect();
     let stale = prunable_point_ids(&existing, current_ids);

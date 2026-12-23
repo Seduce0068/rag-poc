@@ -1,6 +1,5 @@
+mod embedding;
 mod lock;
-
-use super::checkpoint::*;
 use super::promote::*;
 use super::scan::*;
 use super::*;
@@ -52,20 +51,6 @@ fn test_config() -> Config {
             api_key_name: None,
         },
     }
-}
-
-#[test]
-fn cloud_path_uses_resolved_embed_dimension() {
-    let mut config = test_config();
-    assert_eq!(resolved_vector_size(&config), 2048);
-
-    config.cloud.enabled = true;
-    config.cloud.embed_model = "text-embedding-3-small".to_string();
-    config.vector_size = 1536;
-    assert_eq!(resolved_vector_size(&config), 1536);
-
-    config.cloud.embed_dimension = Some(4096);
-    assert_eq!(resolved_vector_size(&config), 4096);
 }
 
 #[test]
@@ -175,110 +160,6 @@ fn run_accepts_relative_corpus_dir_under_repo_root() {
     )
     .unwrap_err();
     assert!(err.contains("corpus directory not found"), "err: {err}");
-}
-
-/// staging 名は `collection + "__staging"` の固定ルール（HTTP なし）。
-#[test]
-fn staging_collection_name_is_fixed() {
-    assert_eq!(staging_collection_name("docs"), "docs__staging");
-    assert_eq!(staging_collection_name(""), "__staging");
-    assert_eq!(
-        staging_collection_name("my-collection"),
-        "my-collection__staging"
-    );
-    // 元コレクション名と衝突しないこと。
-    assert_ne!(staging_collection_name("docs"), "docs");
-}
-
-/// 元コレクション削除判定は 3 条件すべてが揃ったときだけ真。
-#[test]
-fn original_is_deleted_only_after_full_staging_success() {
-    assert!(may_delete_original(true, true, true));
-    // いずれか 1 つでも欠けたら元コレクションを削除しない。
-    assert!(!may_delete_original(false, true, true));
-    assert!(!may_delete_original(true, false, true));
-    assert!(!may_delete_original(true, true, false));
-    assert!(!may_delete_original(false, false, false));
-}
-
-/// 削除後の残存 ID が昇格済み ID のサブセットかどうかを純粋に判定する。
-#[test]
-fn remaining_ids_are_subset_of_promoted_ids() {
-    let promoted = vec![1u64, 2, 3];
-    // 昇格済み ID だけが残っていれば成功（順序・重複は問わない）。
-    assert!(remaining_ids_are_subset_of(&[3u64, 1, 2, 2], &promoted));
-    assert!(remaining_ids_are_subset_of(&[] as &[u64], &promoted));
-    // 昇格に含まれない ID が 1 件でも残れば失敗（検知可能な残存）。
-    assert!(!remaining_ids_are_subset_of(&[1u64, 99], &promoted));
-    assert!(!remaining_ids_are_subset_of(&[99u64], &promoted));
-    // 昇格側が空なら、1 件でも残っていれば失敗。
-    assert!(!remaining_ids_are_subset_of(&[1u64], &[] as &[u64]));
-    // Value と u64 の混在でも id フィールドで判定できること。
-    let promoted_values = vec![json!({ "id": 1 }), json!({ "id": 2 })];
-    assert!(remaining_ids_are_subset_of(&[1u64, 2], &promoted_values));
-    assert!(!remaining_ids_are_subset_of(
-        &[json!({ "id": 3 })],
-        &promoted_values
-    ));
-}
-
-/// 失敗文言は固定で、パス・URL・本文・認証情報を含まない。
-#[test]
-fn staging_failure_error_is_fixed_and_sanitized() {
-    let err = staging_failure_error();
-    assert_eq!(
-        err,
-        "再作成中に失敗しました。元コレクションは一部更新されている可能性があります（staging が残っている可能性があります）"
-    );
-    assert!(!err.contains('/'));
-    assert!(!err.contains("http"));
-    assert!(!err.contains("secret"));
-}
-
-/// 昇格段階名は固定列挙で、値・URL・本文・認証情報を含まない。
-#[test]
-fn promote_stage_names_are_fixed_and_sanitized() {
-    let names = [
-        PromoteStage::PromoteUpsert.name(),
-        PromoteStage::PruneObsolete.name(),
-        PromoteStage::VerifyRemaining.name(),
-        PromoteStage::CleanupStaging.name(),
-    ];
-    assert_eq!(
-        names,
-        [
-            "promote_upsert",
-            "prune_obsolete",
-            "verify_remaining",
-            "cleanup_staging"
-        ]
-    );
-    for name in names {
-        assert!(!name.contains('/'));
-        assert!(!name.contains(':'));
-        assert!(!name.contains("secret"));
-        assert!(!name.contains("http"));
-        assert!(name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
-    }
-}
-
-/// 失敗時の回復案内は固定文言で、秘密情報を含まない。
-#[test]
-fn promote_recovery_hint_is_fixed_and_sanitized() {
-    const HINT: &str = "staging が残っている可能性があるので再実行で回復できる場合があります";
-    assert!(!HINT.contains('/'));
-    assert!(!HINT.contains("http"));
-    assert!(!HINT.contains("secret"));
-    // 各段階の失敗文言は既存の固定文言と同一（段階名はログ側にのみ出る）。
-    for stage in [
-        PromoteStage::PromoteUpsert,
-        PromoteStage::PruneObsolete,
-        PromoteStage::VerifyRemaining,
-        PromoteStage::CleanupStaging,
-    ] {
-        let err = promote_failure(stage);
-        assert_eq!(err, staging_failure_error());
-    }
 }
 
 #[test]
@@ -456,7 +337,7 @@ fn corrupted_checkpoint_is_ignored_and_all_points_are_reembedded() {
 /// 指定回数だけ処理する（テスト用。TLS も keep-alive も扱わない）。
 fn spawn_test_server<F>(requests: usize, handler: F) -> (String, std::thread::JoinHandle<()>)
 where
-    F: Fn(&str, &str) -> (u16, String) + Send + 'static,
+    F: Fn(&str, &str, &str) -> (u16, String) + Send + 'static,
 {
     use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
@@ -473,7 +354,11 @@ where
             let mut parts = request.split_whitespace();
             let method = parts.next().unwrap_or("").to_string();
             let path = parts.next().unwrap_or("").to_string();
-            let (status, body) = handler(&method, &path);
+            let body = request
+                .split_once("\r\n\r\n")
+                .map(|(_, body)| body)
+                .unwrap_or("");
+            let (status, body) = handler(&method, &path, body);
             let reason = if status >= 400 { "Error" } else { "OK" };
             let response = format!(
                 "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -495,7 +380,7 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     std::fs::write(corpus.join("a.md"), "# 見出し\n\n本文です。\n").unwrap();
 
     // llama-server: 埋め込み 1 件につき 2 次元のベクトルを返す。
-    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path| {
+    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
         assert_eq!(method, "POST");
         assert!(path.ends_with("/v1/embeddings"));
         (
@@ -505,7 +390,7 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     });
 
     // Qdrant: 存在確認 → 作成 → upsert → scroll（空）を返す。
-    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, |method, path| {
+    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
         if method == "GET" && path.starts_with("/collections/") {
             (404, r#"{"status":{"error":"not found"}}"#.to_string())
         } else if method == "PUT" && path.contains("/points") {
@@ -545,6 +430,108 @@ fn run_ingests_corpus_end_to_end_against_fakes() {
     assert_eq!(written["recreated"], json!(false));
     assert!(written["elapsed_ms"].as_u64().is_some());
     // サーバは無限ループなので join しない（テスト終了でプロセスごと停止する）。
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// --skip-unreadable で飛ばしたファイルの既存 point は prune しない。
+///
+/// 読めなかっただけでコーパスには残っているファイルを「消えたファイル」と
+/// 誤判定して削除すると、文字コードを直しただけで全 chunk が失われる。
+/// 本当にコーパスから消えたファイルの point だけは prune されること。
+#[test]
+fn skip_unreadable_protects_existing_points_from_prune() {
+    use std::sync::{Arc, Mutex};
+
+    let dir = std::env::temp_dir().join(format!(
+        "ragcore-skip-unreadable-prune-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let corpus = dir.join("corpus");
+    std::fs::create_dir_all(&corpus).unwrap();
+    std::fs::write(corpus.join("ok.md"), "# 見出し\n\n本文です。\n").unwrap();
+    // 非 UTF-8 は読み取りエラーになる（--skip-unreadable の対象）。
+    std::fs::write(corpus.join("bad.md"), b"# bad\n\xff\xfe\n").unwrap();
+
+    let (llama_url, _llama_handle) = spawn_test_server(usize::MAX, |method, path, _body| {
+        assert_eq!(method, "POST");
+        assert!(path.ends_with("/v1/embeddings"));
+        (
+            200,
+            r#"{"data":[{"index":0,"embedding":[0.1,0.2]}]}"#.to_string(),
+        )
+    });
+
+    // 既存 point: bad.md 由来（消してはいけない）と removed.md 由来（消してよい）。
+    let deletes: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&deletes);
+    let (qdrant_url, _qdrant_handle) = spawn_test_server(usize::MAX, move |method, path, body| {
+        if method == "GET" && path.starts_with("/collections/") {
+            (200, r#"{"result":{}}"#.to_string())
+        } else if path.contains("/points/delete") {
+            recorded.lock().unwrap().push(body.to_string());
+            (200, r#"{"result":{"status":"completed"}}"#.to_string())
+        } else if path.contains("/points/scroll") {
+            (
+                200,
+                r#"{"result":{"points":[{"id":10,"payload":{"source":"bad.md"}},{"id":11,"payload":{"source":"removed.md"}}],"next_page_offset":null}}"#
+                    .to_string(),
+            )
+        } else if method == "PUT" && path.contains("/points") {
+            (200, r#"{"result":{"status":"completed"}}"#.to_string())
+        } else {
+            (200, r#"{"result":{}}"#.to_string())
+        }
+    });
+
+    let mut config = test_config();
+    config.corpus_dir = corpus.clone();
+    config.collection = format!("skip-unreadable-prune-{}", std::process::id());
+    config.vector_size = 2;
+    config.chunk_size = 200;
+    config.chunk_overlap = 20;
+    config.llama_server_url = llama_url;
+    config.qdrant_url = qdrant_url;
+    config.ingest_checkpoint = false;
+    config.ingest_prune = true;
+    config.allow_external_corpus = true;
+
+    let summary = dir.join("summary.json");
+    run_with_options(
+        &config,
+        &corpus,
+        IngestOptions {
+            recreate: false,
+            yes: true,
+            checkpoint_path: None,
+            allow_empty: false,
+            summary_path: Some(&summary),
+            dry_run: false,
+            // --skip-unreadable 相当。
+            skip_unreadable: true,
+        },
+    )
+    .expect("ingest should succeed");
+
+    let deleted: Vec<u64> = {
+        let bodies = deletes.lock().unwrap();
+        bodies
+            .iter()
+            .flat_map(|body| {
+                let value: Value = serde_json::from_str(body).expect("delete body json");
+                value["points"]
+                    .as_array()
+                    .expect("points array")
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    assert_eq!(deleted, vec![11], "bad.md の point 10 は消してはいけない");
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&summary).expect("summary")).expect("json");
+    assert_eq!(written["pruned"], json!(1));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -643,59 +630,6 @@ fn journal_resumes_interrupted_ingest() {
     // checkpoint が無ければ空。
     assert!(read_journal(&dir.join("missing.json")).is_empty());
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// 保存ベクトルの検証は次元・有限性・件数だけを見る（メモリ上のベクトルは使わない）。
-#[test]
-fn stored_vectors_valid_checks_dimension_and_count() {
-    let point = |id: u64, vector: Vec<Value>| json!({"id": id, "vector": vector});
-    let ok = vec![
-        point(1, vec![json!(0.5), json!(-0.5)]),
-        point(2, vec![json!(0.0), json!(1.0)]),
-    ];
-    assert!(stored_vectors_valid(&ok, 2, 2));
-    // 件数不一致
-    assert!(!stored_vectors_valid(&ok, 2, 3));
-    // 次元不一致
-    assert!(!stored_vectors_valid(&ok, 3, 2));
-    // 非有限値
-    let bad = vec![point(1, vec![json!(f64::NAN), json!(0.0)])];
-    assert!(!stored_vectors_valid(&bad, 2, 1));
-    // vector 欠落
-    let missing = vec![json!({"id": 1})];
-    assert!(!stored_vectors_valid(&missing, 2, 1));
-    // 次元 0 は常に不正
-    assert!(!stored_vectors_valid(&ok, 0, 2));
-}
-
-/// 見積りはバッチ数を切り上げ、0 件なら 0 バッチになる。
-#[test]
-fn embed_estimate_reports_batches() {
-    assert!(embed_estimate(0).contains("embed_batches=0"));
-    assert!(embed_estimate(1).contains("embed_batches=1"));
-    assert!(embed_estimate(EMBED_BATCH_SIZE).contains("embed_batches=1"));
-    assert!(embed_estimate(EMBED_BATCH_SIZE + 1).contains("embed_batches=2"));
-}
-
-/// 同一本文のチャンクが複数あっても、スキップ数はチャンク単位で数える
-/// （キーのユニーク数で数えると件数がずれて誤検知する）。
-#[test]
-fn skipped_count_is_per_chunk_not_per_key() {
-    let key = checkpoint_key("docs/a.md", 0, "同じ本文");
-    let mut keys = HashSet::new();
-    keys.insert(key.clone());
-    // 同一 (source, text) のチャンクが 2 つ → キーは 1 つ。
-    let chunks = [
-        json!({"id": 1u64, "payload": {"source": "docs/a.md", "text": "同じ本文"}}),
-        json!({"id": 2u64, "payload": {"source": "docs/a.md", "text": "同じ本文"}}),
-    ];
-    let is_unchanged = |point: &Value| -> bool {
-        point["payload"]["text"]
-            .as_str()
-            .is_some_and(|text| keys.contains(&checkpoint_key("docs/a.md", 0, text)))
-    };
-    let skipped = chunks.iter().filter(|point| is_unchanged(point)).count();
-    assert_eq!(skipped, 2, "キーは 1 つでもスキップされるチャンクは 2 つ");
 }
 
 /// ジャーナルは現行スキーマのときだけ読む（古いスキーマは無視）。

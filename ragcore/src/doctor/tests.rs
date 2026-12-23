@@ -42,6 +42,50 @@ fn embedding_failure_hint_distinguishes_cloud_http_statuses() {
     assert!(embedding_failure_hint(false, Some(500)).contains("llama-server"));
 }
 
+fn probe_client() -> reqwest::blocking::Client {
+    reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("probe client should build")
+}
+
+#[test]
+fn embedding_probe_request_sends_bearer_auth_only_with_cloud_key() {
+    let client = probe_client();
+    let url = "http://127.0.0.1:1/v1/models";
+    let authorization = |request: &reqwest::blocking::Request| {
+        request
+            .headers()
+            .get(reqwest::header::AUTHORIZATION)
+            .map(|value| value.to_str().expect("header should be ASCII").to_string())
+    };
+
+    let with_key = embedding_probe_request(&client, url, true, Some("unit-test-key"))
+        .build()
+        .expect("request should build");
+    let header = authorization(&with_key).expect("Authorization should be present");
+    assert!(header.starts_with("Bearer "));
+
+    let without_key = embedding_probe_request(&client, url, true, None)
+        .build()
+        .expect("request should build");
+    assert!(authorization(&without_key).is_none());
+
+    let local_with_key = embedding_probe_request(&client, url, false, Some("unit-test-key"))
+        .build()
+        .expect("request should build");
+    assert!(authorization(&local_with_key).is_none());
+}
+
+#[test]
+fn auth_rejection_is_warn_only_for_cloud() {
+    assert!(is_auth_rejection(true, 401));
+    assert!(is_auth_rejection(true, 403));
+    assert!(!is_auth_rejection(true, 404));
+    assert!(!is_auth_rejection(true, 500));
+    assert!(!is_auth_rejection(false, 401));
+}
+
 #[test]
 fn check_line_includes_hint_only_on_error() {
     let ok = make_check("config", STATUS_OK, "fine", "No action needed.");

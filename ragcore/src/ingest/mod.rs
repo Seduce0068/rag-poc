@@ -41,7 +41,7 @@ pub use promote::prunable_point_ids;
 pub use scan::{collect_markdown, collect_markdown_with, iter_chunks, ScanPolicy};
 
 use checkpoint::{append_journal, journal_path, write_checkpoint_atomic};
-use promote::{promote_staging, prune_stale_points, PromoteContext};
+use promote::{is_from_skipped_source, promote_staging, prune_stale_points, PromoteContext};
 use scan::{acquire_ingest_lock, display_relative};
 
 /// 文字（Unicode scalar value）単位のウィンドウで分割する。
@@ -142,6 +142,14 @@ fn has_text(point: &Value) -> bool {
     point["payload"]["text"]
         .as_str()
         .is_some_and(|text| !text.trim().is_empty())
+}
+
+/// クラウド埋め込みのとき、空テキストのチャンクを埋め込みに回さない。
+///
+/// クラウド API は空入力を 400 で拒否するため、通常経路と `--recreate` の
+/// 昇格経路で同じ判定を使い、件数の期待値（`total`）も同じ規則で揃える。
+fn skips_blank_chunk(cloud_embed: bool, point: &Value) -> bool {
+    cloud_embed && !has_text(point)
 }
 
 /// 埋め込み対象バッチをまとめて embed し、point に vector を設定する。
@@ -367,7 +375,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
         }
     }
 
-    // チェックポイントは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
+    // チェックポイントによる差分スキップは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
     // `--recreate` は staging で全 point のベクトル検証を fail-close で行うため、
     // 未変更チャンクの埋め込みをスキップすると検証契約が変わる。recreate は
     // 従来どおり全件再埋め込みし、完了時にチェックポイントを全キーで更新する。
@@ -424,14 +432,17 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
     };
     let cloud_embed = crate::embedder::use_cloud_embedder(config);
     // dry-run でも「何件スキップされるか」を出すため、チェックポイントが有効なら
-    // キーを集める（recreate は差分を使わないので不要）。
-    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint && !recreate;
+    // キーを集める。recreate は差分を使わないが、promote が完了時に
+    // チェックポイントを全キーで書き直すため、ここでも全キーが必要。
+    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint;
     let mut total = 0usize;
     let mut blank_total = 0usize;
     // スキップ数は「キーのユニーク数」ではなく「スキップされるチャンク数」で数える。
     // 同一本文のチャンクが複数あるとキーが 1 つに潰れ、件数がずれるため。
     let mut skipped_chunks = 0usize;
     let mut skipped_unreadable = 0usize;
+    // 読めなかっただけのファイルを prune で「消えたファイル」と誤判定しないため控える。
+    let mut skipped_sources: HashSet<String> = HashSet::new();
     let mut readable_files: Vec<std::path::PathBuf> = Vec::with_capacity(files.len());
     let mut current_ids: HashSet<u64> = HashSet::new();
     let mut updated_keys: HashSet<String> = HashSet::new();
@@ -448,7 +459,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
                         current_ids.insert(id);
                     }
                     // pass2 と同じ順序で判定する（blank → unchanged）。
-                    if cloud_embed && !has_text(point) {
+                    if skips_blank_chunk(cloud_embed, point) {
                         continue;
                     }
                     if use_checkpoint && is_unchanged(point) {
@@ -470,6 +481,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
                 let name = display_relative(path, &corpus_dir);
                 if skip_unreadable {
                     skipped_unreadable += 1;
+                    skipped_sources.insert(name.clone());
                     eprintln!("[ingest] skipped {name}: {error}");
                 } else {
                     return Err(format!("{error} [{name}]"));
@@ -535,6 +547,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
             let existing: Vec<u64> = scanned
                 .points
                 .iter()
+                .filter(|point| !is_from_skipped_source(point, &skipped_sources))
                 .filter_map(|point| point["id"].as_u64())
                 .collect();
             prunable_point_ids(&existing, &current_ids).len()
@@ -576,7 +589,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
             let chunks = iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap)?;
             for point in chunks {
                 // クラウド経路は空チャンクを送らない（API が 400 で拒否する）。
-                if cloud_embed && !has_text(&point) {
+                if skips_blank_chunk(cloud_embed, &point) {
                     continue;
                 }
                 if use_checkpoint && is_unchanged(&point) {
@@ -615,7 +628,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
             ));
         }
         if config.ingest_prune {
-            pruned_total += prune_stale_points(&original, &current_ids)?;
+            pruned_total += prune_stale_points(&original, &current_ids, &skipped_sources)?;
         } else {
             eprintln!("[ingest] prune disabled (RAG_INGEST_PRUNE=0)");
         }

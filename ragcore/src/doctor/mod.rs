@@ -96,6 +96,30 @@ fn embedding_failure_hint(cloud_enabled: bool, status: Option<u16>) -> &'static 
     }
 }
 
+/// クラウド接続での 401/403 は「到達はできたが認証で拒否された」状態。
+/// 到達不能と区別して warn 扱いにするため、クラウド利用時だけ真を返す。
+fn is_auth_rejection(cloud_enabled: bool, status: u16) -> bool {
+    cloud_enabled && matches!(status, 401 | 403)
+}
+
+/// 疎通確認リクエストを組み立てる（送信はしない）。
+///
+/// クラウドの `/models` は通常 Bearer 認証を要求するため、`cloud_enabled` かつ
+/// API キーがある場合だけ `Authorization` を付ける。キー実値はログやメッセージに
+/// 出さず、この関数の外へ持ち出さない。
+fn embedding_probe_request(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    cloud_enabled: bool,
+    api_key: Option<&str>,
+) -> reqwest::blocking::RequestBuilder {
+    let request = client.get(url);
+    match api_key {
+        Some(key) if cloud_enabled && !key.is_empty() => request.bearer_auth(key),
+        _ => request,
+    }
+}
+
 /// 表示用パス。リポジトリ配下なら相対、それ以外はファイル名だけにする。
 pub fn display_path(path: &std::path::Path) -> String {
     let root = ragcore::config::repo_root();
@@ -703,7 +727,14 @@ pub fn run_checks() -> Vec<Check> {
                     .timeout(request_timeout(config.llama_timeout_secs))
                     .build();
                 match client {
-                    Ok(client) => match client.get(&url).send() {
+                    Ok(client) => match embedding_probe_request(
+                        &client,
+                        &url,
+                        config.cloud.enabled,
+                        config.cloud.api_key.as_deref(),
+                    )
+                    .send()
+                    {
                         Ok(response) if response.status().as_u16() < 400 => {
                             checks.push(make_check(
                                 "embedding",
@@ -714,12 +745,23 @@ pub fn run_checks() -> Vec<Check> {
                         }
                         Ok(response) => {
                             let status = response.status().as_u16();
-                            checks.push(make_check(
-                                "embedding",
-                                STATUS_ERROR,
-                                format!("embedding endpoint returned HTTP {status}"),
-                                embedding_failure_hint(config.cloud.enabled, Some(status)),
-                            ));
+                            if is_auth_rejection(config.cloud.enabled, status) {
+                                checks.push(make_check(
+                                    "embedding",
+                                    STATUS_WARN,
+                                    format!(
+                                        "embedding endpoint is reachable but rejected the credentials (HTTP {status})"
+                                    ),
+                                    embedding_failure_hint(config.cloud.enabled, Some(status)),
+                                ));
+                            } else {
+                                checks.push(make_check(
+                                    "embedding",
+                                    STATUS_ERROR,
+                                    format!("embedding endpoint returned HTTP {status}"),
+                                    embedding_failure_hint(config.cloud.enabled, Some(status)),
+                                ));
+                            }
                         }
                         Err(_) => checks.push(make_check(
                             "embedding",
