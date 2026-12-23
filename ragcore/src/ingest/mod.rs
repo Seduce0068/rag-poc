@@ -41,7 +41,7 @@ pub use promote::prunable_point_ids;
 pub use scan::{collect_markdown, collect_markdown_with, iter_chunks, ScanPolicy};
 
 use checkpoint::{append_journal, journal_path, write_checkpoint_atomic};
-use promote::{promote_staging, prune_stale_points, PromoteContext};
+use promote::{is_from_skipped_source, promote_staging, prune_stale_points, PromoteContext};
 use scan::{acquire_ingest_lock, display_relative};
 
 /// 文字（Unicode scalar value）単位のウィンドウで分割する。
@@ -432,6 +432,8 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
     // 同一本文のチャンクが複数あるとキーが 1 つに潰れ、件数がずれるため。
     let mut skipped_chunks = 0usize;
     let mut skipped_unreadable = 0usize;
+    // 読めなかっただけのファイルを prune で「消えたファイル」と誤判定しないため控える。
+    let mut skipped_sources: HashSet<String> = HashSet::new();
     let mut readable_files: Vec<std::path::PathBuf> = Vec::with_capacity(files.len());
     let mut current_ids: HashSet<u64> = HashSet::new();
     let mut updated_keys: HashSet<String> = HashSet::new();
@@ -470,6 +472,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
                 let name = display_relative(path, &corpus_dir);
                 if skip_unreadable {
                     skipped_unreadable += 1;
+                    skipped_sources.insert(name.clone());
                     eprintln!("[ingest] skipped {name}: {error}");
                 } else {
                     return Err(format!("{error} [{name}]"));
@@ -535,6 +538,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
             let existing: Vec<u64> = scanned
                 .points
                 .iter()
+                .filter(|point| !is_from_skipped_source(point, &skipped_sources))
                 .filter_map(|point| point["id"].as_u64())
                 .collect();
             prunable_point_ids(&existing, &current_ids).len()
@@ -615,7 +619,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
             ));
         }
         if config.ingest_prune {
-            pruned_total += prune_stale_points(&original, &current_ids)?;
+            pruned_total += prune_stale_points(&original, &current_ids, &skipped_sources)?;
         } else {
             eprintln!("[ingest] prune disabled (RAG_INGEST_PRUNE=0)");
         }
