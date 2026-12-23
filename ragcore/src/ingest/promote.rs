@@ -10,7 +10,9 @@ use crate::qdrant::QdrantClient;
 
 use super::checkpoint::{journal_path, write_checkpoint_atomic};
 use super::scan::iter_chunks;
-use super::{embed_points, write_run_summary, EMBED_BATCH_SIZE, UPSERT_BATCH_SIZE};
+use super::{
+    embed_points, skips_blank_chunk, write_run_summary, EMBED_BATCH_SIZE, UPSERT_BATCH_SIZE,
+};
 
 /// recreate 昇格に必要な文脈。引数が増えすぎるため構造体で渡す。
 pub(super) struct PromoteContext<'a> {
@@ -70,6 +72,9 @@ pub(super) fn promote_staging(context: PromoteContext<'_>) -> Result<(), String>
     let mut staging_upserted = true;
     let mut embedded_done = 0usize;
     let embed_total = total;
+    // 通常経路と同じ判定で空チャンクを除外する。`total` は空チャンクを
+    // 除いた件数なので、送ってしまうと件数不一致（または API の 400）で昇格が止まる。
+    let cloud_embed = crate::embedder::use_cloud_embedder(config);
     'outer: for path in files {
         let chunks = match iter_chunks(path, corpus_dir, config.chunk_size, config.chunk_overlap) {
             Ok(chunks) => chunks,
@@ -80,6 +85,9 @@ pub(super) fn promote_staging(context: PromoteContext<'_>) -> Result<(), String>
         };
         let mut batch: Vec<Value> = Vec::with_capacity(EMBED_BATCH_SIZE);
         for point in chunks {
+            if skips_blank_chunk(cloud_embed, &point) {
+                continue;
+            }
             batch.push(point);
             if batch.len() >= EMBED_BATCH_SIZE {
                 if let Err(error) = embed_points(embedder, config, &mut batch) {

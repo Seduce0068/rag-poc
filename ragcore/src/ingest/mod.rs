@@ -144,6 +144,14 @@ fn has_text(point: &Value) -> bool {
         .is_some_and(|text| !text.trim().is_empty())
 }
 
+/// クラウド埋め込みのとき、空テキストのチャンクを埋め込みに回さない。
+///
+/// クラウド API は空入力を 400 で拒否するため、通常経路と `--recreate` の
+/// 昇格経路で同じ判定を使い、件数の期待値（`total`）も同じ規則で揃える。
+fn skips_blank_chunk(cloud_embed: bool, point: &Value) -> bool {
+    cloud_embed && !has_text(point)
+}
+
 /// 埋め込み対象バッチをまとめて embed し、point に vector を設定する。
 fn embed_points(embedder: &Embedder, config: &Config, batch: &mut [Value]) -> Result<(), String> {
     let texts: Vec<String> = batch
@@ -451,7 +459,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
                         current_ids.insert(id);
                     }
                     // pass2 と同じ順序で判定する（blank → unchanged）。
-                    if cloud_embed && !has_text(point) {
+                    if skips_blank_chunk(cloud_embed, point) {
                         continue;
                     }
                     if use_checkpoint && is_unchanged(point) {
@@ -581,7 +589,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
             let chunks = iter_chunks(path, &corpus_dir, config.chunk_size, config.chunk_overlap)?;
             for point in chunks {
                 // クラウド経路は空チャンクを送らない（API が 400 で拒否する）。
-                if cloud_embed && !has_text(&point) {
+                if skips_blank_chunk(cloud_embed, &point) {
                     continue;
                 }
                 if use_checkpoint && is_unchanged(&point) {
