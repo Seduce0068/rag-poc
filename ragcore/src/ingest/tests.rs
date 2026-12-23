@@ -1,5 +1,6 @@
 mod embedding;
 mod lock;
+use super::checkpoint::*;
 use super::promote::*;
 use super::scan::*;
 use super::*;
