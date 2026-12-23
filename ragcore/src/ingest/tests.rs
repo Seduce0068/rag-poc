@@ -786,6 +786,69 @@ fn live_lock_blocks_a_second_ingest() {
     assert!(err.contains("another ingest"), "err: {err}");
 }
 
+/// 保持プロセスが生きている限り、ロックが古くても奪わない（長時間 ingest 対策）。
+#[test]
+fn live_lock_is_not_stolen_even_when_old() {
+    let mut config = test_config();
+    config.collection = format!("live-old-lock-test-{}", std::process::id());
+    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
+    let pid = std::process::id();
+    let start = match process_start_time(pid) {
+        Some(start) => format!(" start={start}"),
+        None => String::new(),
+    };
+    fs::write(&path, format!("pid={pid}{start} host={}\n", host_id())).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+        .unwrap();
+    drop(file);
+
+    let err = match acquire_ingest_lock(&config) {
+        Ok(_) => panic!("live holder must keep the lock"),
+        Err(err) => err,
+    };
+    assert!(err.contains("another ingest"), "err: {err}");
+    assert!(path.exists(), "live lock must not be removed");
+    let _ = fs::remove_file(&path);
+}
+
+/// Drop は自分が書いた内容のロックだけを消す（他者のロックを巻き込まない）。
+#[test]
+fn drop_does_not_remove_foreign_lock() {
+    let mut config = test_config();
+    config.collection = format!("foreign-drop-lock-test-{}", std::process::id());
+    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
+    let lock = acquire_ingest_lock(&config).expect("lock");
+    let foreign = "pid=999999 started=x\n";
+    fs::write(&path, foreign).unwrap();
+    drop(lock);
+    assert!(path.exists(), "foreign lock must survive drop");
+    assert_eq!(fs::read_to_string(&path).unwrap(), foreign);
+    let _ = fs::remove_file(&path);
+}
+
+/// 保持者を特定できないロックは、古い場合だけ回収する。
+#[test]
+fn unidentifiable_lock_is_reclaimed_only_when_old() {
+    let mut config = test_config();
+    config.collection = format!("unknown-holder-lock-test-{}", std::process::id());
+    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
+    fs::write(&path, "started=x\n").unwrap();
+    let err = match acquire_ingest_lock(&config) {
+        Ok(_) => panic!("fresh lock without holder info must be kept"),
+        Err(err) => err,
+    };
+    assert!(err.contains("another ingest"), "err: {err}");
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
+        .unwrap();
+    drop(file);
+    let lock =
+        acquire_ingest_lock(&config).expect("old lock without holder info must be reclaimable");
+    drop(lock);
+    assert!(!path.exists(), "lock must be released on drop");
+}
+
 /// コレクションが違えばチェックポイントも分かれる（差分判定の混線を防ぐ）。
 #[test]
 fn checkpoint_path_is_per_collection() {
