@@ -122,6 +122,9 @@ consumer は optional キーの存在を前提にしないこと。参照時は
 | `--json` | `--format json` の別名（後方互換）。指定しなくても回答生成は実行される |
 
 `--json` は `query` だけの後方互換別名である。`doctor` は `--format text|json`、`evaluate` は JSON 成果物と `--csv` を使う。新しいコマンドに `--json` は追加しない。
+
+| オプション | 動作 |
+| --- | --- |
 | `--output PATH` | 結果を stdout と同一内容でファイルにも書き出す |
 | `--questions-file PATH` | 1 行 1 質問（プレーンテキスト）のファイルをまとめて検索する。出力は **JSONL 固定**（`--format`/`--json` はエラー、未指定なら JSONL）。フィルタ・`--sort`・複数 `--mode` は適用され、各 hit に `question` と `mode` が付く。**質問・モード単位の失敗は他を止めない**（失敗は stderr に出し、成功分を JSONL に書いてから終了コード 1。全件失敗なら出力なしで 1） |
 | `--input PATH` | 保存済みの query JSON を読み、検索し直さずに指定形式へ再整形する（`--format` と併用）。`hits` 配列を持たない JSON（評価成果物など）はエラー（取り違えを黙って通さない）。フィルタ（`--source-prefix` / `--source-exclude` / `--heading-contains` / `--modified-after` / `--modified-before` / `--min-score`）、`--top-k`、`--sort`/`--order` を保存済み hits に適用する |
@@ -263,6 +266,9 @@ Markdown パスで埋め、`query`（と simple の `expected`）は `<FILL_QUER
 
 モードごとに 1 行。指標が計算できないモードは `null` になる。`csv` は同じ列を
 `mode,left_recall,right_recall,recall_delta,left_ndcg,right_ndcg,ndcg_delta` の順で出す。
+
+| オプション | 動作 |
+| --- | --- |
 | `--output PATH` | 結果をファイルにも書き出す |
 | `--max-recall-drop F` | 許容する recall 低下幅（既定 `0.05`）。超えると終了コード 1 |
 | `--max-ndcg-drop F` | 許容する nDCG@10 低下幅（既定 `0.05`）。超えると終了コード 1 |
@@ -418,6 +424,7 @@ ragcore query --input saved.json --source-prefix docs/ --sort modified --order d
 | 環境変数 | 既定値 | 単位・備考 |
 | --- | --- | --- |
 | `RAG_REPO_ROOT` | 未設定 | 未設定時はビルド時のリポジトリルート。相対パス・コーパス範囲の基準を変更するため、信頼できる運用者のみ設定する |
+| `XDG_RUNTIME_DIR` | 未設定 | ingest ロックの置き場（`$XDG_RUNTIME_DIR/ragcore`）。未設定時は `$HOME/.cache/ragcore`、次に一時ディレクトリ + uid。XDG 標準の変数で `RAG_` 別名は持たない |
 
 現行実装は Rust のみで、Python bridge 用のバイナリパス・タイムアウト・必須ゲートの
 環境変数は読まない。stdin JSON の op モードは後方互換として残っている。
@@ -913,7 +920,9 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
 ## 評価指標の定義
 
 - `recall` / `recall_rates`: **query-level hit@k**。上位 k 件に正解が 1 件でも含まれれば 1.0、無ければ 0.0。標準的な recall@k（`|正解∩取得| / |正解|`）ではない。
+
 - `ndcg_at`: gain=1、discount=log2(rank+1)。同じ正解は最初の 1 回だけ計上し、理想値（IDCG）も正解の重複を除いた件数で計算する。
+
 - 正解が 0 件のクエリは 0.0 になる。qrels の `expected` は空にしないこと。
   heldout の `relevant_sources` が空の行があると
   `[warn] N 件の heldout 行で relevant_sources が空です（nDCG は必ず 0 になります）` を出す。
@@ -921,6 +930,7 @@ grep -nE '^#{2,3} (hits スキーマ|CLI オプション|埋め込み単価|比�
   `expected` が空の行があると `evaluate` は
   `[warn] N 件の行で expected が空です（recall は必ず 0 になります）` を stderr に出す
   （0.000 を「実測の低スコア」と誤読しないため）。
+
 - RRF の同点は `str(id)` の辞書順で決める（文字列 ID に引用符は付けない）。
 
 ### `query` の 3 つの動作モード
@@ -1077,9 +1087,9 @@ ragcore compare --left q1.json --right q2.json
 
 ```console
 # フィルタ無し（上位 3 件に rag/corpus が 1 件だけ）
-$ ragcore query "Rustonomicon" --mode keyword --top-k 3 --no-answer
+ragcore query "Rustonomicon" --mode keyword --top-k 3 --no-answer
 # フィルタあり（候補を増やしてから絞るので 3 件揃う）
-$ ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corpus --no-answer
+ragcore query "Rustonomicon" --mode keyword --top-k 3 --source-prefix rag/corpus --no-answer
 ```
 
 候補の上限（500 件）は安全弁です。該当が極端に少ないコーパスでは `--top-k` より少ない件数が返ります。

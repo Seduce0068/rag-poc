@@ -890,6 +890,7 @@ version = "0.2.0"
 dependencies = [
  "blake2",
  "clap",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",

@@ -1,11 +1,11 @@
 mod embedding;
-
+mod lock;
 use super::checkpoint::*;
 use super::promote::*;
 use super::scan::*;
 use super::*;
 use crate::config::CloudConfig;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config::INGEST_CHECKPOINT_FILE;
 
@@ -123,19 +123,6 @@ fn iter_chunks_propagates_chunk_text_failure() {
         "err: {err}"
     );
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn ingest_lock_prevents_concurrent_runs() {
-    let mut config = test_config();
-    // 他のテストとロック名が衝突しないよう、テスト専用のコレクション名にする。
-    config.collection = format!("lock-test-{}", std::process::id());
-    let _first = acquire_ingest_lock(&config).expect("first lock");
-    let err = match acquire_ingest_lock(&config) {
-        Ok(_) => panic!("second lock must be rejected"),
-        Err(err) => err,
-    };
-    assert!(err.contains("another ingest"), "err: {err}");
 }
 
 /// リポジトリ外のディレクトリを構築する（実在しなくてよい）。
@@ -678,112 +665,6 @@ fn journal_ignores_mismatched_schema() {
     assert!(text.starts_with(&journal_header()));
     assert_eq!(read_journal(&checkpoint).len(), 1);
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// ロックは PID とプロセス開始時刻とホストを記録する。
-#[test]
-fn lock_records_pid_start_and_host() {
-    let mut config = test_config();
-    config.collection = format!("lock-fields-test-{}", std::process::id());
-    let lock = acquire_ingest_lock(&config).expect("lock");
-    let body = fs::read_to_string(
-        std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection)),
-    )
-    .expect("lock body");
-    assert!(body.contains(&format!("pid={}", std::process::id())));
-    assert!(body.contains("host="));
-    assert!(body.contains("start="));
-    drop(lock);
-}
-
-/// 保持プロセスが死んでいるロックは奪える（kill -9 後の回復）。
-#[test]
-fn stale_lock_is_removed_and_reacquired() {
-    let mut config = test_config();
-    config.collection = format!("stale-lock-test-{}", std::process::id());
-    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
-    // 存在しない PID を書いたロックを置く。
-    fs::write(&path, "pid=999999 started=x\n").unwrap();
-    let lock = acquire_ingest_lock(&config).expect("stale lock must be reclaimable");
-    assert!(path.exists());
-    drop(lock);
-    assert!(!path.exists(), "lock must be released on drop");
-}
-
-/// 生存プロセスのロックは奪わない。
-#[test]
-fn live_lock_blocks_a_second_ingest() {
-    let mut config = test_config();
-    config.collection = format!("live-lock-test-{}", std::process::id());
-    let _first = acquire_ingest_lock(&config).expect("first lock");
-    let err = match acquire_ingest_lock(&config) {
-        Ok(_) => panic!("second lock must be rejected"),
-        Err(err) => err,
-    };
-    assert!(err.contains("another ingest"), "err: {err}");
-}
-
-/// 保持プロセスが生きている限り、ロックが古くても奪わない（長時間 ingest 対策）。
-#[test]
-fn live_lock_is_not_stolen_even_when_old() {
-    let mut config = test_config();
-    config.collection = format!("live-old-lock-test-{}", std::process::id());
-    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
-    let pid = std::process::id();
-    let start = match process_start_time(pid) {
-        Some(start) => format!(" start={start}"),
-        None => String::new(),
-    };
-    fs::write(&path, format!("pid={pid}{start} host={}\n", host_id())).unwrap();
-    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
-    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
-        .unwrap();
-    drop(file);
-
-    let err = match acquire_ingest_lock(&config) {
-        Ok(_) => panic!("live holder must keep the lock"),
-        Err(err) => err,
-    };
-    assert!(err.contains("another ingest"), "err: {err}");
-    assert!(path.exists(), "live lock must not be removed");
-    let _ = fs::remove_file(&path);
-}
-
-/// Drop は自分が書いた内容のロックだけを消す（他者のロックを巻き込まない）。
-#[test]
-fn drop_does_not_remove_foreign_lock() {
-    let mut config = test_config();
-    config.collection = format!("foreign-drop-lock-test-{}", std::process::id());
-    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
-    let lock = acquire_ingest_lock(&config).expect("lock");
-    let foreign = "pid=999999 started=x\n";
-    fs::write(&path, foreign).unwrap();
-    drop(lock);
-    assert!(path.exists(), "foreign lock must survive drop");
-    assert_eq!(fs::read_to_string(&path).unwrap(), foreign);
-    let _ = fs::remove_file(&path);
-}
-
-/// 保持者を特定できないロックは、古い場合だけ回収する。
-#[test]
-fn unidentifiable_lock_is_reclaimed_only_when_old() {
-    let mut config = test_config();
-    config.collection = format!("unknown-holder-lock-test-{}", std::process::id());
-    let path = std::env::temp_dir().join(format!("ragcore-ingest-{}.lock", config.collection));
-    fs::write(&path, "started=x\n").unwrap();
-    let err = match acquire_ingest_lock(&config) {
-        Ok(_) => panic!("fresh lock without holder info must be kept"),
-        Err(err) => err,
-    };
-    assert!(err.contains("another ingest"), "err: {err}");
-    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
-    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(7200))
-        .unwrap();
-    drop(file);
-    let lock =
-        acquire_ingest_lock(&config).expect("old lock without holder info must be reclaimable");
-    drop(lock);
-    assert!(!path.exists(), "lock must be released on drop");
 }
 
 /// コレクションが違えばチェックポイントも分かれる（差分判定の混線を防ぐ）。

@@ -27,7 +27,8 @@ import sys
 
 src_dir, docs_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 # OS やツール由来で、RAG の設定ではない変数。
-OS_VARS = {"HOME", "USERPROFILE", "PATH", "CARGO_MANIFEST_DIR", "CARGO_PKG_VERSION"}
+# XDG_RUNTIME_DIR は systemd セッションが設定する OS 由来の変数で、RAG の設定ではない。
+OS_VARS = {"HOME", "USERPROFILE", "PATH", "CARGO_MANIFEST_DIR", "CARGO_PKG_VERSION", "XDG_RUNTIME_DIR"}
 
 code = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src_dir.rglob("*.rs")))
 # 環境変数を読むヘルパ（env_str / env_usize / env_f64 / env_opt_token / env_usize_opt …）。

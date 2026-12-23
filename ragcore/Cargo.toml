@@ -22,6 +22,10 @@ clap = { version = "4", features = ["derive", "env"] }
 url = "2"
 time = { version = "0.3", features = ["formatting"] }
 
+# ロックファイルを O_NOFOLLOW で開くための定数だけを使う（unsafe 呼び出しはしない）。
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [profile.release]
 # 配布する CLI なので、サイズと実行速度を優先する（ビルド時間は少し伸びる）。
 lto = "thin"
