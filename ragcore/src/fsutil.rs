@@ -100,7 +100,15 @@ pub fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
 /// returns `ErrorKind::InvalidData` when the file exceeds `max_bytes` or is
 /// not valid UTF-8.
 pub fn read_to_string_limited(path: &Path, max_bytes: u64) -> std::io::Result<String> {
-    let file = std::fs::File::open(path)?;
+    read_to_string_limited_from(std::fs::File::open(path)?, max_bytes)
+}
+
+/// Read an already opened `file` up to `max_bytes`.
+///
+/// Lets callers verify what they opened (type, owner, no followed symlink)
+/// before any bytes are read. Limits and error kinds match
+/// [`read_to_string_limited`].
+pub fn read_to_string_limited_from(file: std::fs::File, max_bytes: u64) -> std::io::Result<String> {
     let mut buf = Vec::new();
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut buf)?;

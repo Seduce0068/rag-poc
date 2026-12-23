@@ -282,9 +282,8 @@ pub(super) struct IngestLock {
 impl Drop for IngestLock {
     fn drop(&mut self) {
         // 古いロックを回収した別プロセスが同じパスを取り直している可能性がある。
-        // 内容が自分が書いたものであるときだけ消す。
-        let still_owned = crate::fsutil::read_to_string_limited(&self.path, MAX_LOCK_FILE_BYTES)
-            .is_ok_and(|body| body == self.owner);
+        // 内容が自分が書いたものであるときだけ消す。検証に失敗したロックには触れない。
+        let still_owned = read_lock_file(&self.path).is_ok_and(|body| body == self.owner);
         if still_owned {
             let _ = fs::remove_file(&self.path);
         }
@@ -371,7 +370,7 @@ fn holder_liveness(body: &str) -> HolderLiveness {
 
 /// ロックファイルの更新時刻が `max_age` より古いか。取得できなければ `false`。
 fn lock_is_older_than(path: &Path, max_age: std::time::Duration) -> bool {
-    fs::metadata(path)
+    fs::symlink_metadata(path)
         .and_then(|meta| meta.modified())
         .ok()
         .and_then(|modified| modified.elapsed().ok())
@@ -408,8 +407,7 @@ fn reclaim_stale_lock(path: &Path, observed: &str) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(format!("stale ingest lock could not be reclaimed: {error}")),
     }
-    let claimed =
-        crate::fsutil::read_to_string_limited(&claim, MAX_LOCK_FILE_BYTES).unwrap_or_default();
+    let claimed = read_lock_file(&claim).unwrap_or_default();
     if claimed != observed {
         // 判定後に別プロセスが取得したロックを動かしてしまった。
         // 上書きしない hard_link で戻し、こちらの取得はあきらめる。
@@ -424,12 +422,9 @@ fn reclaim_stale_lock(path: &Path, observed: &str) -> Result<(), String> {
         .map_err(|error| format!("stale ingest lock could not be removed: {error}"))
 }
 
-/// 同じコレクションへの並行 ingest を排他する（staging 名と checkpoint を共有するため）。
-pub(super) fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
-    // コーパス配下にロックを置くと、存在しないコーパスを暗黙に作ってしまう。
-    // コレクション単位のロックは一時ディレクトリへ置く（外部コーパスでも同じ扱い）。
-    let safe: String = config
-        .collection
+/// ロックファイル名（コレクション名はファイル名に使える文字へ正規化する）。
+fn lock_file_name(collection: &str) -> String {
+    let safe: String = collection
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
@@ -439,32 +434,217 @@ pub(super) fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String>
             }
         })
         .collect();
-    let path = std::env::temp_dir().join(format!("ragcore-ingest-{safe}.lock"));
-    // 既存ロックが残っている場合は、保持プロセスが消えていれば奪う。
-    // kill -9 等で異常終了すると Drop が走らずロックが残るため、PID の生存を確認する。
-    if let Ok(body) = crate::fsutil::read_to_string_limited(&path, MAX_LOCK_FILE_BYTES) {
-        let stale = match holder_liveness(&body) {
-            HolderLiveness::Alive => false,
-            HolderLiveness::Dead => true,
-            // 保持者を特定できない場合だけ、古さを根拠に回収する。
-            HolderLiveness::Unknown => lock_is_older_than(&path, STALE_LOCK_AGE),
-        };
-        if !stale {
+    format!("ragcore-ingest-{safe}.lock")
+}
+
+/// ロックを置くディレクトリを決める（純関数）。
+///
+/// 優先順:
+/// 1. `$XDG_RUNTIME_DIR/ragcore`（仕様上 0700 のユーザー専用領域）
+/// 2. `$HOME/.cache/ragcore`
+/// 3. `temp_dir()/ragcore-<uid>`（共有 /tmp でも uid で分離する）
+pub(super) fn lock_dir_from(
+    xdg_runtime_dir: Option<&Path>,
+    home: Option<&Path>,
+    temp_dir: &Path,
+    uid: Option<u32>,
+) -> PathBuf {
+    if let Some(dir) = xdg_runtime_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        return dir.join("ragcore");
+    }
+    if let Some(home) = home.filter(|home| !home.as_os_str().is_empty()) {
+        return home.join(".cache").join("ragcore");
+    }
+    match uid {
+        Some(uid) => temp_dir.join(format!("ragcore-{uid}")),
+        None => temp_dir.join("ragcore"),
+    }
+}
+
+/// 環境変数からロックディレクトリを決め、0700 で用意して所有権を確認する。
+fn lock_directory() -> Result<PathBuf, String> {
+    let xdg_runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let dir = lock_dir_from(
+        xdg_runtime_dir.as_deref(),
+        home.as_deref(),
+        &std::env::temp_dir(),
+        current_uid(),
+    );
+    ensure_private_dir(&dir)?;
+    Ok(dir)
+}
+
+/// ロックファイルのパス（ディレクトリも作成する）。
+pub(super) fn ingest_lock_path(collection: &str) -> Result<PathBuf, String> {
+    Ok(lock_directory()?.join(lock_file_name(collection)))
+}
+
+/// ロックディレクトリを 0700 で作り、symlink や他ユーザー所有でないことを確認する。
+fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir).map_err(|error| {
+        format!(
+            "ingest lock directory could not be created ({}): {error}",
+            dir.display()
+        )
+    })?;
+    let metadata = fs::symlink_metadata(dir).map_err(|error| {
+        format!(
+            "ingest lock directory could not be verified ({}): {error}",
+            dir.display()
+        )
+    })?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(format!(
+            "ingest lock directory is not a directory ({})",
+            dir.display()
+        ));
+    }
+    if let Some(uid) = current_uid() {
+        if let Some(owner) = owner_mismatch(&metadata, uid) {
             return Err(format!(
-                "another ingest seems to be running for collection '{}' (lock: {}): {}",
-                config.collection,
-                path.display(),
-                body.trim()
+                "ingest lock directory is owned by uid {owner} (expected {uid}) ({})",
+                dir.display()
             ));
         }
-        reclaim_stale_lock(&path, &body)?;
-        eprintln!("[ingest] removed stale lock: {}", path.display());
     }
-    let mut file = match fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
+    Ok(())
+}
+
+/// 現在のユーザー ID。取得できない環境では `None`（所有者検証を省略する）。
+#[cfg(unix)]
+pub(super) fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    // /proc は process_is_alive と同じく前提にしている情報源（Linux）。
+    fs::metadata(Path::new("/proc").join(std::process::id().to_string()))
+        .ok()
+        .map(|metadata| metadata.uid())
+}
+
+#[cfg(not(unix))]
+pub(super) fn current_uid() -> Option<u32> {
+    None
+}
+
+/// `metadata` の所有者が `uid` と違えば実際の uid を返す。
+fn owner_mismatch(metadata: &fs::Metadata, uid: u32) -> Option<u32> {
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::MetadataExt;
+        let owner = metadata.uid();
+        (owner != uid).then_some(owner)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (metadata, uid);
+        None
+    }
+}
+
+/// ロックとして読む前の検証（純関数）。
+///
+/// - symlink は拒否する（読み先が任意ファイルになり、内容がエラー文へ載りうる）
+/// - 通常ファイル以外は拒否する（FIFO 等は open で無期限に停止する）
+/// - `uid` が分かる場合は現在ユーザー所有のみ許可する
+pub(super) fn validate_lock_metadata(
+    metadata: &fs::Metadata,
+    uid: Option<u32>,
+) -> Result<(), String> {
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() {
+        return Err("lock path is a symbolic link; refusing to read it".to_string());
+    }
+    if !file_type.is_file() {
+        return Err("lock path is not a regular file; refusing to read it".to_string());
+    }
+    if let Some(uid) = uid {
+        if let Some(owner) = owner_mismatch(metadata, uid) {
+            return Err(format!(
+                "lock file is owned by uid {owner} (expected {uid}); refusing to read it"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// ロックファイルを検証してから読む。
+///
+/// 共有ディレクトリに symlink や他人のファイルを置かれても読まないよう、
+/// `symlink_metadata` で型と所有者を確認し、`O_NOFOLLOW` で開き、
+/// 開いた実体でもう一度確認してから上限付きで読む。
+pub(super) fn read_lock_file(path: &Path) -> std::io::Result<String> {
+    let uid = current_uid();
+    let before = fs::symlink_metadata(path)?;
+    validate_lock_metadata(&before, uid).map_err(invalid_lock)?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    // 検証と open の間に差し替えられても、開いた実体で再検証する。
+    let opened = file.metadata()?;
+    validate_lock_metadata(&opened, uid).map_err(invalid_lock)?;
+    crate::fsutil::read_to_string_limited_from(file, MAX_LOCK_FILE_BYTES)
+}
+
+/// 検証失敗を「内容は読んでいない」ことが分かる I/O エラーへ変換する。
+fn invalid_lock(reason: String) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, reason)
+}
+
+/// 同じコレクションへの並行 ingest を排他する（staging 名と checkpoint を共有するため）。
+pub(super) fn acquire_ingest_lock(config: &Config) -> Result<IngestLock, String> {
+    // コーパス配下にロックを置くと、存在しないコーパスを暗黙に作ってしまう。
+    // ロックはユーザー専用のランタイム/キャッシュ領域へ置く（外部コーパスでも同じ扱い）。
+    let path = ingest_lock_path(&config.collection)?;
+    // 既存ロックが残っている場合は、保持プロセスが消えていれば奪う。
+    // kill -9 等で異常終了すると Drop が走らずロックが残るため、PID の生存を確認する。
+    match read_lock_file(&path) {
+        Ok(body) => {
+            let stale = match holder_liveness(&body) {
+                HolderLiveness::Alive => false,
+                HolderLiveness::Dead => true,
+                // 保持者を特定できない場合だけ、古さを根拠に回収する。
+                HolderLiveness::Unknown => lock_is_older_than(&path, STALE_LOCK_AGE),
+            };
+            if !stale {
+                return Err(format!(
+                    "another ingest seems to be running for collection '{}' (lock: {}): {}",
+                    config.collection,
+                    path.display(),
+                    body.trim()
+                ));
+            }
+            reclaim_stale_lock(&path, &body)?;
+            eprintln!("[ingest] removed stale lock: {}", path.display());
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        // symlink・他人所有・非通常ファイルは読まずに失敗する（安全側）。
+        Err(error) => {
+            return Err(format!(
+                "ingest lock is not safe to use ({}): {error}",
+                path.display()
+            ));
+        }
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = match options.open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             return Err(format!(
