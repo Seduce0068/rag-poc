@@ -367,7 +367,7 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
         }
     }
 
-    // チェックポイントは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
+    // チェックポイントによる差分スキップは opt-in かつ `--recreate` なしの通常 ingest のみ適用する。
     // `--recreate` は staging で全 point のベクトル検証を fail-close で行うため、
     // 未変更チャンクの埋め込みをスキップすると検証契約が変わる。recreate は
     // 従来どおり全件再埋め込みし、完了時にチェックポイントを全キーで更新する。
@@ -424,8 +424,9 @@ fix RAG_VECTOR_SIZE or use --recreate to rebuild the collection",
     };
     let cloud_embed = crate::embedder::use_cloud_embedder(config);
     // dry-run でも「何件スキップされるか」を出すため、チェックポイントが有効なら
-    // キーを集める（recreate は差分を使わないので不要）。
-    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint && !recreate;
+    // キーを集める。recreate は差分を使わないが、promote が完了時に
+    // チェックポイントを全キーで書き直すため、ここでも全キーが必要。
+    let collect_keys = checkpoint_path.is_some() && config.ingest_checkpoint;
     let mut total = 0usize;
     let mut blank_total = 0usize;
     // スキップ数は「キーのユニーク数」ではなく「スキップされるチャンク数」で数える。
