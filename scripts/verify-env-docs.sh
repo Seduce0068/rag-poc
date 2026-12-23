@@ -27,7 +27,8 @@ import sys
 
 src_dir, docs_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 # OS やツール由来で、RAG の設定ではない変数。
-OS_VARS = {"HOME", "USERPROFILE", "PATH", "CARGO_MANIFEST_DIR", "CARGO_PKG_VERSION"}
+# XDG_RUNTIME_DIR は systemd セッションが設定する OS 由来の変数で、RAG の設定ではない。
+OS_VARS = {"HOME", "USERPROFILE", "PATH", "CARGO_MANIFEST_DIR", "CARGO_PKG_VERSION", "XDG_RUNTIME_DIR"}
 
 code = "\n".join(p.read_text(encoding="utf-8") for p in sorted(src_dir.rglob("*.rs")))
 # 環境変数を読むヘルパ（env_str / env_usize / env_f64 / env_opt_token / env_usize_opt …）。
@@ -49,8 +50,7 @@ doc_vars -= OS_VARS
 
 # 接頭辞なしの設定変数は `RAG_` つきの別名も受け付けるので、docs にも併記が必要。
 # （認証・接続先は外部契約の名前なので対象外。）
-# XDG_RUNTIME_DIR は XDG 標準の変数で RAG 設定ではないため、RAG_ 別名の対象外。
-alias_exempt = {"OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "QDRANT_URL", "LLAMA_SERVER_URL", "XDG_RUNTIME_DIR"}
+alias_exempt = {"OPENCODE_API_KEY", "OPENCODE_GO_API_KEY", "QDRANT_URL", "LLAMA_SERVER_URL"}
 # 別名はコード上の文字列としては現れないので、接頭辞なし変数から導いて読み取り扱いにする。
 read_vars |= {
     f"RAG_{v}" for v in list(read_vars)
