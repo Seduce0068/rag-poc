@@ -20,7 +20,7 @@ concurrency:
 # - push / workflow_dispatch: ephemeral-vm-trusted / self-hosted-trusted
 jobs:
   gates:
-    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # workflows#43
+    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@bd3ab5b3c609522cb43d32f4b62334138d76e0e7 # v1
     with:
       working_directory: ragcore
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ephemeral-vm-trusted' }}
@@ -38,13 +38,13 @@ jobs:
         (cd .. && npx -y markdownlint-cli2@0.18.1 AGENTS.md README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md)
 
   lint-gates:
-    uses: Seduce0068/workflows/.github/workflows/lint-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # workflows#43
+    uses: Seduce0068/workflows/.github/workflows/lint-gates.yml@bd3ab5b3c609522cb43d32f4b62334138d76e0e7 # v1
     with:
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ephemeral-vm-trusted' }}
       environment: ${{ github.event_name != 'pull_request' && 'self-hosted-trusted' || '' }}
 
   secret-scan:
-    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # workflows#43
+    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@bd3ab5b3c609522cb43d32f4b62334138d76e0e7 # v1
     with:
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ephemeral-vm-trusted' }}
       environment: ${{ github.event_name != 'pull_request' && 'self-hosted-trusted' || '' }}

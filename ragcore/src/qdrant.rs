@@ -469,21 +469,6 @@ fn upsert_body(points: &[Value]) -> Value {
     json!({ "points": points })
 }
 
-#[cfg(test)]
-#[allow(dead_code)]
-/// scroll ボディ（offset がある場合だけキーを追加）。
-fn scroll_body(offset: Option<&Value>) -> Value {
-    let mut body = json!({
-        "limit": SCROLL_PAGE_SIZE,
-        "with_payload": true,
-        "with_vector": false,
-    });
-    if let Some(offset) = offset {
-        body["offset"] = (*offset).clone();
-    }
-    body
-}
-
 /// scroll ボディ（ベクトル取得の有無を指定）。
 fn scroll_body_with_vector(offset: Option<&Value>, with_vector: bool) -> Value {
     let mut body = json!({
@@ -815,15 +800,21 @@ mod tests {
     }
 
     #[test]
-    fn scroll_body_uses_256_limit_and_optional_offset() {
-        let first = scroll_body(None);
+    fn scroll_body_with_vector_uses_256_limit_and_optional_offset() {
+        let first = scroll_body_with_vector(None, false);
         assert_eq!(
             first,
             json!({ "limit": 256, "with_payload": true, "with_vector": false })
         );
-        let second = scroll_body(Some(&json!(42)));
+        let second = scroll_body_with_vector(Some(&json!(42)), false);
         assert_eq!(second["offset"], json!(42));
         assert_eq!(second["limit"], json!(256));
+        assert_eq!(second["with_vector"], json!(false));
+        let with_vec = scroll_body_with_vector(None, true);
+        assert_eq!(
+            with_vec,
+            json!({ "limit": 256, "with_payload": true, "with_vector": true })
+        );
     }
 
     #[test]
