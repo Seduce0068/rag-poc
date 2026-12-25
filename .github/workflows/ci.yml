@@ -15,9 +15,12 @@ concurrency:
   group: rag_poc-ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 委譲3ジョブの runner / environment 式は必ず揃えること:
+# - pull_request: ubuntu-latest / "" (falsy 空文字三項を避け != で判定)
+# - push / workflow_dispatch: ephemeral-vm-trusted / self-hosted-trusted
 jobs:
   gates:
-    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9
+    uses: Seduce0068/workflows/.github/workflows/rust-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # workflows#43
     with:
       working_directory: ragcore
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ephemeral-vm-trusted' }}
@@ -35,13 +38,13 @@ jobs:
         (cd .. && npx -y markdownlint-cli2@0.18.1 AGENTS.md README.md CONTRIBUTING.md SECURITY.md PENDING.md todo.md ragcore/README.md docs/*.md)
 
   lint-gates:
-    uses: Seduce0068/workflows/.github/workflows/lint-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9
+    uses: Seduce0068/workflows/.github/workflows/lint-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # workflows#43
     with:
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ephemeral-vm-trusted' }}
       environment: ${{ github.event_name != 'pull_request' && 'self-hosted-trusted' || '' }}
 
   secret-scan:
-    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # v1
+    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@61056430fa002abd859b43f5eafabb6a685764c9 # workflows#43
     with:
       runner: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'ephemeral-vm-trusted' }}
       environment: ${{ github.event_name != 'pull_request' && 'self-hosted-trusted' || '' }}
